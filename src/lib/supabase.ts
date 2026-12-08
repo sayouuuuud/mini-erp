@@ -11,12 +11,12 @@ const nodeUrl = g.process?.env?.VITE_SUPABASE_URL;
 const nodeKey = g.process?.env?.VITE_SUPABASE_ANON_KEY;
 
 // 3. Fallback defaults
-const supabaseUrl =
+export const supabaseUrl =
   viteUrl ||
   nodeUrl ||
   'https://qrskbalcygrlqshjivmv.supabase.co';
 
-const supabaseAnonKey =
+export const supabaseAnonKey =
   viteKey ||
   nodeKey ||
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFyc2tiYWxjeWdybHFzaGppdm12Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNTQ3MzgsImV4cCI6MjEwODYzMDczOH0.cKMrfkixGpL6lo6bdx-UYnj4YZFkLmtApwaWBY8D8HM';

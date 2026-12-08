@@ -51,3 +51,9 @@ scratch/
 *.private.json
 backups/
 coverage/
+
+# Server-side connector database
+data/
+
+server/generated/
+supabase/.temp/

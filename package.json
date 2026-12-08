@@ -4,8 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test:bulkepin": "node --import tsx --test tests/test_bulkepin_catalog.ts && node tests/test_bulkepin_ui.cjs",
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && npm run build:server",
     "lint": "oxlint src",
     "preview": "vite preview",
     "test:cleanup": "node tests/test_sections_cleanup.cjs",
@@ -18,7 +19,11 @@
     "test:no-embedded-credentials": "node tests/test_no_embedded_credentials.cjs",
     "test": "npm run test:no-embedded-credentials && npm run test:cleanup && npm run test:atomic-storage && npm run test:maintenance && npm run test:inventory-refunds && npm run test:fraud && npm run test:wallets && npm run test:wallet-receiving",
     "test:wallet-receiving": "node tests/test_wallet_receiving_regression.mjs",
-    "test:ui": "node tests/test_fraud_ui.cjs && node tests/test_history_ui.cjs && node tests/test_profit_loss_modal.cjs"
+    "test:ui": "node tests/test_fraud_ui.cjs && node tests/test_history_ui.cjs && node tests/test_profit_loss_modal.cjs",
+    "start": "node server/index.mjs",
+    "dev:server": "npm run build:server && node --env-file=.env.local server/index.mjs",
+    "test:sources": "npm run build:server && node --test tests/test_sources.mjs tests/test_supplier_comparison.mjs && node tests/test_sources_ui.cjs",
+    "build:server": "node tools/build-server-pricing.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",

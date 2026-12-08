@@ -104,6 +104,7 @@ import { JKRWalletTransactionsTab } from './wallets/JKRWalletTransactionsTab';
 import { JKRWalletDeleteModal } from './wallets/JKRWalletDeleteModal';
 import { JKRMainWalletWithdrawModal } from './wallets/JKRMainWalletWithdrawModal';
 import { CopyTemplatesModal } from './CopyTemplatesModal';
+import { ProductSourcesTab } from './ProductSourcesTab';
 import { useLayoutOrder } from '../../context/LayoutOrderContext';
 import { SortableDraggableItem } from '../../components/common/SortableDraggableItem';
 
@@ -148,7 +149,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
   const isOwner = user?.role === 'admin';
 
   // Sub-tabs: 'tree' | 'first_shipping_tree' | 'reports' | 'wallets' | 'transactions'
-  const [activeTab, setActiveTab] = useState<'tree' | 'first_shipping_tree' | 'reports' | 'wallets' | 'transactions'>('tree');
+  const [activeTab, setActiveTab] = useState<'tree' | 'first_shipping_tree' | 'reports' | 'wallets' | 'transactions' | 'bulkepin'>('tree');
   const isFirstShippingTab = activeTab === 'first_shipping_tree';
 
   // Catalog Data
@@ -2090,6 +2091,12 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       <div className="flex items-center gap-2 border-b border-gray-200 dark:border-[#27272A] pb-2 overflow-x-auto no-scrollbar">
         {getOrderedItems('catalog_tabs', [
           {
+            id: 'bulkepin',
+            label: 'مصادر المنتجات',
+            icon: RefreshCw,
+            activeColor: 'bg-orange-500 text-white shadow-xs'
+          },
+          {
             id: 'tree',
             label: `📦 شجرة المنتجات الأساسية (${regularGames.length})`,
             icon: Gamepad2,
@@ -2147,6 +2154,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
           );
         })}
       </div>
+
+      {activeTab === 'bulkepin' && isOwner && <ProductSourcesTab />}
+      {activeTab === 'bulkepin' && !isOwner && <p>إعدادات المصادر متاحة للمدير فقط.</p>}
 
       {/* ============================================================= */}
       {/* 🌳 TAB 1 & TAB 2: PRODUCT TREE VIEWS (REGULAR vs FIRST SHIPPING) */}

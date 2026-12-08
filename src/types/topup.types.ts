@@ -25,6 +25,12 @@ export interface ConsumedWalletRecord {
 }
 
 export interface GameProduct {
+  supplierCatalogId?: string;
+  supplierSourceId?: string;
+  supplierExternalId?: string;
+  supplierName?: string;
+  supplierFetchedAt?: string;
+  supplierUnavailable?: boolean;
   id: string;
   gameId: string;
   gameName: string;
