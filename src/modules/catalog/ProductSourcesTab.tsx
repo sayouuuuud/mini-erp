@@ -74,6 +74,8 @@ export function ProductSourcesTab() {
       image?: string;
     }[];
     mapping: SourceDraft["mapping"];
+    sampled?: boolean;
+    adapter?: string;
   } | null>(null);
   const inputClass =
     "block w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 mt-2";
@@ -116,7 +118,14 @@ export function ProductSourcesTab() {
     try {
       const data = await sourceRequest("", {
         method: "POST",
-        body: JSON.stringify({ ...draft, id: draft.id || undefined }),
+        body: JSON.stringify({
+          ...draft,
+          name:
+            draft.name === emptySource().name
+              ? new URL(draft.endpoint).hostname
+              : draft.name,
+          id: draft.id || undefined,
+        }),
       });
       setSources((current) => [
         data.source,
@@ -130,6 +139,22 @@ export function ProductSourcesTab() {
           : "تم الحفظ وإيقاف تحديث هذا المصدر.",
       );
       setCatalogVersion((value) => value + 1);
+      try {
+        const sample = await sourceRequest(
+          `/${encodeURIComponent(data.source.id)}/preview`,
+          { method: "POST" },
+        );
+        setPreview(sample);
+        setMessage(
+          data.source.syncEnabled
+            ? "الاتصال ناجح. التحديث التلقائي مفعّل على السيرفر."
+            : "الاتصال ناجح. هذه معاينة فقط؛ فعّل التحديث التلقائي عندما تريد إضافة المنتجات.",
+        );
+      } catch (cause) {
+        setError(
+          `تم حفظ المصدر، لكن اختبار الاتصال لم ينجح: ${cause instanceof Error ? cause.message : "تعذر الاتصال."}`,
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذر حفظ المصدر.");
     } finally {
@@ -205,7 +230,9 @@ export function ProductSourcesTab() {
       {sources.length > 0 && (
         <div className="flex flex-wrap gap-2" aria-label="المصادر المحفوظة">
           {sources.map((source) => {
-            const status = statuses.find((item) => item.source_id === source.id);
+            const status = statuses.find(
+              (item) => item.source_id === source.id,
+            );
             const stateLabel = !source.syncEnabled
               ? "متوقف"
               : status?.error
@@ -230,61 +257,20 @@ export function ProductSourcesTab() {
           disabled={busy}
           className="grid grid-cols-1 sm:grid-cols-2 gap-4"
         >
-          <legend className="font-bold mb-3">الاتصال بالمصدر</legend>
           <label>
-            اسم المصدر
-            <input
-              className={inputClass}
-              required
-              maxLength={100}
-              value={draft.name}
-              onChange={(event) =>
-                setDraft({ ...draft, name: event.target.value })
-              }
-            />
-          </label>
-          <label>
-            رابط المنتجات GET JSON
+            رابط المنصة أو المنتجات
             <input
               className={inputClass}
               type="url"
               dir="ltr"
               required
-              placeholder="https://supplier.example/api/products"
+              placeholder="https://bulkepin.com/api/public/v1"
               value={draft.endpoint}
               onChange={(event) =>
                 setDraft({ ...draft, endpoint: event.target.value })
               }
             />
           </label>
-          <label>
-            طريقة تسجيل الدخول
-            <select
-              className={inputClass}
-              value={draft.authType}
-              onChange={(event) =>
-                setDraft({ ...draft, authType: event.target.value })
-              }
-            >
-              <option value="bearer">Bearer token</option>
-              <option value="header">API key في ترويسة</option>
-              <option value="none">مصدر عام</option>
-            </select>
-          </label>
-          {draft.authType === "header" && (
-            <label>
-              اسم الترويسة
-              <input
-                className={inputClass}
-                dir="ltr"
-                required
-                value={draft.headerName}
-                onChange={(event) =>
-                  setDraft({ ...draft, headerName: event.target.value })
-                }
-              />
-            </label>
-          )}
           {draft.authType !== "none" && (
             <label>
               مفتاح API
@@ -308,306 +294,372 @@ export function ProductSourcesTab() {
               </span>
             </label>
           )}
-          <label>
-            عملة السعر
-            <input
-              className={inputClass}
-              dir="ltr"
-              required
-              maxLength={3}
-              value={draft.currency}
-              onChange={(event) =>
-                setDraft({ ...draft, currency: event.target.value })
-              }
-            />
-          </label>
         </fieldset>
-        <fieldset
-          disabled={busy}
-          className="space-y-3 border-t border-zinc-200 dark:border-zinc-700 pt-4"
-        >
-          <legend className="font-bold">التحديث والاستيراد</legend>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={draft.syncEnabled}
-              onChange={(event) =>
-                setDraft({ ...draft, syncEnabled: event.target.checked })
-              }
-            />
-            تفعيل التحديث الخلفي وإضافة المنتجات للكتالوج
-          </label>
-          <label>
-            فترة التحديث بالدقائق
-            <input
-              className={inputClass}
-              type="number"
-              min={1}
-              max={1440}
-              step={1}
-              required
-              value={draft.intervalSeconds / 60}
-              onChange={(event) =>
-                setDraft({
-                  ...draft,
-                  intervalSeconds: Math.round(Number(event.target.value) * 60),
-                })
-              }
-            />
-          </label>
-          <label>
-            المنتجات المطلوبة
-            <select
-              className={inputClass}
-              value={draft.selectedIds === null ? "all" : "selected"}
-              onChange={(event) => {
-                if (event.target.value === "all") {
-                  setDraft({ ...draft, selectedIds: null });
-                } else {
-                  setDraft({
-                    ...draft,
-                    selectedIds: selectedText
-                      .split(/[\n,]/)
-                      .map((value) => value.trim())
-                      .filter(Boolean),
-                  });
-                }
-              }}
-            >
-              <option value="all">كل منتجات المصدر</option>
-              <option value="selected">منتجات محددة</option>
-            </select>
-          </label>
-          {draft.selectedIds !== null && (
-            <label>
-              أرقام المنتجات، رقم في كل سطر
-              <textarea
-                className={inputClass}
-                dir="ltr"
-                rows={4}
-                value={selectedText}
-                onChange={(event) => {
-                  setSelectedText(event.target.value);
-                  setDraft({
-                    ...draft,
-                    selectedIds: event.target.value
-                      .split(/[\n,]/)
-                      .map((value) => value.trim())
-                      .filter(Boolean),
-                  });
-                }}
-              />
-            </label>
-          )}
-        </fieldset>
-        <details className="border border-zinc-200 dark:border-zinc-700 rounded-lg p-3">
-          <summary className="font-bold cursor-pointer">
-            إعدادات الصفحات للمصادر التي تقسّم الكتالوج
+        <p className="text-zinc-500 text-sm">
+          أضف الرابط والمفتاح، ثم احفظ لاختبار الاتصال وعرض عينة. رابط Bulkepin
+          الأساسي مدعوم تلقائيًا.
+        </p>
+        <details className="rounded-lg border border-zinc-200 dark:border-zinc-700 p-3">
+          <summary className="cursor-pointer font-bold">
+            المنتجات والتحديث التلقائي — {draft.syncEnabled ? "مفعّل" : "متوقف"}
           </summary>
           <fieldset
             disabled={busy}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3"
+            className="space-y-3 border-t border-zinc-200 dark:border-zinc-700 pt-4"
           >
+            <legend className="font-bold">التحديث والاستيراد</legend>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={draft.syncEnabled}
+                onChange={(event) =>
+                  setDraft({ ...draft, syncEnabled: event.target.checked })
+                }
+              />
+              تفعيل التحديث الخلفي وإضافة المنتجات للكتالوج
+            </label>
             <label>
-              طريقة الصفحات
-              <select
+              فترة التحديث بالدقائق
+              <input
                 className={inputClass}
-                value={draft.pagination.mode}
+                type="number"
+                min={1}
+                max={1440}
+                step={1}
+                required
+                value={draft.intervalSeconds / 60}
                 onChange={(event) =>
                   setDraft({
                     ...draft,
-                    pagination: {
-                      ...draft.pagination,
-                      mode: event.target.value,
-                      parameter:
-                        event.target.value === "offset" ? "offset" : "page",
-                      start: event.target.value === "offset" ? 0 : 1,
-                    },
+                    intervalSeconds: Math.round(
+                      Number(event.target.value) * 60,
+                    ),
                   })
                 }
+              />
+            </label>
+            <label>
+              المنتجات المطلوبة
+              <select
+                className={inputClass}
+                value={draft.selectedIds === null ? "all" : "selected"}
+                onChange={(event) => {
+                  if (event.target.value === "all") {
+                    setDraft({ ...draft, selectedIds: null });
+                  } else {
+                    setDraft({
+                      ...draft,
+                      selectedIds: selectedText
+                        .split(/[\n,]/)
+                        .map((value) => value.trim())
+                        .filter(Boolean),
+                    });
+                  }
+                }}
               >
-                <option value="none">الرد يحتوي على الكتالوج كاملًا</option>
-                <option value="page">رقم صفحة</option>
-                <option value="offset">إزاحة المنتجات</option>
+                <option value="all">كل منتجات المصدر</option>
+                <option value="selected">منتجات محددة</option>
               </select>
             </label>
-            {draft.pagination.mode !== "none" && (
-              <>
-                <label>
-                  اسم معامل الصفحة
-                  <input
-                    className={inputClass}
-                    required
-                    value={draft.pagination.parameter}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        pagination: {
-                          ...draft.pagination,
-                          parameter: event.target.value,
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  اسم معامل حجم الصفحة
-                  <input
-                    className={inputClass}
-                    required
-                    value={draft.pagination.sizeParameter}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        pagination: {
-                          ...draft.pagination,
-                          sizeParameter: event.target.value,
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  عدد المنتجات بالصفحة
-                  <input
-                    className={inputClass}
-                    required
-                    type="number"
-                    min={1}
-                    max={1000}
-                    value={draft.pagination.pageSize}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        pagination: {
-                          ...draft.pagination,
-                          pageSize: Number(event.target.value),
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  بداية الصفحات أو الإزاحة
-                  <input
-                    className={inputClass}
-                    required
-                    type="number"
-                    min={0}
-                    value={draft.pagination.start}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        pagination: {
-                          ...draft.pagination,
-                          start: Number(event.target.value),
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  أقصى عدد صفحات للدورة
-                  <input
-                    className={inputClass}
-                    required
-                    type="number"
-                    min={1}
-                    max={5000}
-                    value={draft.pagination.maxPages}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        pagination: {
-                          ...draft.pagination,
-                          maxPages: Number(event.target.value),
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  الفاصل بين طلبات الصفحات بالثواني
-                  <input
-                    className={inputClass}
-                    required
-                    type="number"
-                    min={0}
-                    max={60}
-                    step={0.1}
-                    value={draft.pagination.delayMs / 1000}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        pagination: {
-                          ...draft.pagination,
-                          delayMs: Math.round(Number(event.target.value) * 1000),
-                        },
-                      })
-                    }
-                  />
-                </label>
-              </>
+            {draft.selectedIds !== null && (
+              <label>
+                أرقام المنتجات، رقم في كل سطر
+                <textarea
+                  className={inputClass}
+                  dir="ltr"
+                  rows={4}
+                  value={selectedText}
+                  onChange={(event) => {
+                    setSelectedText(event.target.value);
+                    setDraft({
+                      ...draft,
+                      selectedIds: event.target.value
+                        .split(/[\n,]/)
+                        .map((value) => value.trim())
+                        .filter(Boolean),
+                    });
+                  }}
+                />
+              </label>
             )}
           </fieldset>
         </details>
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={draft.autoDetect}
-            onChange={(event) =>
-              setDraft({ ...draft, autoDetect: event.target.checked })
-            }
-          />
-          تعرّف تلقائي على حقول المنتجات
-        </label>
-        {!draft.autoDetect && (
+        <details className="rounded-lg border border-zinc-200 dark:border-zinc-700 p-3">
+          <summary className="cursor-pointer font-bold">
+            إعدادات متقدمة (اختياري)
+          </summary>
           <fieldset
             disabled={busy}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+            className="grid grid-cols-1 sm:grid-cols-2 gap-4"
           >
-            <legend className="font-bold mb-2">ربط حقول الرد</legend>
-            <p className="sm:col-span-2 lg:col-span-3 text-zinc-500">
-              استخدم مسارات مثل data.products وprice.amount. لو الرد مصفوفة
-              مباشرة، اترك مسار القائمة فارغًا.
-            </p>
-            {Object.entries({
-              items: "مسار قائمة المنتجات",
-              id: "رقم المنتج",
-              name: "اسم المنتج",
-              price: "سعر المورد",
-              description: "الوصف — اختياري",
-              image: "الصورة — اختياري",
-              stock: "المخزون — اختياري",
-              game: "اللعبة",
-              variant: "الباقة أو الفئة",
-              region: "المنطقة",
-              serviceType: "نوع الخدمة",
-              available: "التوفر (true / false)",
-            }).map(([key, label]) => (
-              <label key={key}>
-                {label}
+            <label>
+              اسم المصدر
+              <input
+                className={inputClass}
+                required
+                maxLength={100}
+                value={draft.name}
+                onChange={(event) =>
+                  setDraft({ ...draft, name: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              طريقة تسجيل الدخول
+              <select
+                className={inputClass}
+                value={draft.authType}
+                onChange={(event) =>
+                  setDraft({ ...draft, authType: event.target.value })
+                }
+              >
+                <option value="bearer">Bearer token</option>
+                <option value="header">API key في ترويسة</option>
+                <option value="none">مصدر عام</option>
+              </select>
+            </label>
+            {draft.authType === "header" && (
+              <label>
+                اسم الترويسة
                 <input
                   className={inputClass}
                   dir="ltr"
-                  required={["id", "name", "price"].includes(key)}
-                  value={
-                    draft.mapping[key as keyof SourceDraft["mapping"]] ?? ""
-                  }
+                  required
+                  value={draft.headerName}
                   onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      mapping: { ...draft.mapping, [key]: event.target.value },
-                    })
+                    setDraft({ ...draft, headerName: event.target.value })
                   }
                 />
               </label>
-            ))}
+            )}
+            <label>
+              عملة السعر
+              <input
+                className={inputClass}
+                dir="ltr"
+                required
+                maxLength={3}
+                value={draft.currency}
+                onChange={(event) =>
+                  setDraft({ ...draft, currency: event.target.value })
+                }
+              />
+            </label>
           </fieldset>
-        )}
+          <details className="border border-zinc-200 dark:border-zinc-700 rounded-lg p-3">
+            <summary className="font-bold cursor-pointer">
+              إعدادات الصفحات للمصادر التي تقسّم الكتالوج
+            </summary>
+            <fieldset
+              disabled={busy}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3"
+            >
+              <label>
+                طريقة الصفحات
+                <select
+                  className={inputClass}
+                  value={draft.pagination.mode}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      pagination: {
+                        ...draft.pagination,
+                        mode: event.target.value,
+                        parameter:
+                          event.target.value === "offset" ? "offset" : "page",
+                        start: event.target.value === "offset" ? 0 : 1,
+                      },
+                    })
+                  }
+                >
+                  <option value="none">الرد يحتوي على الكتالوج كاملًا</option>
+                  <option value="page">رقم صفحة</option>
+                  <option value="offset">إزاحة المنتجات</option>
+                </select>
+              </label>
+              {draft.pagination.mode !== "none" && (
+                <>
+                  <label>
+                    اسم معامل الصفحة
+                    <input
+                      className={inputClass}
+                      required
+                      value={draft.pagination.parameter}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          pagination: {
+                            ...draft.pagination,
+                            parameter: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    اسم معامل حجم الصفحة
+                    <input
+                      className={inputClass}
+                      required
+                      value={draft.pagination.sizeParameter}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          pagination: {
+                            ...draft.pagination,
+                            sizeParameter: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    عدد المنتجات بالصفحة
+                    <input
+                      className={inputClass}
+                      required
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={draft.pagination.pageSize}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          pagination: {
+                            ...draft.pagination,
+                            pageSize: Number(event.target.value),
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    بداية الصفحات أو الإزاحة
+                    <input
+                      className={inputClass}
+                      required
+                      type="number"
+                      min={0}
+                      value={draft.pagination.start}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          pagination: {
+                            ...draft.pagination,
+                            start: Number(event.target.value),
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    أقصى عدد صفحات للدورة
+                    <input
+                      className={inputClass}
+                      required
+                      type="number"
+                      min={1}
+                      max={5000}
+                      value={draft.pagination.maxPages}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          pagination: {
+                            ...draft.pagination,
+                            maxPages: Number(event.target.value),
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    الفاصل بين طلبات الصفحات بالثواني
+                    <input
+                      className={inputClass}
+                      required
+                      type="number"
+                      min={0}
+                      max={60}
+                      step={0.1}
+                      value={draft.pagination.delayMs / 1000}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          pagination: {
+                            ...draft.pagination,
+                            delayMs: Math.round(
+                              Number(event.target.value) * 1000,
+                            ),
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                </>
+              )}
+            </fieldset>
+          </details>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={draft.autoDetect}
+              onChange={(event) =>
+                setDraft({ ...draft, autoDetect: event.target.checked })
+              }
+            />
+            تعرّف تلقائي على حقول المنتجات
+          </label>
+          {!draft.autoDetect && (
+            <fieldset
+              disabled={busy}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+            >
+              <legend className="font-bold mb-2">ربط حقول الرد</legend>
+              <p className="sm:col-span-2 lg:col-span-3 text-zinc-500">
+                استخدم مسارات مثل data.products وprice.amount. لو الرد مصفوفة
+                مباشرة، اترك مسار القائمة فارغًا.
+              </p>
+              {Object.entries({
+                items: "مسار قائمة المنتجات",
+                id: "رقم المنتج",
+                name: "اسم المنتج",
+                price: "سعر المورد",
+                description: "الوصف — اختياري",
+                image: "الصورة — اختياري",
+                stock: "المخزون — اختياري",
+                game: "اللعبة",
+                variant: "الباقة أو الفئة",
+                region: "المنطقة",
+                serviceType: "نوع الخدمة",
+                available: "التوفر (true / false)",
+              }).map(([key, label]) => (
+                <label key={key}>
+                  {label}
+                  <input
+                    className={inputClass}
+                    dir="ltr"
+                    required={["id", "name", "price"].includes(key)}
+                    value={
+                      draft.mapping[key as keyof SourceDraft["mapping"]] ?? ""
+                    }
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        mapping: {
+                          ...draft.mapping,
+                          [key]: event.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </details>
         <div className="flex flex-wrap gap-3">
           <Button type="submit" loading={busy}>
-            حفظ الإعدادات
+            حفظ واختبار الاتصال
           </Button>
           {draft.id && (
             <Button
@@ -634,17 +686,15 @@ export function ProductSourcesTab() {
       {error && (
         <div role="alert" className="text-red-600 dark:text-red-400 space-y-1">
           <p>{error}</p>
-          <p className="text-zinc-500 text-xs">
-            المصادر التي تستخدم طلبات POST أو OAuth أو تفصل الأسعار في طلبات
-            مستقلة أو تعتمد تقسيم صفحات مخصص تحتاج موائمًا خاصًا.
-          </p>
         </div>
       )}
       {message && <p role="status">{message}</p>}
       {preview && (
         <div className="overflow-x-auto">
           <p role="status" className="mb-3">
-            رد الصفحة يحتوي على {preview.count} منتج. عرض أول خمسة.
+            {preview.sampled
+              ? "معاينة محدودة من المصدر — لم يُستورد الكتالوج."
+              : `رد الصفحة يحتوي على ${preview.count} منتج. عرض أول خمسة.`}
           </p>
           <table className="w-full text-right">
             <thead>

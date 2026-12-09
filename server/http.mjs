@@ -153,7 +153,7 @@ export function createApp({
           const source = store.get(decodeURIComponent(preview[1]));
           if (!source) return send(404, { error: "المصدر غير موجود." });
           try {
-            const { products, mapping } = await readSource(
+            const { products, mapping, adapter, sampled } = await readSource(
               source,
               source.apiKey,
               undefined,
@@ -163,6 +163,8 @@ export function createApp({
               count: products.length,
               products: products.slice(0, 5),
               mapping,
+              adapter,
+              sampled,
             });
           } catch (error) {
             return send(502, { error: error.message });

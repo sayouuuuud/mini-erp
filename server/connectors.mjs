@@ -2,6 +2,7 @@ import { lookup } from "node:dns/promises";
 import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { isBulkepinEndpoint, readBulkepin } from "./bulkepin.mjs";
 
 const blocked = new BlockList();
 for (const [network, prefix] of [
@@ -46,12 +47,13 @@ export function validateSource(input) {
   const url = new URL(input.endpoint);
   if (url.protocol !== "https:" || url.username || url.password || url.hash)
     throw new Error("استخدم رابط HTTPS بدون بيانات دخول أو fragment.");
-  if (!input.name?.trim() || input.name.length > 100)
-    throw new Error("اسم المصدر مطلوب، بحد أقصى 100 حرف.");
-  if (!["bearer", "header", "none"].includes(input.authType))
+  const name = input.name?.trim() || url.hostname;
+  const authType = input.authType ?? "bearer";
+  if (name.length > 100) throw new Error("اسم المصدر مطلوب، بحد أقصى 100 حرف.");
+  if (!["bearer", "header", "none"].includes(authType))
     throw new Error("طريقة تسجيل الدخول غير مدعومة.");
   if (
-    input.authType === "header" &&
+    authType === "header" &&
     !/^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(input.headerName || "")
   )
     throw new Error("اسم ترويسة المفتاح غير صالح.");
@@ -149,10 +151,10 @@ export function validateSource(input) {
   if (!/^[A-Z]{3}$/.test(currency))
     throw new Error("رمز العملة مطلوب، مثل USD.");
   return {
-    name: input.name.trim(),
+    name,
     endpoint: url.href,
-    authType: input.authType,
-    headerName: input.authType === "header" ? input.headerName : "",
+    authType,
+    headerName: authType === "header" ? input.headerName : "",
     mapping,
     currency,
     autoDetect,
@@ -327,7 +329,12 @@ export function parseRetryAfter(value, now = Date.now()) {
   return 60;
 }
 
-async function readPage(source, key, resolver = lookup, signal) {
+export async function requestSourceJson(
+  source,
+  key,
+  resolver = lookup,
+  signal,
+) {
   const url = new URL(source.endpoint);
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const addresses = await resolver(hostname, { all: true, verbatim: true });
@@ -337,7 +344,10 @@ async function readPage(source, key, resolver = lookup, signal) {
   )
     throw new Error("المصدر لازم يكون عنوان إنترنت عام.");
   const target = addresses[0];
-  const headers = { Accept: "application/json" };
+  const headers = {
+    Accept: "application/json",
+    "User-Agent": "MiniERP/1.0 (catalog integration)",
+  };
   if (source.authType === "bearer") headers.Authorization = `Bearer ${key}`;
   if (source.authType === "header") headers[source.headerName] = key;
   const payload = await new Promise((resolve, reject) => {
@@ -359,6 +369,14 @@ async function readPage(source, key, resolver = lookup, signal) {
         if (res.statusCode !== 200) {
           res.resume();
           const error = new Error(`المصدر رجّع HTTP ${res.statusCode}.`);
+          if (res.statusCode === 401)
+            error.message += " المفتاح غير مقبول أو منتهي لدى المورد.";
+          if (res.statusCode === 403)
+            error.message +=
+              " المورد رفض صلاحية الوصول لهذا الحساب أو عنوان الخادم.";
+          if (res.statusCode === 406)
+            error.message +=
+              " هذا الرابط لا يقبل طلب بيانات المنتجات؛ قد يكون عنوان API أساسيًا وليس قائمة منتجات.";
           if (
             res.statusCode === 429 ||
             (res.statusCode === 503 && res.headers["retry-after"])
@@ -411,6 +429,11 @@ async function readPage(source, key, resolver = lookup, signal) {
     });
     req.end();
   });
+  return payload;
+}
+
+async function readPage(source, key, resolver = lookup, signal) {
+  const payload = await requestSourceJson(source, key, resolver, signal);
   const mapping = source.autoDetect ? detectMapping(payload) : source.mapping;
   const products = normalizeProducts(payload, { ...source, mapping }).map(
     (product) => {
@@ -500,8 +523,17 @@ export async function readSource(
   source,
   key,
   resolver = lookup,
-  { signal, preview = false } = {},
+  { signal, preview = false, jsonReader, wait } = {},
 ) {
+  if (isBulkepinEndpoint(source.endpoint)) {
+    return readBulkepin(
+      source,
+      key,
+      jsonReader ||
+        ((page, token) => requestSourceJson(page, token, resolver, signal)),
+      { signal, preview, wait },
+    );
+  }
   if (preview)
     return readPage(
       sourcePage(source, source.pagination?.start ?? 1),

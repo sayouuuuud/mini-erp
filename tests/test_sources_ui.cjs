@@ -135,6 +135,7 @@ async function run() {
     rateUSD_EGP: 50,
   };
   let linkedKey = '';
+  let previewFails = true;
 
   global.__sourceRequest = async (reqPath, options = {}) => {
     const method = options.method || 'GET';
@@ -148,6 +149,7 @@ async function run() {
       const updated = {
         ...sources.find((s) => s.id === body.id),
         ...body,
+        id: body.id || 'src-new',
         hasKey: true,
         updatedAt: '2026-12-08T18:15:00.000Z',
       };
@@ -204,6 +206,7 @@ async function run() {
       return { ok: true };
     }
     if (reqPath.endsWith('/preview') && method === 'POST') {
+      if (!previewFails) return { count: 1, sampled: true, adapter: 'bulkepin', products: [{ externalId: 'topups:pool:small:', name: 'Pool — 100 coins', price: 2.5, currency: 'USD' }], mapping: {} };
       throw new Error('لم أستطع تحديد رقم المنتج واسمه وسعره. راجع ربط الحقول أو اختر endpoint يحتوي على الأسعار، وإلا فالمصدر يحتاج موائمًا خاصًا.');
     }
     throw new Error('Unexpected path: ' + reqPath);
@@ -268,6 +271,12 @@ async function run() {
     });
 
     const text = document.body.textContent;
+    const basicFields = document.querySelectorAll('form > fieldset input');
+    assert.equal(basicFields.length, 2, 'main form exposes URL and key only');
+    assert.equal(basicFields[0].type, 'url');
+    assert.equal(basicFields[1].type, 'password');
+    const advanced = [...document.querySelectorAll('details')].find(d => d.querySelector('summary')?.textContent.includes('إعدادات متقدمة'));
+    assert.ok(advanced && !advanced.open, 'advanced settings start collapsed');
     // 1. Both platforms appear in statuses; Alpha shows BOTH last successful sync AND its error!
     assert.ok(text.includes('Platform Alpha'), 'shows Platform Alpha');
     assert.ok(text.includes('Platform Beta'), 'shows Platform Beta');
@@ -347,6 +356,24 @@ async function run() {
     const linkCall = requests.find((r) => r.path === '/link' && r.method === 'POST');
     assert.ok(linkCall, 'POST /api/sources/link called');
     assert.equal(linkCall.body.matchKey, 'pubg-60-uc-global');
+
+    // Adding a platform needs only URL and key; save runs a bounded preview.
+    previewFails = false;
+    await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent.includes('مصدر جديد')).click());
+    await act(async () => {
+      setInputValue(document.querySelector('input[type="url"]'), 'https://bulkepin.com/api/public/v1');
+      setInputValue(document.querySelector('input[type="password"]'), 'new-test-token');
+    });
+    await act(async () => document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
+    const newSave = requests.filter(r => r.path === '' && r.method === 'POST').at(-1);
+    assert.equal(newSave.body.name, 'bulkepin.com');
+    assert.equal(newSave.body.authType, 'bearer');
+    assert.equal(newSave.body.syncEnabled, false, 'saving does not start a full import');
+    assert.ok(requests.some(r => r.path === '/src-new/preview'));
+    assert.ok(!requests.some(r => r.path.endsWith('/sync')), 'does not import the catalog while testing');
+    assert.ok(document.body.textContent.includes('الاتصال ناجح'));
+    assert.ok(document.body.textContent.includes('Pool — 100 coins'));
+    assert.ok(document.body.textContent.includes('لم يُستورد الكتالوج'));
 
     await act(async () => root.unmount());
     assert.equal(timers.size, 0, 'cleans up polling timer on unmount');

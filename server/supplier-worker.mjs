@@ -33,7 +33,8 @@ export function createSupplierWorker(
           source.selectedIds === null
             ? products
             : products.filter((product) =>
-                source.selectedIds.includes(product.externalId),
+                source.selectedIds.includes(product.externalId) ||
+                source.selectedIds.includes(product.parentExternalId),
               );
         const applied = catalog.success(source, selected, now());
         if (applied) await afterSync();
