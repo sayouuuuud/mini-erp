@@ -122,6 +122,7 @@ export type SourceStatus = {
   sourceName: string;
   provider?: ProviderId;
   syncEnabled: boolean;
+  syncing?: boolean;
   offerCount?: number;
   attempted_at: number | null;
   succeeded_at: number | null;

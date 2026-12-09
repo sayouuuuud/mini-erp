@@ -229,12 +229,16 @@ export async function readBulkepin(
     preview || source.selectedIds === null || source.selectedIds === undefined
       ? null
       : new Set(source.selectedIds);
-  const pending = selected ? new Set(selected) : null;
+  const hasKindWildcard =
+    selected !== null && [...selected].some((id) => id.endsWith(":*"));
+  const pending = selected && !hasKindWildcard ? new Set(selected) : null;
   const selectedKinds = (
     requestedKind ? [requestedKind] : discovery.product_kinds
   ).filter(
     (kind) =>
-      !selected || [...selected].some((id) => id.startsWith(kind + ":")),
+      !selected ||
+      selected.has(kind + ":*") ||
+      [...selected].some((id) => id.startsWith(kind + ":")),
   );
   if (!selectedKinds.length && selected?.size)
     throw new Error(
@@ -250,6 +254,7 @@ export async function readBulkepin(
     sampled: preview,
   });
   for (const kind of selectedKinds) {
+    const kindSelected = selected?.has(kind + ":*") ?? false;
     let offset = 0;
     let complete = false;
     const categoryIds = new Set();
@@ -274,6 +279,7 @@ export async function readBulkepin(
         categoryIds.add(parentId);
         if (
           selected &&
+          !kindSelected &&
           ![...selected].some(
             (id) => id === parentId || id.startsWith(parentId + ":"),
           )
@@ -293,6 +299,7 @@ export async function readBulkepin(
           );
           if (
             selected &&
+            !kindSelected &&
             !selected.has(parentId) &&
             !selected.has(product.externalId)
           )

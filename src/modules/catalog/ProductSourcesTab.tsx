@@ -65,6 +65,14 @@ export function ProductSourcesTab() {
     void loadSources();
   }, []);
 
+  useEffect(() => {
+    if (!statuses.some((s) => s.syncing)) return;
+    const timer = setTimeout(() => {
+      void loadSources();
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [statuses]);
+
   async function handleRefreshSource(source: SavedSource) {
     setBusySourceId(source.id);
     setError("");
@@ -299,6 +307,11 @@ export function ProductSourcesTab() {
                           <PauseCircle className="w-3.5 h-3.5" />
                           متوقف
                         </span>
+                      ) : status?.syncing ? (
+                        <span className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300 font-bold shrink-0">
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          جارٍ السحب...
+                        </span>
                       ) : hasError ? (
                         <span className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 font-bold shrink-0">
                           <AlertCircle className="w-3.5 h-3.5" />
@@ -470,7 +483,12 @@ export function ProductSourcesTab() {
         source={importSource}
         rateUSD_EGP={erpStatus?.rateUSD_EGP}
         onClose={() => setImportSource(null)}
-        onImported={({ source, statuses: nextStatuses, importedCount }) => {
+        onImported={({
+          source,
+          statuses: nextStatuses,
+          importedCount,
+          backgroundSyncStarted,
+        }) => {
           setSources((current) => [
             source,
             ...current.filter((item) => item.id !== source.id),
@@ -478,7 +496,9 @@ export function ProductSourcesTab() {
           if (nextStatuses) setStatuses(nextStatuses);
           setCatalogVersion((v) => v + 1);
           setMessage(
-            `تم استيراد ${importedCount} باقة من "${source.name}" إلى شجرة المنتجات بنجاح.`,
+            backgroundSyncStarted
+              ? `بدأ السحب الشامل لمنصة "${source.name}" في الخلفية؛ ستصل الباقات إلى شجرة المنتجات تلقائيًا.`
+              : `تم استيراد ${importedCount} باقة من "${source.name}" إلى شجرة المنتجات بنجاح.`,
           );
         }}
       />

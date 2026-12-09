@@ -64,6 +64,7 @@ export function createApp({
               sourceName: source.name,
               provider: source.provider || "custom",
               syncEnabled: source.syncEnabled,
+              syncing: worker?.isRunning?.(source.id) || false,
               offerCount: counts.get(source.id) || 0,
               attempted_at: state?.attempted_at ?? null,
               succeeded_at: state?.succeeded_at ?? null,
@@ -168,9 +169,24 @@ export function createApp({
           } catch {
             return send(400, { error: "بيانات غير صالحة." });
           }
+          const importAll = input.importAll === true;
+          const importKind =
+            typeof input.importKind === "string"
+              ? input.importKind.trim()
+              : "";
+          const categories = Array.isArray(input.categories)
+            ? input.categories
+                .filter((item) => item && typeof item.id === "string" && item.id.trim())
+                .map((item) => ({
+                  id: item.id.trim(),
+                  name: typeof item.name === "string" ? item.name.trim() : "",
+                }))
+            : [];
           const offers = Array.isArray(input.offers) ? input.offers : [];
-          if (!offers.length)
-            return send(400, { error: "اختر باقة واحدة على الأقل للاستيراد." });
+          if (!importAll && !importKind && !categories.length && !offers.length)
+            return send(400, {
+              error: "اختر باقة أو لعبة أو قسمًا للاستيراد أولًا.",
+            });
           const validOffers = [];
           for (const item of offers) {
             if (
@@ -252,28 +268,95 @@ export function createApp({
               sectionId: "supplier_sec_" + randomUUID().slice(0, 8),
               sectionName,
             };
+          } else if (mode === "auto_by_game") {
+            placement = {
+              gameId: "__auto_by_game__",
+              gameName: "تلقائي باسم كل لعبة",
+              sectionId: "__auto_by_game__",
+              sectionName: "باقات الموردين",
+            };
           }
           try {
-            const newIds = validOffers.map((item) => item.externalId);
-            const mergedSelectedIds =
-              existing.selectedIds === null && input.replaceSelection !== true
+            const newIds = [
+              ...(importKind ? [`${importKind}:*`] : []),
+              ...categories.map((item) => item.id),
+              ...validOffers.map((item) => item.externalId),
+            ];
+            const nextSelectedIds = importAll
+              ? null
+              : existing.selectedIds === null && input.replaceSelection !== true
                 ? newIds
                 : [...new Set([...(existing.selectedIds || []), ...newIds])];
             const saved = store.save({
               ...existing,
               id: existing.id,
               apiKey: "",
-              selectedIds: mergedSelectedIds,
+              selectedIds: nextSelectedIds,
               syncEnabled:
-                input.enableSync === false ? existing.syncEnabled : true,
+                importAll ||
+                importKind ||
+                categories.length > 0 ||
+                input.enableSync !== false
+                  ? true
+                  : existing.syncEnabled,
             });
             worker?.cancel?.(saved.id);
             const freshSource = store.get(saved.id);
-            catalog.importOffers(freshSource, validOffers, placement);
+            if (validOffers.length) {
+              catalog.importOffers(freshSource, validOffers, placement);
+            }
+            const placementKeys = [
+              ...(importAll ? ["*"] : []),
+              ...(importKind ? [`${importKind}:*`] : []),
+              ...categories.map((item) => item.id),
+            ];
+            if (placement && placementKeys.length) {
+              catalog.savePlacements?.(saved.id, placementKeys, placement);
+            }
+
+            if (importAll || importKind || categories.length > 0) {
+              const syncPromise = worker.sync(saved.id);
+              const raced = await Promise.race([
+                syncPromise.then((res) => ({ done: true, res })),
+                new Promise((resolve) =>
+                  setTimeout(() => resolve({ done: false }), 15000),
+                ),
+              ]);
+              if (raced.done) {
+                await erp?.sync({ authorization: req.headers.authorization });
+                return send(200, {
+                  ok: true,
+                  importedCount: raced.res?.count ?? validOffers.length,
+                  backgroundSyncStarted: false,
+                  source: store.get(saved.id)
+                    ? { ...saved, selectedIds: saved.selectedIds }
+                    : saved,
+                  statuses: buildStatuses(),
+                  erp: erp?.status(),
+                  placement,
+                });
+              }
+              // Keep background sync running without crashing on late errors (worker records error in catalog.failure).
+              syncPromise.catch(() => {});
+              if (validOffers.length) {
+                await erp?.sync({ authorization: req.headers.authorization });
+              }
+              return send(200, {
+                ok: true,
+                importedCount: validOffers.length,
+                backgroundSyncStarted: true,
+                source: saved,
+                statuses: buildStatuses(),
+                erp: erp?.status(),
+                placement,
+              });
+            }
+
             await erp?.sync({ authorization: req.headers.authorization });
             return send(200, {
               ok: true,
               importedCount: validOffers.length,
+              backgroundSyncStarted: false,
               source: saved,
               statuses: buildStatuses(),
               erp: erp?.status(),

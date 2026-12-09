@@ -4,9 +4,12 @@ import {
   CheckCircle2,
   FolderPlus,
   FolderTree,
+  Globe,
+  Layers,
   Package,
   RefreshCw,
   Search,
+  Sparkles,
 } from "lucide-react";
 import { Modal } from "../../components/common/Modal";
 import { Button } from "../../components/common/Button";
@@ -29,6 +32,7 @@ interface SourceImportModalProps {
     source: SavedSource;
     statuses?: SourceStatus[];
     importedCount: number;
+    backgroundSyncStarted?: boolean;
   }) => void;
 }
 
@@ -45,6 +49,17 @@ export function SourceImportModal({
   const [success, setSuccess] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
+
+  // Selection states:
+  // 1) selective (categories as whole games +/or specific offers)
+  // 2) kind (entire current Bulkepin section)
+  // 3) all (entire platform catalog)
+  const [scopeMode, setScopeMode] = useState<"selective" | "kind" | "all">(
+    "selective",
+  );
+  const [selectedCategories, setSelectedCategories] = useState<
+    Map<string, { id: string; name: string }>
+  >(() => new Map());
   const [selectedMap, setSelectedMap] = useState<Map<string, PreviewProduct>>(
     () => new Map(),
   );
@@ -52,8 +67,9 @@ export function SourceImportModal({
   // Target ERP tree placement state
   const [erpGames, setErpGames] = useState<ErpTreeGame[]>([]);
   const [placementMode, setPlacementMode] = useState<
-    "existing" | "new" | "default"
+    "existing" | "new" | "auto_by_game" | "default"
   >("existing");
+  const [placementTouched, setPlacementTouched] = useState(false);
   const [targetGameId, setTargetGameId] = useState("");
   const [targetSectionId, setTargetSectionId] = useState("");
   const [newSectionInExisting, setNewSectionInExisting] = useState("");
@@ -96,11 +112,16 @@ export function SourceImportModal({
   useEffect(() => {
     if (!isOpen || !source) return;
     setPreview(null);
+    setScopeMode("selective");
+    setSelectedCategories(new Map());
     setSelectedMap(new Map());
     setSearchInput("");
     setError("");
     setSuccess("");
     setEnableSync(true);
+    setPlacementTouched(false);
+    setCustomGameName("");
+    setNewSectionInExisting("");
     void loadPreview();
     sourceRequest("/tree")
       .then((data) => {
@@ -113,28 +134,78 @@ export function SourceImportModal({
           setTargetGameId(games[0].id);
           setTargetSectionId(games[0].sections[0]?.id || "");
         } else {
-          setPlacementMode("new");
+          setPlacementMode("auto_by_game");
         }
       })
       .catch(() => {
         setErpGames([]);
-        setPlacementMode("new");
+        setPlacementMode("auto_by_game");
       });
   }, [isOpen, source?.id]);
+
+  // Suggest smart default placement when user switches to bulk/multi-game import
+  useEffect(() => {
+    if (placementTouched) return;
+    if (
+      scopeMode === "all" ||
+      scopeMode === "kind" ||
+      selectedCategories.size > 1
+    ) {
+      setPlacementMode("auto_by_game");
+    }
+  }, [scopeMode, selectedCategories.size, placementTouched]);
 
   // Auto-suggest custom game name from the currently open category or first selected item
   useEffect(() => {
     if (placementMode === "new" && !customGameName) {
+      const firstCat = [...selectedCategories.values()][0];
       const firstSelected = [...selectedMap.values()][0];
       const suggested =
-        activeCategoryName || firstSelected?.game || source?.name || "";
+        firstCat?.name ||
+        activeCategoryName ||
+        firstSelected?.game ||
+        source?.name ||
+        "";
       if (suggested) setCustomGameName(suggested);
     }
-  }, [placementMode, activeCategoryName, selectedMap, source?.name]);
+  }, [
+    placementMode,
+    activeCategoryName,
+    selectedCategories,
+    selectedMap,
+    source?.name,
+  ]);
 
   const currentGame = erpGames.find((g) => g.id === targetGameId);
 
+  function toggleCategory(cat: { id: string; name: string }) {
+    setScopeMode("selective");
+    setSelectedCategories((prev) => {
+      const next = new Map(prev);
+      if (next.has(cat.id)) next.delete(cat.id);
+      else next.set(cat.id, cat);
+      return next;
+    });
+  }
+
+  function toggleAllVisibleCategories() {
+    if (!browse?.categories.length) return;
+    setScopeMode("selective");
+    const allSelected = browse.categories.every((c) =>
+      selectedCategories.has(c.id),
+    );
+    setSelectedCategories((prev) => {
+      const next = new Map(prev);
+      for (const cat of browse.categories) {
+        if (allSelected) next.delete(cat.id);
+        else next.set(cat.id, { id: cat.id, name: cat.name });
+      }
+      return next;
+    });
+  }
+
   function toggleOffer(offer: PreviewProduct) {
+    setScopeMode("selective");
     setSelectedMap((prev) => {
       const next = new Map(prev);
       if (next.has(offer.externalId)) next.delete(offer.externalId);
@@ -145,6 +216,7 @@ export function SourceImportModal({
 
   function selectAllVisible() {
     if (!preview?.products.length) return;
+    setScopeMode("selective");
     setSelectedMap((prev) => {
       const next = new Map(prev);
       for (const product of preview.products)
@@ -162,13 +234,18 @@ export function SourceImportModal({
     });
   }
 
+  const hasSelection =
+    scopeMode === "all" ||
+    (scopeMode === "kind" && !!browse?.kind) ||
+    selectedCategories.size > 0 ||
+    selectedMap.size > 0;
+
   async function handleImport() {
-    if (!source || selectedMap.size === 0) return;
+    if (!source || !hasSelection) return;
     setImporting(true);
     setError("");
     setSuccess("");
     try {
-      const selectedOffers = [...selectedMap.values()];
       let placement: Record<string, string>;
       if (placementMode === "existing") {
         if (!targetGameId) {
@@ -203,19 +280,29 @@ export function SourceImportModal({
           gameName: customGameName.trim(),
           sectionName: customSectionName.trim() || "باقات الموردين",
         };
+      } else if (placementMode === "auto_by_game") {
+        placement = { mode: "auto_by_game" };
       } else {
         placement = { mode: "default" };
       }
+
+      const bodyPayload =
+        scopeMode === "all"
+          ? { importAll: true, placement, enableSync: true }
+          : scopeMode === "kind" && browse?.kind
+            ? { importKind: browse.kind, placement, enableSync: true }
+            : {
+                categories: [...selectedCategories.values()],
+                offers: [...selectedMap.values()],
+                placement,
+                enableSync,
+              };
 
       const result = await sourceRequest(
         `/${encodeURIComponent(source.id)}/import`,
         {
           method: "POST",
-          body: JSON.stringify({
-            offers: selectedOffers,
-            placement,
-            enableSync,
-          }),
+          body: JSON.stringify(bodyPayload),
         },
       );
 
@@ -224,22 +311,33 @@ export function SourceImportModal({
           ? `${currentGame?.name || ""} ← ${newSectionInExisting.trim() || currentGame?.sections.find((s) => s.id === targetSectionId)?.name || ""}`
           : placementMode === "new"
             ? `${customGameName.trim()} ← ${customSectionName.trim() || "باقات الموردين"}`
-            : "منتجات المنصات ← منتجات الموردين";
+            : placementMode === "auto_by_game"
+              ? "شجرة تلقائية باسم كل لعبة"
+              : "منتجات المنصات ← منتجات الموردين";
 
-      setSuccess(
-        `تم استيراد ${result.importedCount} باقة بنجاح إلى (${destLabel})${
-          enableSync ? " وتم تفعيل تحديث الأسعار التلقائي." : "."
-        }`,
-      );
+      if (result.backgroundSyncStarted) {
+        setSuccess(
+          `بدأ سحب المنتجات في الخلفية وسيتم حفظها في (${destLabel}). ستظهر المنتجات تلقائيًا في شجرة المنتجات فور اكتمال السحب.`,
+        );
+      } else {
+        setSuccess(
+          `تم استيراد ${result.importedCount} باقة بنجاح إلى (${destLabel})${
+            enableSync ? " وتم تفعيل تحديث الأسعار التلقائي." : "."
+          }`,
+        );
+      }
+      setSelectedCategories(new Map());
       setSelectedMap(new Map());
+      setScopeMode("selective");
       onImported({
         source: result.source,
         statuses: result.statuses,
         importedCount: result.importedCount,
+        backgroundSyncStarted: result.backgroundSyncStarted,
       });
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "تعذر استيراد الباقات المختارة.",
+        cause instanceof Error ? cause.message : "تعذر استيراد المحدد.",
       );
     } finally {
       setImporting(false);
@@ -247,23 +345,107 @@ export function SourceImportModal({
   }
 
   const visibleProducts = preview?.products || [];
+  const activeCategoryChecked =
+    !!browse?.category && selectedCategories.has(browse.category);
+  const allVisibleCategoriesChecked =
+    !!browse?.categories.length &&
+    browse.categories.every((c) => selectedCategories.has(c.id));
   const allVisibleSelected =
     visibleProducts.length > 0 &&
     visibleProducts.every((p) => selectedMap.has(p.externalId));
+
+  // Detect unique parent items in flat product lists (e.g. Reloadly products with multiple denominations)
+  const visibleParentEntries = useMemo(() => {
+    const map = new Map<string, { id: string; name: string }>();
+    if (browse) return map;
+    for (const p of visibleProducts) {
+      if (p.parentExternalId && !map.has(p.parentExternalId)) {
+        map.set(p.parentExternalId, {
+          id: p.parentExternalId,
+          name: p.game || p.name.split(" — ")[0] || p.name,
+        });
+      }
+    }
+    return map;
+  }, [browse, visibleProducts]);
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={`تصفح واستيراد منتجات: ${source?.name || ""}`}
-      subtitle="1. تصفح الألعاب والباقات وحدد ما تريد بعلامة الصح  •  2. اختر مكان الحفظ في شجرة منتجاتك ثم اضغط استيراد."
+      subtitle="حدّد ألعابًا كاملة، أو باقات معينة، أو اسحب القسم/المنصة بالكامل — ثم اختر مكان الحفظ في شجرتك."
       maxWidth="5xl"
     >
       <div className="space-y-4">
+        {/* Bulk Quick-Import Modes Bar */}
+        <div className="rounded-xl border border-orange-500/30 bg-orange-500/5 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold flex items-center gap-1.5 text-orange-700 dark:text-orange-300">
+              <Sparkles className="w-4 h-4" />
+              نطاق الاستيراد (اسحب الكل أو حدد ألعابًا أو باقات)
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => setScopeMode("selective")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  scopeMode === "selective"
+                    ? "bg-orange-500 text-white shadow-xs"
+                    : "bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300"
+                }`}
+              >
+                اختيار ألعاب أو باقات محددة
+              </button>
+              {browse?.kind && (
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => setScopeMode("kind")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                    scopeMode === "kind"
+                      ? "bg-orange-500 text-white shadow-xs"
+                      : "bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300"
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  سحب قسم ({BULKEPIN_SECTION_NAMES[browse.kind] || browse.kind}) بالكامل
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => setScopeMode("all")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                  scopeMode === "all"
+                    ? "bg-orange-500 text-white shadow-xs"
+                    : "bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300"
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                سحب كل منتجات وخدمات المنصة مرة واحدة
+              </button>
+            </div>
+          </div>
+
+          {scopeMode !== "selective" && (
+            <p className="text-xs text-orange-800 dark:text-orange-200 bg-orange-500/10 rounded-lg px-3 py-2">
+              {scopeMode === "all"
+                ? "تم اختيار استيراد كل المنتجات والخدمات المتاحة في هذه المنصة بالكامل. اختر مكان الحفظ في الأسفل ثم اضغط زر الاستيراد."
+                : `تم اختيار استيراد كل الألعاب والباقات داخل قسم "${BULKEPIN_SECTION_NAMES[browse?.kind || ""] || browse?.kind}". اختر مكان الحفظ في الأسفل ثم اضغط زر الاستيراد.`}
+            </p>
+          )}
+        </div>
+
         {/* Top Controls: Bulkepin Kinds + Search */}
         <div className="space-y-3 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3">
           {browse && browse.kinds.length > 1 && (
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="أقسام المنصة">
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="tablist"
+              aria-label="أقسام المنصة"
+            >
               {browse.kinds.map((kind) => {
                 const active = browse.kind === kind;
                 return (
@@ -362,22 +544,27 @@ export function SourceImportModal({
           <div
             className={
               browse
-                ? "grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-4"
+                ? "grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-4"
                 : "space-y-3"
             }
           >
-            {/* Bulkepin Games / Categories Pane */}
+            {/* Bulkepin Games / Categories Pane with Whole-Game Checkboxes */}
             {browse && (
               <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden flex flex-col max-h-[380px]">
-                <div className="px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs">
+                <div className="px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
                   <span className="font-bold">
                     الألعاب ({browse.total?.toLocaleString("ar-EG") ?? browse.categories.length})
                   </span>
-                  {browse.categories.length > 0 && (
-                    <span className="text-zinc-500">
-                      {browse.offset + 1}–{browse.offset + browse.categories.length}
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    disabled={!browse.categories.length}
+                    onClick={toggleAllVisibleCategories}
+                    className="text-orange-600 dark:text-orange-400 font-bold hover:underline cursor-pointer disabled:opacity-40"
+                  >
+                    {allVisibleCategoriesChecked
+                      ? "إلغاء كل الظاهر"
+                      : "تحديد كل الألعاب الظاهرة"}
+                  </button>
                 </div>
                 <div className="overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800 flex-1">
                   {browse.categories.length === 0 && (
@@ -387,41 +574,65 @@ export function SourceImportModal({
                   )}
                   {browse.categories.map((cat) => {
                     const active = browse.category === cat.id;
+                    const catChecked = selectedCategories.has(cat.id);
                     return (
-                      <button
+                      <div
                         key={cat.id}
-                        type="button"
-                        disabled={loading}
-                        onClick={() =>
-                          void loadPreview({
-                            kind: browse.kind,
-                            search: browse.search,
-                            offset: browse.offset,
-                            category: cat.id,
-                          })
-                        }
-                        className={`w-full text-right px-3 py-2.5 flex items-center gap-2.5 text-xs transition-colors cursor-pointer ${
-                          active
-                            ? "bg-orange-500/10 text-orange-600 dark:text-orange-400 font-bold"
-                            : "hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
+                        className={`flex items-center gap-2 px-2.5 py-2 text-xs transition-colors ${
+                          catChecked
+                            ? "bg-orange-500/10"
+                            : active
+                              ? "bg-zinc-100 dark:bg-zinc-800/80"
+                              : "hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
                         }`}
                       >
-                        {cat.image ? (
-                          <img
-                            src={cat.image}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="w-8 h-8 rounded-lg object-cover shrink-0"
-                          />
-                        ) : (
-                          <Package className="w-4 h-4 text-zinc-400 shrink-0" />
+                        <input
+                          type="checkbox"
+                          aria-label={`اختيار لعبة ${cat.name} بالكامل`}
+                          checked={catChecked || scopeMode === "all" || scopeMode === "kind"}
+                          disabled={scopeMode !== "selective"}
+                          onChange={() => toggleCategory(cat)}
+                          className="w-4 h-4 accent-orange-500 cursor-pointer shrink-0"
+                        />
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() =>
+                            void loadPreview({
+                              kind: browse.kind,
+                              search: browse.search,
+                              offset: browse.offset,
+                              category: cat.id,
+                            })
+                          }
+                          className={`flex-1 min-w-0 text-right flex items-center gap-2 cursor-pointer ${
+                            active
+                              ? "text-orange-600 dark:text-orange-400 font-bold"
+                              : ""
+                          }`}
+                        >
+                          {cat.image ? (
+                            <img
+                              src={cat.image}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="w-7 h-7 rounded-lg object-cover shrink-0"
+                            />
+                          ) : (
+                            <Package className="w-4 h-4 text-zinc-400 shrink-0" />
+                          )}
+                          <span className="truncate">{cat.name}</span>
+                        </button>
+                        {catChecked && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500 text-white shrink-0">
+                            كاملة
+                          </span>
                         )}
-                        <span className="truncate">{cat.name}</span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
-                <div className="p-2 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+                <div className="p-2 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
                   <Button
                     type="button"
                     size="sm"
@@ -437,6 +648,11 @@ export function SourceImportModal({
                   >
                     السابق
                   </Button>
+                  <span className="text-zinc-500">
+                    {browse.categories.length > 0
+                      ? `${browse.offset + 1}–${browse.offset + browse.categories.length}`
+                      : "0"}
+                  </span>
                   <Button
                     type="button"
                     size="sm"
@@ -466,6 +682,11 @@ export function SourceImportModal({
                       ? `باقات: ${activeCategoryName}`
                       : `المنتجات المتاحة (${preview.total ?? visibleProducts.length})`}
                   </span>
+                  {activeCategoryChecked && (
+                    <span className="px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400 font-bold">
+                      اللعبة محددة بالكامل
+                    </span>
+                  )}
                   {browse && browse.offerTotal > 0 && (
                     <span className="text-zinc-500 font-normal">
                       ({browse.offerOffset + 1}–
@@ -477,14 +698,56 @@ export function SourceImportModal({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
+                  {browse?.category && activeCategoryName && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        toggleCategory({
+                          id: browse.category,
+                          name: activeCategoryName,
+                        })
+                      }
+                      className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      {activeCategoryChecked
+                        ? "إلغاء تحديد اللعبة كاملة"
+                        : "تحديد هذه اللعبة بالكامل"}
+                    </button>
+                  )}
+                  {visibleParentEntries.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScopeMode("selective");
+                        setSelectedCategories((prev) => {
+                          const next = new Map(prev);
+                          const allParentsChecked = [
+                            ...visibleParentEntries.keys(),
+                          ].every((id) => next.has(id));
+                          for (const [id, item] of visibleParentEntries) {
+                            if (allParentsChecked) next.delete(id);
+                            else next.set(id, item);
+                          }
+                          return next;
+                        });
+                      }}
+                      className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      {[...visibleParentEntries.keys()].every((id) =>
+                        selectedCategories.has(id),
+                      )
+                        ? "إلغاء تحديد المنتجات كاملة"
+                        : "تحديد منتجات الصفحة كاملة"}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    disabled={!visibleProducts.length}
+                    disabled={!visibleProducts.length || scopeMode !== "selective"}
                     onClick={allVisibleSelected ? unselectVisible : selectAllVisible}
                     className="text-xs font-bold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer disabled:opacity-40"
                   >
-                    {allVisibleSelected ? "إلغاء تحديد الظاهر" : "تحديد كل الظاهر"}
+                    {allVisibleSelected ? "إلغاء الباقات الظاهرة" : "تحديد الباقات الظاهرة"}
                   </button>
                 </div>
               </div>
@@ -506,7 +769,13 @@ export function SourceImportModal({
                     </thead>
                     <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                       {visibleProducts.map((product) => {
-                        const checked = selectedMap.has(product.externalId);
+                        const coveredByWhole =
+                          scopeMode !== "selective" ||
+                          activeCategoryChecked ||
+                          (!!product.parentExternalId &&
+                            selectedCategories.has(product.parentExternalId));
+                        const checked =
+                          coveredByWhole || selectedMap.has(product.externalId);
                         const estEgp =
                           product.currency === "USD" &&
                           rateUSD_EGP &&
@@ -517,11 +786,15 @@ export function SourceImportModal({
                         return (
                           <tr
                             key={product.externalId}
-                            onClick={() => toggleOffer(product)}
-                            className={`cursor-pointer transition-colors ${
-                              checked
-                                ? "bg-orange-500/10"
-                                : "hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                            onClick={() => {
+                              if (!coveredByWhole) toggleOffer(product);
+                            }}
+                            className={`transition-colors ${
+                              coveredByWhole
+                                ? "bg-orange-500/5"
+                                : checked
+                                  ? "bg-orange-500/10 cursor-pointer"
+                                  : "hover:bg-zinc-50 dark:hover:bg-zinc-800/40 cursor-pointer"
                             }`}
                           >
                             <td className="p-2.5 text-center">
@@ -529,6 +802,7 @@ export function SourceImportModal({
                                 type="checkbox"
                                 aria-label={`اختيار ${product.name}`}
                                 checked={checked}
+                                disabled={coveredByWhole}
                                 onChange={() => toggleOffer(product)}
                                 onClick={(e) => e.stopPropagation()}
                                 className="w-4 h-4 accent-orange-500 cursor-pointer"
@@ -589,7 +863,10 @@ export function SourceImportModal({
 
               {/* Offers Pagination */}
               {((browse && browse.offerTotal > 20) ||
-                (!browse && preview.page && (preview.page.previous !== null || preview.page.next !== null))) && (
+                (!browse &&
+                  preview.page &&
+                  (preview.page.previous !== null ||
+                    preview.page.next !== null))) && (
                 <div className="p-2 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
                   {browse ? (
                     <>
@@ -683,12 +960,22 @@ export function SourceImportModal({
             </h4>
             <div className="flex items-center gap-2 text-xs">
               <span className="px-2.5 py-1 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400 font-bold">
-                تم تحديد {selectedMap.size} باقة
+                {scopeMode === "all"
+                  ? "كل منتجات وخدمات المنصة"
+                  : scopeMode === "kind" && browse?.kind
+                    ? `قسم كامل: ${BULKEPIN_SECTION_NAMES[browse.kind] || browse.kind}`
+                    : `تم تحديد: ${selectedCategories.size} لعبة كاملة · ${selectedMap.size} باقة`}
               </span>
-              {selectedMap.size > 0 && (
+              {(selectedCategories.size > 0 ||
+                selectedMap.size > 0 ||
+                scopeMode !== "selective") && (
                 <button
                   type="button"
-                  onClick={() => setSelectedMap(new Map())}
+                  onClick={() => {
+                    setScopeMode("selective");
+                    setSelectedCategories(new Map());
+                    setSelectedMap(new Map());
+                  }}
                   className="text-zinc-500 hover:text-red-500 underline cursor-pointer"
                 >
                   مسح التحديد
@@ -697,11 +984,14 @@ export function SourceImportModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             <button
               type="button"
               disabled={!erpGames.length}
-              onClick={() => setPlacementMode("existing")}
+              onClick={() => {
+                setPlacementTouched(true);
+                setPlacementMode("existing");
+              }}
               className={`rounded-xl border px-3 py-2 text-xs font-bold text-right flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40 ${
                 placementMode === "existing"
                   ? "border-orange-500 bg-orange-500/10 text-orange-700 dark:text-orange-300"
@@ -713,7 +1003,10 @@ export function SourceImportModal({
             </button>
             <button
               type="button"
-              onClick={() => setPlacementMode("new")}
+              onClick={() => {
+                setPlacementTouched(true);
+                setPlacementMode("new");
+              }}
               className={`rounded-xl border px-3 py-2 text-xs font-bold text-right flex items-center gap-2 transition-all cursor-pointer ${
                 placementMode === "new"
                   ? "border-orange-500 bg-orange-500/10 text-orange-700 dark:text-orange-300"
@@ -721,11 +1014,29 @@ export function SourceImportModal({
               }`}
             >
               <FolderPlus className="w-4 h-4 shrink-0" />
-              <span>إنشاء لعبة / شجرة مخصصة جديدة</span>
+              <span>إنشاء لعبة / شجرة مخصصة</span>
             </button>
             <button
               type="button"
-              onClick={() => setPlacementMode("default")}
+              onClick={() => {
+                setPlacementTouched(true);
+                setPlacementMode("auto_by_game");
+              }}
+              className={`rounded-xl border px-3 py-2 text-xs font-bold text-right flex items-center gap-2 transition-all cursor-pointer ${
+                placementMode === "auto_by_game"
+                  ? "border-orange-500 bg-orange-500/10 text-orange-700 dark:text-orange-300"
+                  : "border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              }`}
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>شجرة تلقائية باسم كل لعبة</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlacementTouched(true);
+                setPlacementMode("default");
+              }}
               className={`rounded-xl border px-3 py-2 text-xs font-bold text-right flex items-center gap-2 transition-all cursor-pointer ${
                 placementMode === "default"
                   ? "border-orange-500 bg-orange-500/10 text-orange-700 dark:text-orange-300"
@@ -815,11 +1126,19 @@ export function SourceImportModal({
             </div>
           )}
 
+          {placementMode === "auto_by_game" && (
+            <p className="text-xs text-zinc-600 dark:text-zinc-300 bg-white/70 dark:bg-zinc-900/70 rounded-lg px-3 py-2 border border-zinc-200 dark:border-zinc-800">
+              سيتم إنشاء لعبة في شجرة المنتجات تلقائيًا باسم كل لعبة مستوردة (مثلاً
+              PUBG Mobile، Free Fire...) وتنظيم باقاتها بداخلها.
+            </p>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
             <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
               <input
                 type="checkbox"
                 checked={enableSync}
+                disabled={scopeMode !== "selective"}
                 onChange={(event) => setEnableSync(event.target.checked)}
               />
               تفعيل تحديث الأسعار التلقائي للمنتجات المستوردة في الخلفية
@@ -838,11 +1157,15 @@ export function SourceImportModal({
                 type="button"
                 size="sm"
                 loading={importing}
-                disabled={selectedMap.size === 0 || importing}
+                disabled={!hasSelection || importing}
                 onClick={() => void handleImport()}
               >
                 <Check className="w-4 h-4" />
-                استيراد المحدد الآن ({selectedMap.size})
+                {scopeMode === "all"
+                  ? "بدء استيراد كل المنصة"
+                  : scopeMode === "kind" && browse?.kind
+                    ? `استيراد قسم (${BULKEPIN_SECTION_NAMES[browse.kind] || browse.kind}) بالكامل`
+                    : `استيراد المحدد الآن (${selectedCategories.size ? `${selectedCategories.size} لعبة` : ""}${selectedCategories.size && selectedMap.size ? " + " : ""}${selectedMap.size ? `${selectedMap.size} باقة` : ""})`}
               </Button>
             </div>
           </div>

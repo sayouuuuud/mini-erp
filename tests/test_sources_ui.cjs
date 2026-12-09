@@ -220,7 +220,8 @@ async function run() {
     if (reqPath === '/src-1/import' && method === 'POST') {
       return {
         ok: true,
-        importedCount: body.offers.length,
+        importedCount: body.offers?.length || body.categories?.length || 10,
+        backgroundSyncStarted: !!body.importAll,
         source: sources[0],
         statuses,
         erp,
@@ -372,14 +373,14 @@ async function run() {
     });
     assert.ok(document.body.textContent.includes('PUBG Mobile — 60 UC'), 'loads chosen game offers');
 
-    const checkbox = document.querySelector('[role="dialog"] input[type="checkbox"][aria-label*="PUBG"]');
+    const checkbox = document.querySelector('[role="dialog"] input[type="checkbox"][aria-label="اختيار PUBG Mobile — 60 UC"]');
     assert.ok(checkbox, 'offer checkbox exists');
     await act(async () => {
       checkbox.click();
     });
 
     const importNowBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
-      (b) => b.textContent.includes('استيراد المحدد الآن (1)'),
+      (b) => b.textContent.includes('1 باقة'),
     );
     assert.ok(importNowBtn, 'import button shows count 1');
     await act(async () => {
@@ -394,6 +395,49 @@ async function run() {
     assert.equal(importReq.body.offers[0].externalId, 'topups:pubg:60uc:');
     assert.equal(importReq.body.placement.mode, 'existing');
     assert.equal(importReq.body.placement.gameId, 'game_pubg');
+
+    // 2b. Test selecting a WHOLE GAME via category checkbox + importing
+    const wholeGameCheckbox = document.querySelector(
+      '[role="dialog"] input[type="checkbox"][aria-label="اختيار لعبة 8 Ball Pool بالكامل"]',
+    );
+    assert.ok(wholeGameCheckbox, 'whole-game checkbox exists in games list');
+    await act(async () => {
+      wholeGameCheckbox.click();
+    });
+    const wholeGameBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.includes('1 لعبة'),
+    );
+    assert.ok(wholeGameBtn, 'import button reflects 1 whole game selected');
+    await act(async () => {
+      wholeGameBtn.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const catImportReq = requests.filter((r) => r.path === '/src-1/import' && r.method === 'POST')[1];
+    assert.equal(catImportReq.body.categories[0].id, 'topups:8ball');
+
+    // 2c. Test "import all services at once" button
+    const importAllScopeBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.includes('سحب كل منتجات وخدمات المنصة مرة واحدة'),
+    );
+    assert.ok(importAllScopeBtn, 'import all platform button exists');
+    await act(async () => {
+      importAllScopeBtn.click();
+    });
+    const startAllBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.includes('بدء استيراد كل المنصة'),
+    );
+    assert.ok(startAllBtn, 'submit button updates for import all');
+    await act(async () => {
+      startAllBtn.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const allImportReq = requests.filter((r) => r.path === '/src-1/import' && r.method === 'POST')[2];
+    assert.equal(allImportReq.body.importAll, true);
+    assert.equal(allImportReq.body.placement.mode, 'auto_by_game');
 
     // Close import modal
     const closeImportBtn = [...document.querySelectorAll('[role="dialog"] button')].find(

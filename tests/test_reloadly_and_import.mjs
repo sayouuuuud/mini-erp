@@ -356,3 +356,199 @@ test("buildErpCatalog handles moving a product to a custom section without touch
   assert.equal(next[0].products[0].id, "m1");
   assert.equal(next[0].products[1].calculatedPriceEGP, 115);
 });
+
+test("supports importing whole games (categories), whole service kinds, and full catalog with auto_by_game placement", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "erp-bulk-import-"));
+  const store = createSourceStore(join(dir, "sources.sqlite"), "ab".repeat(32));
+  const catalog = createCatalogStore(store);
+
+  const mockCatalog = [
+    {
+      externalId: "topups:pubg:60:",
+      parentExternalId: "topups:pubg",
+      name: "PUBG Mobile — 60 UC",
+      price: 1,
+      currency: "USD",
+      game: "PUBG Mobile",
+      variant: "60 UC",
+      region: "GLOBAL",
+      serviceType: "topups",
+    },
+    {
+      externalId: "topups:pubg:325:",
+      parentExternalId: "topups:pubg",
+      name: "PUBG Mobile — 325 UC",
+      price: 4.8,
+      currency: "USD",
+      game: "PUBG Mobile",
+      variant: "325 UC",
+      region: "GLOBAL",
+      serviceType: "topups",
+    },
+    {
+      externalId: "topups:freefire:100:",
+      parentExternalId: "topups:freefire",
+      name: "Free Fire — 100 Diamonds",
+      price: 0.9,
+      currency: "USD",
+      game: "Free Fire",
+      variant: "100 Diamonds",
+      region: "GLOBAL",
+      serviceType: "topups",
+    },
+    {
+      externalId: "giftcards:itunes:10:",
+      parentExternalId: "giftcards:itunes",
+      name: "iTunes US — $10",
+      price: 9.7,
+      currency: "USD",
+      game: "iTunes US",
+      variant: "$10",
+      region: "US",
+      serviceType: "giftcards",
+    },
+  ];
+
+  const worker = createSupplierWorker(store, catalog, {
+    reader: async (src) => {
+      const selected = src.selectedIds;
+      const filtered =
+        selected === null
+          ? mockCatalog
+          : mockCatalog.filter(
+              (p) =>
+                selected.includes(p.externalId) ||
+                selected.includes(p.parentExternalId) ||
+                selected.includes(`${p.serviceType}:*`),
+            );
+      return { products: filtered };
+    },
+  });
+
+  let storedTree = [];
+  const erp = createErpCatalogWriter({
+    url: "https://erp.example",
+    key: "server-key",
+    catalog,
+    fetcher: async (url, options) => {
+      if (url.includes("system_kv?select=")) {
+        return Response.json([
+          { key: "games_tree", value: storedTree },
+          { key: "nzm_jkr_games_tree", value: storedTree },
+          { key: "nzm_jkr_exchange_rate", value: { rateUSD_EGP: 50, fixedCostPerOrderEGP: 5 } },
+          {
+            key: "nzm_jkr_central_pricing_config_v3",
+            value: {
+              rateUSD_EGP: 50,
+              manualFixedCostEGP: 5,
+              defaultProfitMarginPercent: 10,
+              cashbackPercent: 0,
+              referralPercent: 0,
+              reservePercent: 0,
+              developmentPercent: 0,
+              offersPercent: 0,
+            },
+          },
+        ]);
+      }
+      if (url.includes("rpc/erp_supplier_catalog_commit")) {
+        return new Response(JSON.stringify({ message: "unrelated_catalog_changes_denied" }), {
+          status: 400,
+        });
+      }
+      if (url.includes("rpc/erp_atomic_commit")) {
+        storedTree = JSON.parse(options.body).p_changes[0].after;
+        return Response.json({ ok: true });
+      }
+      return Response.json({ ok: true });
+    },
+  });
+
+  const app = createApp({
+    store,
+    catalog,
+    worker,
+    erp,
+    supabaseUrl: "https://erp.example",
+    supabaseKey: "public-key",
+    fetcher: async () => Response.json({ id: "owner", role: "admin", isActive: true }),
+  });
+  app.listen(0, "127.0.0.1");
+  await once(app, "listening");
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const headers = {
+    Authorization: "Bearer admin-jwt",
+    "Content-Type": "application/json",
+  };
+
+  try {
+    const saved = await (
+      await fetch(`${base}/api/sources`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          name: "Bulkepin",
+          provider: "bulkepin",
+          endpoint: "https://bulkepin.com/api/public/v1",
+          authType: "bearer",
+          apiKey: "secret-key",
+          currency: "USD",
+        }),
+      })
+    ).json();
+    const id = saved.source.id;
+
+    // 1. Import whole game (PUBG Mobile) using categories[] and auto_by_game placement
+    const catImp = await (
+      await fetch(`${base}/api/sources/${id}/import`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          categories: [{ id: "topups:pubg", name: "PUBG Mobile" }],
+          placement: { mode: "auto_by_game" },
+        }),
+      })
+    ).json();
+    assert.equal(catImp.ok, true);
+    assert.equal(catImp.importedCount, 2, "imports both PUBG offers automatically");
+    const pubgTree = storedTree.find((g) => g.name === "PUBG Mobile");
+    assert.ok(pubgTree, "created PUBG Mobile game automatically");
+    assert.equal(pubgTree.products.length, 2);
+
+    // 2. Import whole kind ("giftcards")
+    const kindImp = await (
+      await fetch(`${base}/api/sources/${id}/import`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          importKind: "giftcards",
+          placement: { mode: "auto_by_game" },
+        }),
+      })
+    ).json();
+    assert.equal(kindImp.ok, true);
+    assert.equal(kindImp.importedCount, 3, "now includes PUBG (2) + iTunes (1)");
+    assert.ok(storedTree.find((g) => g.name === "iTunes US"), "created iTunes US game");
+
+    // 3. Import ALL services/products once (importAll: true)
+    const allImp = await (
+      await fetch(`${base}/api/sources/${id}/import`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          importAll: true,
+          placement: { mode: "auto_by_game" },
+        }),
+      })
+    ).json();
+    assert.equal(allImp.ok, true);
+    assert.equal(allImp.importedCount, 4, "imports all 4 products across all kinds");
+    assert.equal(allImp.source.selectedIds, null, "selectedIds becomes null for full catalog");
+    assert.ok(storedTree.find((g) => g.name === "Free Fire"), "created Free Fire game");
+  } finally {
+    await worker.stop();
+    await new Promise((resolve) => app.close(resolve));
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

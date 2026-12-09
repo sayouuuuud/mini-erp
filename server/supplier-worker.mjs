@@ -1,4 +1,5 @@
 import { readSource } from "./connectors.mjs";
+import { matchesSelectedId } from "./catalog-store.mjs";
 export function createSupplierWorker(
   store,
   catalog,
@@ -29,13 +30,9 @@ export function createSupplierWorker(
         const { products } = await reader(source, source.apiKey, undefined, {
           signal: controller.signal,
         });
-        const selected =
-          source.selectedIds === null
-            ? products
-            : products.filter((product) =>
-                source.selectedIds.includes(product.externalId) ||
-                source.selectedIds.includes(product.parentExternalId),
-              );
+        const selected = products.filter((product) =>
+          matchesSelectedId(source.selectedIds, product),
+        );
         const applied = catalog.success(source, selected, now());
         if (applied) await afterSync();
         return { count: selected.length, applied };
@@ -105,5 +102,6 @@ export function createSupplierWorker(
       await Promise.allSettled(running.values());
     },
     running: () => running.size,
+    isRunning: (id) => running.has(id),
   };
 }

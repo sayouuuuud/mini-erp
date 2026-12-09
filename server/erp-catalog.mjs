@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { calculatePrice } from "./generated/pricing.mjs";
 
 const SUPPLIER_UNAVAILABLE_REASON = "لا يوجد عرض حديث ومتاح";
@@ -6,6 +6,40 @@ const DEFAULT_GAME_ID = "supplier_unified_catalog";
 const DEFAULT_GAME_NAME = "منتجات المنصات";
 const DEFAULT_SECTION_ID = "supplier_default_section";
 const DEFAULT_SECTION_NAME = "منتجات الموردين";
+const SERVICE_LABELS = {
+  topups: "شحن الألعاب",
+  giftcards: "بطاقات الهدايا",
+  giftcard: "بطاقات الهدايا",
+  gamekeys: "مفاتيح الألعاب",
+  manual: "خدمات",
+  "steam-gift": "هدايا Steam",
+};
+
+function resolveGroupPlacement(group) {
+  if (!group.placement?.gameId) return null;
+  if (group.placement.gameId === "__auto_by_game__") {
+    const gameLabel = String(
+      group.game || group.name?.split(" — ")[0] || DEFAULT_GAME_NAME,
+    ).trim();
+    const sectionLabel =
+      SERVICE_LABELS[group.serviceType || ""] || "باقات الموردين";
+    const gameHash = createHash("sha256")
+      .update(gameLabel.toLocaleLowerCase("en"))
+      .digest("hex")
+      .slice(0, 12);
+    const secHash = createHash("sha256")
+      .update(`${gameLabel.toLocaleLowerCase("en")}:${sectionLabel}`)
+      .digest("hex")
+      .slice(0, 12);
+    return {
+      gameId: `supplier_game_${gameHash}`,
+      gameName: gameLabel,
+      sectionId: `supplier_sec_${secHash}`,
+      sectionName: sectionLabel,
+    };
+  }
+  return group.placement;
+}
 
 export const ERP_KEYS = [
   "games_tree",
@@ -79,9 +113,13 @@ export function buildErpCatalog(
     return { game, section };
   };
 
+  const resolvedPlacements = new Map(
+    groups.map((group) => [group.id, resolveGroupPlacement(group)]),
+  );
+
   // Backwards compatibility: keep default game present when groups have no custom placement.
   const hasDefaultTargets =
-    groups.some((g) => !g.placement?.gameId) ||
+    groups.some((g) => !resolvedPlacements.get(g.id)?.gameId) ||
     result.some((item) => item.id === DEFAULT_GAME_ID);
   if (hasDefaultTargets) ensureGameAndSection(null);
 
@@ -115,9 +153,10 @@ export function buildErpCatalog(
   for (const group of groups) {
     let entry = byId.get(group.id);
     if (!entry && !group.best) continue;
+    const resolved = resolvedPlacements.get(group.id);
     const target = entry
-      ? group.placement?.gameId
-        ? ensureGameAndSection(group.placement)
+      ? resolved?.gameId
+        ? ensureGameAndSection(resolved)
         : {
             game: entry.game,
             section:
@@ -125,7 +164,7 @@ export function buildErpCatalog(
                 (s) => s.id === entry.product.sectionId,
               ) || ensureGameAndSection(null).section,
           }
-      : ensureGameAndSection(group.placement);
+      : ensureGameAndSection(resolved);
 
     let product;
     if (!entry) {
@@ -162,7 +201,7 @@ export function buildErpCatalog(
         target.game.products.push(product);
         entry.game = target.game;
       }
-      if (group.placement?.gameId) {
+      if (resolved?.gameId) {
         product.gameId = target.game.id;
         product.gameName = target.game.name;
         product.sectionId = target.section.id;

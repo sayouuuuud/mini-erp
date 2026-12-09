@@ -21,6 +21,16 @@ export function productIdentity(sourceId, product, manualKey) {
   return "offer:" + JSON.stringify([sourceId, product.externalId]);
 }
 
+export function matchesSelectedId(selectedIds, product) {
+  if (selectedIds === null || selectedIds === undefined) return true;
+  return (
+    selectedIds.includes(product.externalId) ||
+    (!!product.parentExternalId &&
+      selectedIds.includes(product.parentExternalId)) ||
+    (!!product.serviceType && selectedIds.includes(`${product.serviceType}:*`))
+  );
+}
+
 export function createCatalogStore(store) {
   const db = store.database;
   db.exec(`CREATE TABLE IF NOT EXISTS supplier_offers (source_id TEXT NOT NULL, external_id TEXT NOT NULL, data TEXT NOT NULL, fetched_at INTEGER NOT NULL, PRIMARY KEY(source_id,external_id));
@@ -61,6 +71,29 @@ export function createCatalogStore(store) {
         db.prepare("DELETE FROM supplier_placements WHERE source_id=?").run(
           sourceId,
         );
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    savePlacements(sourceId, keys, placement) {
+      if (!placement?.gameId || !placement?.sectionId || !keys?.length) return;
+      const upsert = db.prepare(
+        "INSERT INTO supplier_placements VALUES (?,?,?,?,?,?) ON CONFLICT(source_id,external_id) DO UPDATE SET game_id=excluded.game_id, game_name=excluded.game_name, section_id=excluded.section_id, section_name=excluded.section_name",
+      );
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const key of keys) {
+          upsert.run(
+            sourceId,
+            key,
+            placement.gameId,
+            placement.gameName || "منتجات المنصات",
+            placement.sectionId,
+            placement.sectionName || "منتجات الموردين",
+          );
+        }
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
@@ -208,22 +241,39 @@ export function createCatalogStore(store) {
         this.status().map((state) => [state.source_id, state]),
       );
       const groups = new Map();
+      const placements = new Map(
+        db
+          .prepare("SELECT * FROM supplier_placements")
+          .all()
+          .map((row) => [
+            `${row.source_id}\0${row.external_id}`,
+            {
+              gameId: row.game_id,
+              gameName: row.game_name,
+              sectionId: row.section_id,
+              sectionName: row.section_name,
+            },
+          ]),
+      );
       const rows = db
         .prepare(
-          "SELECT o.*,l.match_key,p.game_id AS placement_game_id,p.game_name AS placement_game_name,p.section_id AS placement_section_id,p.section_name AS placement_section_name FROM supplier_offers o LEFT JOIN supplier_links l ON l.source_id=o.source_id AND l.external_id=o.external_id LEFT JOIN supplier_placements p ON p.source_id=o.source_id AND p.external_id=o.external_id ORDER BY o.source_id,o.external_id",
+          "SELECT o.*,l.match_key FROM supplier_offers o LEFT JOIN supplier_links l ON l.source_id=o.source_id AND l.external_id=o.external_id ORDER BY o.source_id,o.external_id",
         )
         .all();
       for (const row of rows) {
         const source = sources.get(row.source_id);
         if (!source) continue;
         const product = JSON.parse(row.data);
-        if (
-          source.selectedIds !== null &&
-          source.selectedIds !== undefined &&
-          !source.selectedIds.includes(product.externalId) &&
-          !source.selectedIds.includes(product.parentExternalId)
-        )
-          continue;
+        if (!matchesSelectedId(source.selectedIds, product)) continue;
+        const resolvedPlacement =
+          placements.get(`${row.source_id}\0${product.externalId}`) ||
+          (product.parentExternalId
+            ? placements.get(`${row.source_id}\0${product.parentExternalId}`)
+            : undefined) ||
+          (product.serviceType
+            ? placements.get(`${row.source_id}\0${product.serviceType}:*`)
+            : undefined) ||
+          placements.get(`${row.source_id}\0*`);
         const key = productIdentity(source.id, product, row.match_key);
         const state = statuses.get(source.id);
         const fresh =
@@ -286,24 +336,14 @@ export function createCatalogStore(store) {
             best: null,
           });
         const group = groups.get(key);
-        if (row.placement_game_id && row.placement_section_id && !group.placement) {
-          group.placement = {
-            gameId: row.placement_game_id,
-            gameName: row.placement_game_name,
-            sectionId: row.placement_section_id,
-            sectionName: row.placement_section_name,
-          };
+        if (resolvedPlacement && !group.placement) {
+          group.placement = resolvedPlacement;
         }
         group.offers.push(offer);
         if (eligible && (!group.best || offer.usdPrice < group.best.usdPrice)) {
           group.best = offer;
-          if (row.placement_game_id && row.placement_section_id) {
-            group.placement = {
-              gameId: row.placement_game_id,
-              gameName: row.placement_game_name,
-              sectionId: row.placement_section_id,
-              sectionName: row.placement_section_name,
-            };
+          if (resolvedPlacement) {
+            group.placement = resolvedPlacement;
           }
         }
       }
