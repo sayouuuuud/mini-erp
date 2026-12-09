@@ -31,6 +31,7 @@ export interface GameProduct {
   supplierName?: string;
   supplierFetchedAt?: string;
   supplierUnavailable?: boolean;
+  supplierRestoreActive?: boolean; // التفعيل الإداري المحفوظ أثناء انقطاع عروض المورد
   id: string;
   gameId: string;
   gameName: string;

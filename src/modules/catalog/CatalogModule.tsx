@@ -142,6 +142,8 @@ interface CatalogModuleProps {
   department?: 'customers' | 'dealers';
 }
 
+const SUPPLIER_UNAVAILABLE_REASON = 'لا يوجد عرض حديث ومتاح';
+
 export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'customers' }) => {
   const { user } = useAuth();
   const { showToast } = useNotifications();
@@ -1751,8 +1753,12 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       prod.costPriceEGP !== undefined && prod.costPriceEGP !== null ? prod.costPriceEGP : ''
     );
     setProdFirstOrderCostPrice(prod.firstOrderCostPriceEGP || '');
-    setProdIsActive(prod.isActive !== false);
-    setProdDisabledReason(prod.disabledReason || '');
+    // Supplier availability must not replace the administrator's activation choice.
+    const supplierOutage = Boolean(prod.supplierCatalogId && prod.supplierUnavailable);
+    const adminReason = prod.disabledReason && prod.disabledReason !== SUPPLIER_UNAVAILABLE_REASON
+      ? prod.disabledReason : '';
+    setProdIsActive(supplierOutage ? prod.supplierRestoreActive === true && !adminReason : prod.isActive !== false);
+    setProdDisabledReason(supplierOutage ? adminReason : (prod.disabledReason || ''));
     setIsProductModalOpen(true);
   };
 
@@ -1817,7 +1823,13 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
 
     const qtyNumber = prodAvailableQuantity.trim() !== '' ? parseFloat(prodAvailableQuantity.trim()) : undefined;
 
+    // Preserve supplier identity and state, including updates received while the form was open.
+    const storedGames = isFirstShippingTab ? db.getFirstShippingGameTree() : db.getGameTree();
+    const originalProduct = editingProductId
+      ? storedGames.flatMap(game => game.products || []).find(product => product.id === editingProductId)
+      : undefined;
     const prodItem: GameProduct = {
+      ...originalProduct,
       id: editingProductId || (isFirstShippingTab ? 'f_prod_' : 'prod_') + `${prodGameId}_${Date.now()}`,
       gameId: prodGameId,
       gameName: g?.name || 'لعبة',
@@ -1864,6 +1876,12 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       createdAt: editingProductId ? (games.flatMap(g => g.products || []).find(p => p.id === editingProductId)?.createdAt || new Date().toISOString()) : new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
+
+    if (prodItem.supplierCatalogId && prodItem.supplierUnavailable) {
+      prodItem.supplierRestoreActive = prodIsActive;
+      prodItem.isActive = false;
+      if (prodIsActive) prodItem.disabledReason = SUPPLIER_UNAVAILABLE_REASON;
+    }
 
     if (isFirstShippingTab) {
       db.saveFirstShippingProduct(prodItem);
@@ -4304,7 +4322,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
             {/* Active Status & Disabled Reason */}
             <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] space-y-2">
               <label className="flex items-center justify-between cursor-pointer font-bold select-none">
-                <span>حالة توفر المنتج (Active)</span>
+                <span>التفعيل الإداري للمنتج</span>
                 <input
                   type="checkbox"
                   checked={prodIsActive}
@@ -4312,6 +4330,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                   className="w-4 h-4 text-emerald-500 rounded"
                 />
               </label>
+              <p className="text-zinc-500 dark:text-zinc-400">
+                المنتجات المستوردة تتوقف مؤقتًا عند غياب عرض حديث، وتعود عند توفره إذا كان التفعيل الإداري مفعّلًا.
+              </p>
             </div>
 
             {!prodIsActive && (

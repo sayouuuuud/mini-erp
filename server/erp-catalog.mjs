@@ -1,5 +1,7 @@
 import { calculatePrice } from "./generated/pricing.mjs";
 
+const SUPPLIER_UNAVAILABLE_REASON = "لا يوجد عرض حديث ومتاح";
+
 export const ERP_KEYS = [
   "games_tree",
   "nzm_jkr_games_tree",
@@ -56,10 +58,15 @@ export function buildErpCatalog(
     const before = JSON.stringify(product);
     if (!product.supplierUnavailable)
       product.supplierRestoreActive = product.isActive;
+    // Older clients may have saved an administrative reason without clearing restore.
+    else if (
+      product.disabledReason && product.disabledReason !== SUPPLIER_UNAVAILABLE_REASON
+    )
+      product.supplierRestoreActive = false;
     product.supplierUnavailable = true;
     product.isActive = false;
     if (product.supplierRestoreActive || !product.disabledReason)
-      product.disabledReason = "لا يوجد عرض حديث ومتاح";
+      product.disabledReason = SUPPLIER_UNAVAILABLE_REASON;
     if (JSON.stringify(product) !== before) product.updatedAt = now;
   };
   const allGroups = new Map(groups.map((group) => [group.id, group]));
@@ -104,11 +111,15 @@ export function buildErpCatalog(
     product.supplierExternalId = best.externalId;
     product.supplierName = best.sourceName;
     product.supplierFetchedAt = best.fetchedAt;
-    if (product.supplierUnavailable && product.supplierRestoreActive)
+    if (
+      product.supplierUnavailable &&
+      product.supplierRestoreActive &&
+      (!product.disabledReason || product.disabledReason === SUPPLIER_UNAVAILABLE_REASON)
+    )
       product.isActive = true;
     product.supplierUnavailable = false;
     delete product.supplierRestoreActive;
-    if (product.disabledReason === "لا يوجد عرض حديث ومتاح")
+    if (product.disabledReason === SUPPLIER_UNAVAILABLE_REASON)
       delete product.disabledReason;
     product.description = best.description ?? product.description;
     product.image = best.image ?? product.image;
