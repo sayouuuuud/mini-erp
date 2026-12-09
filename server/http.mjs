@@ -153,18 +153,49 @@ export function createApp({
           const source = store.get(decodeURIComponent(preview[1]));
           if (!source) return send(404, { error: "المصدر غير موجود." });
           try {
-            const { products, mapping, adapter, sampled } = await readSource(
-              source,
-              source.apiKey,
-              undefined,
-              { preview: true },
-            );
-            return send(200, {
-              count: products.length,
-              products: products.slice(0, 5),
+            const readIndex = (name) => {
+              const value = Number(url.searchParams.get(name));
+              return url.searchParams.has(name) &&
+                Number.isSafeInteger(value) &&
+                value >= 0 &&
+                value <= 10000000
+                ? value
+                : undefined;
+            };
+            const {
+              products,
               mapping,
               adapter,
               sampled,
+              browse,
+              total,
+              page,
+              needsPagination,
+            } = await readSource(source, source.apiKey, undefined, {
+              preview: true,
+              browse: {
+                kind: (url.searchParams.get("kind") || "").slice(0, 30),
+                category: (url.searchParams.get("category") || "").slice(
+                  0,
+                  300,
+                ),
+                search: (url.searchParams.get("search") || "")
+                  .trim()
+                  .slice(0, 100),
+                offset: readIndex("offset"),
+                offerOffset: readIndex("offerOffset"),
+              },
+            });
+            return send(200, {
+              count: products.length,
+              products,
+              mapping,
+              adapter,
+              sampled,
+              browse,
+              total,
+              page,
+              needsPagination,
             });
           } catch (error) {
             return send(502, { error: error.message });

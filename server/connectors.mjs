@@ -374,6 +374,9 @@ export async function requestSourceJson(
           if (res.statusCode === 403)
             error.message +=
               " المورد رفض صلاحية الوصول لهذا الحساب أو عنوان الخادم.";
+          if (res.statusCode === 404)
+            error.message +=
+              " المورد لا يعرف هذا المسار. استخدم رابط قائمة المنتجات المذكور في توثيقه، مثل /products.";
           if (res.statusCode === 406)
             error.message +=
               " هذا الرابط لا يقبل طلب بيانات المنتجات؛ قد يكون عنوان API أساسيًا وليس قائمة منتجات.";
@@ -432,8 +435,15 @@ export async function requestSourceJson(
   return payload;
 }
 
-async function readPage(source, key, resolver = lookup, signal) {
-  const payload = await requestSourceJson(source, key, resolver, signal);
+async function readPage(source, key, resolver = lookup, signal, jsonReader) {
+  const payload = await (jsonReader || requestSourceJson)(
+    source,
+    key,
+    resolver,
+    signal,
+  );
+  if (payload?.success === false || payload?.ok === false)
+    throw new Error("المورد رجّع رسالة خطأ بدل قائمة المنتجات.");
   const mapping = source.autoDetect ? detectMapping(payload) : source.mapping;
   const products = normalizeProducts(payload, { ...source, mapping }).map(
     (product) => {
@@ -467,6 +477,14 @@ async function readPage(source, key, resolver = lookup, signal) {
     })),
     mapping,
     total,
+    offsetPagination:
+      Number.isSafeInteger(payload?.skip) &&
+      payload.skip >= 0 &&
+      Number.isSafeInteger(payload.limit) &&
+      payload.limit > 0 &&
+      total !== undefined
+        ? { skip: payload.skip, limit: payload.limit }
+        : undefined,
   };
 }
 
@@ -523,7 +541,7 @@ export async function readSource(
   source,
   key,
   resolver = lookup,
-  { signal, preview = false, jsonReader, wait } = {},
+  { signal, preview = false, jsonReader, wait, browse } = {},
 ) {
   if (isBulkepinEndpoint(source.endpoint)) {
     return readBulkepin(
@@ -531,21 +549,103 @@ export async function readSource(
       key,
       jsonReader ||
         ((page, token) => requestSourceJson(page, token, resolver, signal)),
-      { signal, preview, wait },
+      { signal, preview, wait, browse },
     );
   }
-  if (preview)
-    return readPage(
-      sourcePage(source, source.pagination?.start ?? 1),
-      key,
-      resolver,
-      signal,
-    );
-  return collectSourcePages(
-    source,
-    key,
-    (pageSource) => readPage(pageSource, key, resolver, signal),
-    (ms) => delay(ms, undefined, { signal }),
-    signal,
-  );
+  const endpoint = new URL(source.endpoint);
+  if (
+    ["https://epinby.com", "https://www.epinby.com"].includes(
+      endpoint.origin,
+    ) &&
+    /^\/api\/v1(?:\/products)?\/?$/.test(endpoint.pathname)
+  ) {
+    endpoint.pathname = "/api/v1/products";
+    source = {
+      ...source,
+      endpoint: endpoint.href,
+      authType: "header",
+      headerName: "X-API-KEY",
+      pagination: {
+        ...source.pagination,
+        mode: "page",
+        parameter: "page",
+        sizeParameter: "per_page",
+        pageSize: 100,
+        start: 1,
+      },
+    };
+  }
+  const read = (page, token) =>
+    readPage(page, token, resolver, signal, jsonReader);
+  const pause = wait || ((ms) => delay(ms, undefined, { signal }));
+  if (!source.pagination || source.pagination.mode === "none") {
+    const first = await read(source, key);
+    if (first.total === undefined || first.total <= first.products.length)
+      return first;
+    if (first.offsetPagination) {
+      source = {
+        ...source,
+        pagination: {
+          maxPages: 5000,
+          delayMs: 1500,
+          ...source.pagination,
+          mode: "offset",
+          parameter: "skip",
+          sizeParameter: "limit",
+          start: 0,
+          pageSize: Math.min(first.offsetPagination.limit, 100),
+        },
+      };
+      if (!preview) return collectSourcePages(source, key, read, pause, signal);
+      if (!browse?.offset)
+        return {
+          ...first,
+          page: {
+            position: first.offsetPagination.skip,
+            previous:
+              first.offsetPagination.skip > 0
+                ? Math.max(
+                    0,
+                    first.offsetPagination.skip - first.offsetPagination.limit,
+                  )
+                : null,
+            next:
+              first.offsetPagination.skip + first.products.length < first.total
+                ? first.offsetPagination.skip + first.products.length
+                : null,
+          },
+        };
+    } else {
+      if (preview) return { ...first, needsPagination: true };
+      throw new Error(
+        "المورد رجّع جزءًا من المنتجات. اضبط تقسيم الصفحات قبل المزامنة.",
+      );
+    }
+  }
+  if (preview) {
+    const { start, mode, pageSize } = source.pagination;
+    const position = browse?.offset ?? start;
+    const result = await read(sourcePage(source, position), key);
+    const step = mode === "page" ? 1 : result.products.length;
+    const processed =
+      mode === "page"
+        ? (position - start) * pageSize + result.products.length
+        : position + result.products.length;
+    return {
+      ...result,
+      page: {
+        position,
+        previous:
+          position > start
+            ? Math.max(start, position - (mode === "page" ? 1 : pageSize))
+            : null,
+        next:
+          result.products.length &&
+          (result.total === undefined || processed < result.total)
+            ? position + step
+            : null,
+      },
+    };
+  }
+  return collectSourcePages(source, key, read, pause, signal);
 }

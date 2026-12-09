@@ -26,6 +26,78 @@ const source = {
     price: "pricing.cost",
   },
 };
+test("Epinby base URLs use the documented catalog path and key header", async () => {
+  const config = validateSource({ endpoint: "https://epinby.com/api/v1" });
+  const result = await readSource(config, "example-key", undefined, {
+    preview: true,
+    browse: { offset: 2 },
+    jsonReader: async (effective, key) => {
+      assert.equal(
+        effective.endpoint,
+        "https://epinby.com/api/v1/products?page=2&per_page=100",
+      );
+      assert.equal(effective.headerName, "X-API-KEY");
+      assert.equal(key, "example-key");
+      return {
+        success: true,
+        data: [{ id: 101, name: "Product", price: "2.35" }],
+        meta: { total: 101, current_page: 2, per_page: 100, last_page: 2 },
+      };
+    },
+  });
+  assert.equal(result.products[0].price, 2.35);
+  assert.equal(result.page.previous, 1);
+  assert.equal(result.page.next, null);
+});
+
+test("the generic reader follows advertised skip and limit or rejects a partial feed", async () => {
+  const config = validateSource({
+    endpoint: "https://supplier.example/products",
+    authType: "none",
+  });
+  const calls = [];
+  const jsonReader = async ({ endpoint }) => {
+    const skip = Number(new URL(endpoint).searchParams.get("skip") || 0);
+    calls.push(skip);
+    return {
+      products: [{ id: skip + 1, title: "Product", price: 3 }],
+      total: 2,
+      skip,
+      limit: 1,
+    };
+  };
+  const page = await readSource(config, "", undefined, {
+    preview: true,
+    jsonReader,
+  });
+  assert.equal(page.page.next, 1);
+  const later = await readSource(config, "", undefined, {
+    preview: true,
+    browse: { offset: 1 },
+    jsonReader,
+  });
+  assert.equal(later.products[0].externalId, "2");
+  assert.equal(later.page.previous, 0);
+  calls.length = 0;
+  const full = await readSource(config, "", undefined, {
+    jsonReader,
+    wait: async () => {},
+  });
+  assert.deepEqual(
+    full.products.map((product) => product.externalId),
+    ["1", "2"],
+  );
+  assert.equal(calls.at(-1), 1);
+  await assert.rejects(
+    readSource(config, "", undefined, {
+      jsonReader: async () => ({
+        products: [{ id: 1, title: "Product", price: 1 }],
+        total: 2,
+      }),
+    }),
+    /اضبط تقسيم الصفحات/,
+  );
+});
 test("normalizes nested and root arrays, rejects missing and invalid prices", () => {
   const config = validateSource(source);
   assert.deepEqual(
@@ -300,10 +372,7 @@ test("parses numeric and HTTP-date Retry-After headers cleanly", async () => {
   const { parseRetryAfter } = await import("../server/connectors.mjs");
   const now = Date.UTC(2026, 11, 8, 18, 0, 0);
   assert.equal(parseRetryAfter("120", now), 120);
-  assert.equal(
-    parseRetryAfter("Tue, 08 Dec 2026 18:05:00 GMT", now),
-    300,
-  );
+  assert.equal(parseRetryAfter("Tue, 08 Dec 2026 18:05:00 GMT", now), 300);
   assert.equal(parseRetryAfter("invalid", now), 60);
   assert.equal(parseRetryAfter(undefined, now), 60);
 });
@@ -312,7 +381,8 @@ test("enforces admin permissions across all source, catalog, sync, link and prev
   const dir = mkdtempSync(join(tmpdir(), "erp-rbac-"));
   const store = createSourceStore(join(dir, "source.sqlite"), "ab".repeat(32));
   const { createCatalogStore } = await import("../server/catalog-store.mjs");
-  const { createSupplierWorker } = await import("../server/supplier-worker.mjs");
+  const { createSupplierWorker } =
+    await import("../server/supplier-worker.mjs");
   const catalog = createCatalogStore(store);
   const worker = createSupplierWorker(store, catalog, {
     reader: async () => ({ products: [] }),
@@ -322,7 +392,15 @@ test("enforces admin permissions across all source, catalog, sync, link and prev
     store,
     catalog,
     worker,
-    erp: { status: () => ({ configured: true, lastError: "", lastSuccess: null, rateUSD_EGP: 50 }), sync: async () => {} },
+    erp: {
+      status: () => ({
+        configured: true,
+        lastError: "",
+        lastSuccess: null,
+        rateUSD_EGP: 50,
+      }),
+      sync: async () => {},
+    },
     supabaseUrl: "https://erp.example",
     supabaseKey: "public-key",
     fetcher: async () => Response.json(actor),
@@ -339,20 +417,30 @@ test("enforces admin permissions across all source, catalog, sync, link and prev
       ["GET", "/api/sources", undefined],
       ["POST", "/api/sources", JSON.stringify({ ...source, apiKey: "k" })],
       ["GET", "/api/sources/catalog", undefined],
-      ["POST", "/api/sources/link", JSON.stringify({ sourceId: "x", externalId: "1", matchKey: "m" })],
+      [
+        "POST",
+        "/api/sources/link",
+        JSON.stringify({ sourceId: "x", externalId: "1", matchKey: "m" }),
+      ],
       ["POST", "/api/sources/x/sync", undefined],
       ["POST", "/api/sources/x/preview", undefined],
     ]) {
-      assert.equal((await fetch(base + path, { method, body })).status, 401, `unauth ${method} ${path}`);
       assert.equal(
-        (await fetch(base + path, { method, headers: authHeaders, body })).status,
+        (await fetch(base + path, { method, body })).status,
+        401,
+        `unauth ${method} ${path}`,
+      );
+      assert.equal(
+        (await fetch(base + path, { method, headers: authHeaders, body }))
+          .status,
         403,
         `non-admin ${method} ${path}`,
       );
     }
     actor = { id: "owner", role: "admin", isActive: false };
     assert.equal(
-      (await fetch(base + "/api/sources/catalog", { headers: authHeaders })).status,
+      (await fetch(base + "/api/sources/catalog", { headers: authHeaders }))
+        .status,
       403,
     );
     actor = { id: "owner", role: "admin", isActive: true };

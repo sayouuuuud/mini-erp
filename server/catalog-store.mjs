@@ -124,7 +124,8 @@ export function createCatalogStore(store) {
         if (
           source.selectedIds !== null &&
           source.selectedIds !== undefined &&
-          !source.selectedIds.includes(product.externalId)
+          !source.selectedIds.includes(product.externalId) &&
+          !source.selectedIds.includes(product.parentExternalId)
         )
           continue;
         const key = productIdentity(source.id, product, row.match_key);

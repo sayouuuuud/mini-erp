@@ -53,6 +53,25 @@ type SourceStatus = {
   error: string | null;
   retry_at: number | null;
 };
+type Browse = {
+  kind: string;
+  kinds: string[];
+  categories: { id: string; name: string }[];
+  category: string;
+  offset: number;
+  nextOffset: number | null;
+  search: string;
+  total?: number;
+  offerOffset: number;
+  offerTotal: number;
+};
+const sectionNames: Record<string, string> = {
+  topups: "شحن الألعاب",
+  giftcards: "بطاقات الهدايا",
+  gamekeys: "مفاتيح الألعاب",
+  manual: "خدمات",
+  "steam-gift": "هدايا Steam",
+};
 
 export function ProductSourcesTab() {
   const [sources, setSources] = useState<SavedSource[]>([]);
@@ -63,6 +82,7 @@ export function ProductSourcesTab() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [previewSearch, setPreviewSearch] = useState("");
   const [preview, setPreview] = useState<{
     count: number;
     products: {
@@ -76,7 +96,12 @@ export function ProductSourcesTab() {
     mapping: SourceDraft["mapping"];
     sampled?: boolean;
     adapter?: string;
+    browse?: Browse;
+    total?: number;
+    page?: { position: number; previous: number | null; next: number | null };
+    needsPagination?: boolean;
   } | null>(null);
+  const browse = preview?.browse;
   const inputClass =
     "block w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 mt-2";
 
@@ -108,6 +133,7 @@ export function ProductSourcesTab() {
     setError("");
     setMessage("");
     setPreview(null);
+    setPreviewSearch("");
   }
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -161,21 +187,35 @@ export function ProductSourcesTab() {
       setBusy(false);
     }
   }
-  async function testSavedSource() {
+  async function testSavedSource(
+    filters: Record<string, string | number> = {},
+  ) {
     setBusy(true);
     setError("");
-    setPreview(null);
     try {
+      const params = new URLSearchParams(
+        Object.entries(filters).map(([key, value]) => [key, String(value)]),
+      );
       setPreview(
-        await sourceRequest(`/${encodeURIComponent(draft.id)}/preview`, {
-          method: "POST",
-        }),
+        await sourceRequest(
+          `/${encodeURIComponent(draft.id)}/preview${params.size ? "?" + params : ""}`,
+          {
+            method: "POST",
+          },
+        ),
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذرت معاينة المصدر.");
     } finally {
       setBusy(false);
     }
+  }
+
+  function selectForImport(id: string) {
+    const ids = [...new Set([...(draft.selectedIds || []), id])];
+    setDraft({ ...draft, selectedIds: ids });
+    setSelectedText(ids.join("\n"));
+    setMessage("اتضاف للاختيارات. احفظ الإعدادات لتطبيق الاختيار.");
   }
 
   async function refreshSource() {
@@ -666,7 +706,10 @@ export function ProductSourcesTab() {
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={testSavedSource}
+              onClick={() => {
+                setPreviewSearch("");
+                void testSavedSource();
+              }}
             >
               معاينة بيانات المصدر
             </Button>
@@ -691,11 +734,192 @@ export function ProductSourcesTab() {
       {message && <p role="status">{message}</p>}
       {preview && (
         <div className="overflow-x-auto">
-          <p role="status" className="mb-3">
-            {preview.sampled
-              ? "معاينة محدودة من المصدر — لم يُستورد الكتالوج."
-              : `رد الصفحة يحتوي على ${preview.count} منتج. عرض أول خمسة.`}
-          </p>
+          {browse ? (
+            <div className="mb-4 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label>
+                  القسم
+                  <select
+                    className={inputClass}
+                    value={browse.kind}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setPreviewSearch("");
+                      void testSavedSource({ kind: event.target.value });
+                    }}
+                  >
+                    {browse.kinds.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {sectionNames[kind] || kind}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <form
+                  className="flex items-end gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void testSavedSource({
+                      kind: browse.kind,
+                      search: previewSearch,
+                    });
+                  }}
+                >
+                  <label className="grow">
+                    بحث في القسم
+                    <input
+                      className={inputClass}
+                      value={previewSearch}
+                      maxLength={100}
+                      onChange={(event) => setPreviewSearch(event.target.value)}
+                    />
+                  </label>
+                  <Button type="submit" disabled={busy}>
+                    بحث
+                  </Button>
+                </form>
+              </div>
+              <p role="status">
+                {browse.total !== undefined
+                  ? `${browse.total.toLocaleString("ar-EG")} إدخال في ${browse.search ? "نتائج البحث" : "القسم"}`
+                  : "كتالوج المورد"}
+                {browse.categories.length > 0 &&
+                  ` · عرض ${browse.offset + 1} إلى ${browse.offset + browse.categories.length}`}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  disabled={busy || browse.offset === 0}
+                  onClick={() =>
+                    void testSavedSource({
+                      kind: browse.kind,
+                      search: browse.search,
+                      offset: Math.max(0, browse.offset - 10),
+                    })
+                  }
+                >
+                  السابق
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy || browse.nextOffset === null}
+                  onClick={() =>
+                    browse.nextOffset !== null &&
+                    void testSavedSource({
+                      kind: browse.kind,
+                      search: browse.search,
+                      offset: browse.nextOffset,
+                    })
+                  }
+                >
+                  التالي
+                </Button>
+              </div>
+              {browse.categories.length > 0 && (
+                <label>
+                  اللعبة أو المنتج
+                  <select
+                    className={inputClass}
+                    value={browse.category}
+                    disabled={busy}
+                    onChange={(event) =>
+                      void testSavedSource({
+                        kind: browse.kind,
+                        search: browse.search,
+                        offset: browse.offset,
+                        category: event.target.value,
+                      })
+                    }
+                  >
+                    {browse.categories.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <p>
+                {browse.offerTotal
+                  ? `${browse.offerTotal} باقة للعنصر المختار`
+                  : "مفيش باقات معروضة للعنصر ده حاليًا."}
+              </p>
+              {browse.offerTotal > 20 && (
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={busy || browse.offerOffset === 0}
+                    onClick={() =>
+                      void testSavedSource({
+                        kind: browse.kind,
+                        search: browse.search,
+                        offset: browse.offset,
+                        category: browse.category,
+                        offerOffset: Math.max(0, browse.offerOffset - 20),
+                      })
+                    }
+                  >
+                    الباقات السابقة
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={
+                      busy || browse.offerOffset + 20 >= browse.offerTotal
+                    }
+                    onClick={() =>
+                      void testSavedSource({
+                        kind: browse.kind,
+                        search: browse.search,
+                        offset: browse.offset,
+                        category: browse.category,
+                        offerOffset: browse.offerOffset + 20,
+                      })
+                    }
+                  >
+                    الباقات التالية
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p role="status" className="mb-3">
+              {preview.sampled
+                ? "معاينة محدودة من المصدر"
+                : `${preview.count} منتج في الصفحة`}
+              {preview.total !== undefined &&
+                ` من ${preview.total} منتج عند المورد`}
+            </p>
+          )}
+          {preview.needsPagination && (
+            <p>
+              المورد بيرجع المنتجات على صفحات. اضبط تقسيم الصفحات من الإعدادات
+              المتقدمة قبل الاستيراد.
+            </p>
+          )}
+          {preview.page && (
+            <div className="mb-3 flex gap-2">
+              <Button
+                variant="outline"
+                disabled={busy || preview.page.previous === null}
+                onClick={() =>
+                  preview.page?.previous != null &&
+                  void testSavedSource({ offset: preview.page.previous })
+                }
+              >
+                الصفحة السابقة
+              </Button>
+              <Button
+                variant="outline"
+                disabled={busy || preview.page.next === null}
+                onClick={() =>
+                  preview.page?.next != null &&
+                  void testSavedSource({ offset: preview.page.next })
+                }
+              >
+                الصفحة التالية
+              </Button>
+            </div>
+          )}
           <table className="w-full text-right">
             <thead>
               <tr>
@@ -703,6 +927,7 @@ export function ProductSourcesTab() {
                 <th scope="col">رقم المنتج</th>
                 <th scope="col">الاسم والوصف</th>
                 <th scope="col">سعر المورد</th>
+                <th scope="col">الاستيراد</th>
               </tr>
             </thead>
             <tbody>
@@ -727,6 +952,20 @@ export function ProductSourcesTab() {
                   </td>
                   <td>
                     {product.price} {product.currency}
+                  </td>
+                  <td>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        busy || draft.selectedIds?.includes(product.externalId)
+                      }
+                      onClick={() => selectForImport(product.externalId)}
+                    >
+                      {draft.selectedIds?.includes(product.externalId)
+                        ? "مختارة"
+                        : "اختيار"}
+                    </Button>
                   </td>
                 </tr>
               ))}

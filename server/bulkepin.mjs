@@ -23,6 +23,152 @@ export function isBulkepinEndpoint(endpoint) {
   }
 }
 
+function normalizeOffer(kind, category, parentId, offer, ids, key) {
+  const offerId =
+    offer.offer_id ??
+    offer.card_id ??
+    offer.key_id ??
+    offer.product_id ??
+    offer.sub_id ??
+    offer.id ??
+    offer.name;
+  if (
+    !["string", "number"].includes(typeof offerId) ||
+    !String(offerId) ||
+    !offer.name
+  )
+    throw new Error("المورد رجع باقة بدون اسم أو رقم صالح.");
+  const region = offer.region ?? category.region;
+  const externalId = `${parentId}:${encodeURIComponent(String(offerId))}:${encodeURIComponent(String(region || ""))}`;
+  if (ids.has(externalId)) throw new Error("المورد رجع أرقام باقات مكررة.");
+  ids.add(externalId);
+  const rawPrice = offer.price_usd;
+  const price = Number(rawPrice);
+  if (
+    !["string", "number"].includes(typeof rawPrice) ||
+    String(rawPrice).trim() === "" ||
+    !Number.isFinite(price) ||
+    price < 0
+  )
+    throw new Error("المورد رجع باقة بدون سعر دولار صالح. لم تُحفظ لقطة جزئية.");
+  let image;
+  try {
+    const url = new URL(offer.imageurl || category.imageurl, BASE);
+    if ((offer.imageurl || category.imageurl) && url.protocol === "https:")
+      image = url.href;
+  } catch {
+    /* Optional image. */
+  }
+  const product = {
+    externalId,
+    parentExternalId: parentId,
+    name: `${category.name} — ${offer.name}`,
+    price,
+    currency: "USD",
+    game: category.name,
+    variant: offer.name,
+    serviceType: kind,
+    description:
+      offer.description || offer.note_product || category.note || category.info,
+    image,
+    fetchedAt: new Date().toISOString(),
+  };
+  if (region) product.region = String(region);
+  if (
+    typeof offer.stock === "number" &&
+    Number.isFinite(offer.stock) &&
+    offer.stock >= 0
+  )
+    product.stock = offer.stock;
+  if (typeof offer.available === "boolean") product.available = offer.available;
+  if (key && JSON.stringify(product).includes(key))
+    throw new Error("رد المصدر يحتوي على بيانات اعتماد.");
+  return product;
+}
+
+function categoryId(kind, category) {
+  const id = category?.[kinds[kind]] ?? category?.appid ?? category?.id;
+  if (
+    !["string", "number"].includes(typeof id) ||
+    !String(id) ||
+    typeof category.name !== "string" ||
+    !category.name.trim()
+  )
+    throw new Error("المورد رجع منتجًا بدون اسم أو رقم صالح.");
+  return id;
+}
+
+async function browseBulkepin(get, allowedKinds, request, key) {
+  const kind =
+    request.kind ||
+    (allowedKinds.includes("topups") ? "topups" : allowedKinds[0]);
+  if (!allowedKinds.includes(kind))
+    throw new Error("قسم Bulkepin المطلوب غير موجود.");
+  const offset = request.offset ?? 0;
+  const search = request.search || "";
+  const pageSize = 10;
+  const page = await get("products", { kind, limit: pageSize, offset, search });
+  if (!Array.isArray(page.items))
+    throw new Error("المورد لم يرجع قائمة المنتجات المتوقعة.");
+  const rows = page.items.slice(0, pageSize).map((category) => {
+    const rawId = categoryId(kind, category);
+    return {
+      category,
+      rawId,
+      id: `${kind}:${encodeURIComponent(String(rawId))}`,
+    };
+  });
+  const chosen = request.category
+    ? rows.find((row) => row.id === request.category)
+    : rows[0];
+  if (request.category && !chosen)
+    throw new Error(
+      "القائمة اتغيرت عند المورد. اختار اللعبة أو المنتج من جديد.",
+    );
+  const categories = rows.map(({ category, id }) => ({
+    id,
+    name: category.name,
+  }));
+  if (key && JSON.stringify(categories).includes(key))
+    throw new Error("رد المصدر يحتوي على بيانات اعتماد.");
+  const ids = new Set();
+  let products = [];
+  if (chosen) {
+    const { offers } = await get("offers", { kind, id: chosen.rawId });
+    if (!Array.isArray(offers))
+      throw new Error("المورد لم يرجع قائمة الباقات المتوقعة.");
+    products = offers.map((offer) =>
+      normalizeOffer(kind, chosen.category, chosen.id, offer, ids, key),
+    );
+  }
+  const offerOffset = request.offerOffset ?? 0;
+  const total =
+    Number.isSafeInteger(page.total) && page.total >= 0
+      ? page.total
+      : undefined;
+  return {
+    adapter: "bulkepin",
+    sampled: true,
+    products: products.slice(offerOffset, offerOffset + 20),
+    browse: {
+      kind,
+      kinds: allowedKinds,
+      categories,
+      offset,
+      search,
+      total,
+      nextOffset:
+        categories.length &&
+        (total === undefined || offset + categories.length < total)
+          ? offset + categories.length
+          : null,
+      category: chosen?.id || "",
+      offerOffset,
+      offerTotal: products.length,
+    },
+  };
+}
+
 // Bulkepin separates category metadata from priced offers. Never treat its API
 // root, or an unpriced category, as a sellable product.
 export async function readBulkepin(
@@ -31,6 +177,7 @@ export async function readBulkepin(
   reader,
   {
     preview = false,
+    browse,
     signal,
     wait = (ms) => delay(ms, undefined, { signal }),
   } = {},
@@ -61,6 +208,13 @@ export async function readBulkepin(
   const requestedKind = new URL(source.endpoint).searchParams.get("kind");
   if (requestedKind && !discovery.product_kinds.includes(requestedKind))
     throw new Error("قسم Bulkepin المطلوب غير موجود.");
+  if (preview && browse)
+    return browseBulkepin(
+      get,
+      requestedKind ? [requestedKind] : discovery.product_kinds,
+      browse,
+      key,
+    );
   const selected =
     preview || source.selectedIds === null || source.selectedIds === undefined
       ? null
@@ -103,13 +257,7 @@ export async function readBulkepin(
         break;
       }
       for (const category of data.items) {
-        const rawId = category[kinds[kind]] ?? category.appid ?? category.id;
-        if (
-          !["string", "number"].includes(typeof rawId) ||
-          !String(rawId) ||
-          !category.name
-        )
-          throw new Error("المورد رجع منتجًا بدون اسم أو رقم صالح.");
+        const rawId = categoryId(kind, category);
         const parentId = `${kind}:${encodeURIComponent(String(rawId))}`;
         if (categoryIds.has(parentId))
           throw new Error("المورد كرر منتجات بين الصفحات. لم تُحفظ لقطة جزئية.");
@@ -125,77 +273,20 @@ export async function readBulkepin(
         if (!Array.isArray(offers.offers))
           throw new Error("المورد لم يرجع قائمة الباقات المتوقعة.");
         for (const offer of offers.offers) {
-          const offerId =
-            offer.offer_id ??
-            offer.card_id ??
-            offer.key_id ??
-            offer.product_id ??
-            offer.sub_id ??
-            offer.id ??
-            offer.name;
+          const product = normalizeOffer(
+            kind,
+            category,
+            parentId,
+            offer,
+            ids,
+            key,
+          );
           if (
-            !["string", "number"].includes(typeof offerId) ||
-            !String(offerId) ||
-            !offer.name
+            selected &&
+            !selected.has(parentId) &&
+            !selected.has(product.externalId)
           )
-            throw new Error("المورد رجع باقة بدون اسم أو رقم صالح.");
-          const region = offer.region ?? category.region;
-          const externalId = `${parentId}:${encodeURIComponent(String(offerId))}:${encodeURIComponent(String(region || ""))}`;
-          if (ids.has(externalId))
-            throw new Error("المورد رجع أرقام باقات مكررة.");
-          ids.add(externalId);
-          if (selected && !selected.has(parentId) && !selected.has(externalId))
             continue;
-          const rawPrice = offer.price_usd;
-          const price = Number(rawPrice);
-          if (
-            !["string", "number"].includes(typeof rawPrice) ||
-            String(rawPrice).trim() === "" ||
-            !Number.isFinite(price) ||
-            price < 0
-          )
-            throw new Error(
-              "المورد رجع باقة بدون سعر دولار صالح. لم تُحفظ لقطة جزئية.",
-            );
-          let image;
-          try {
-            const url = new URL(offer.imageurl || category.imageurl, BASE);
-            if (
-              (offer.imageurl || category.imageurl) &&
-              url.protocol === "https:"
-            )
-              image = url.href;
-          } catch {
-            /* Optional image. */
-          }
-          const product = {
-            externalId,
-            parentExternalId: parentId,
-            name: `${category.name} — ${offer.name}`,
-            price,
-            currency: "USD",
-            game: category.name,
-            variant: offer.name,
-            serviceType: kind,
-            description:
-              offer.description ||
-              offer.note_product ||
-              category.note ||
-              category.info,
-            image,
-            fetchedAt: new Date().toISOString(),
-          };
-          if (region) product.region = String(region);
-          if (
-            typeof offer.stock === "number" &&
-            Number.isFinite(offer.stock) &&
-            offer.stock >= 0
-          )
-            product.stock = offer.stock;
-          if (typeof offer.available === "boolean")
-            product.available = offer.available;
-          if (key && JSON.stringify(product).includes(key))
-            throw new Error("رد المصدر يحتوي على بيانات اعتماد.");
           products.push(product);
           if (preview && products.length === 5) return finish();
         }

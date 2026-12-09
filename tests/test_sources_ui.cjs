@@ -205,8 +205,16 @@ async function run() {
       linkedKey = body.matchKey;
       return { ok: true };
     }
-    if (reqPath.endsWith('/preview') && method === 'POST') {
-      if (!previewFails) return { count: 1, sampled: true, adapter: 'bulkepin', products: [{ externalId: 'topups:pool:small:', name: 'Pool — 100 coins', price: 2.5, currency: 'USD' }], mapping: {} };
+    if (reqPath.split('?')[0].endsWith('/preview') && method === 'POST') {
+      const categories = [{ id: 'topups:pool', name: 'Pool' }, { id: 'topups:other', name: 'Other game' }];
+      const params = new URL(reqPath, 'https://erp.test').searchParams;
+      const chosen = categories.find(item => item.id === params.get('category')) ?? categories[0];
+      if (!previewFails) return {
+        count: 1, sampled: true, adapter: 'bulkepin',
+        products: [{ externalId: chosen.id + ':small:', name: chosen.name + ' — 100 coins', price: 2.5, currency: 'USD' }],
+        browse: { kind: 'topups', kinds: ['topups', 'giftcards'], categories, category: chosen.id, offset: 0, nextOffset: 2, search: '', total: 289, offerOffset: 0, offerTotal: 1 },
+        mapping: {},
+      };
       throw new Error('لم أستطع تحديد رقم المنتج واسمه وسعره. راجع ربط الحقول أو اختر endpoint يحتوي على الأسعار، وإلا فالمصدر يحتاج موائمًا خاصًا.');
     }
     throw new Error('Unexpected path: ' + reqPath);
@@ -373,7 +381,12 @@ async function run() {
     assert.ok(!requests.some(r => r.path.endsWith('/sync')), 'does not import the catalog while testing');
     assert.ok(document.body.textContent.includes('الاتصال ناجح'));
     assert.ok(document.body.textContent.includes('Pool — 100 coins'));
-    assert.ok(document.body.textContent.includes('لم يُستورد الكتالوج'));
+    const gamePicker = [...document.querySelectorAll('select')].find(select => [...select.options].some(option => option.value === 'topups:other'));
+    assert.ok(gamePicker, 'shows more than the first game');
+    await act(async () => setInputValue(gamePicker, 'topups:other'));
+    assert.ok(document.body.textContent.includes('Other game — 100 coins'));
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'اختيار').click());
+    assert.equal(document.querySelector('textarea').value, 'topups:other:small:');
 
     await act(async () => root.unmount());
     assert.equal(timers.size, 0, 'cleans up polling timer on unmount');

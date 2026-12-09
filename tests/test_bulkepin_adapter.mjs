@@ -114,6 +114,30 @@ test("preview is bounded and does not request the entire catalog", async () => {
   );
 });
 
+test("browsing shows different games and opens the chosen game's offers", async () => {
+  const other = { ...category, category_id: "other", name: "Other" };
+  const f = fixture({
+    products: () => ({ ok: true, total: 289, items: [category, other] }),
+  });
+  const result = await f.read({
+    preview: true,
+    browse: { category: "topups:other", offset: 10, search: "game" },
+  });
+  assert.deepEqual(
+    result.browse.categories.map((item) => item.name),
+    ["Pool", "Other"],
+  );
+  assert.equal(result.browse.total, 289);
+  assert.equal(result.browse.nextOffset, 12);
+  assert.equal(result.products[0].name, "Other — 100 coins");
+  assert.deepEqual(
+    f.calls.map((url) => url.pathname.split("/").pop()),
+    ["catalog", "products", "offers"],
+  );
+  assert.equal(f.calls[1].searchParams.get("search"), "game");
+  assert.equal(f.calls[2].searchParams.get("id"), "other");
+});
+
 test("the standard source reader routes a minimal URL/key configuration to the adapter", async () => {
   const config = validateSource({ endpoint: source.endpoint });
   assert.equal(config.name, "bulkepin.com");
@@ -165,6 +189,7 @@ test("background worker uses the adapter and retains selected category offers wi
   try {
     await worker.tick();
     assert.equal(catalogStore.status()[0].error, null);
+    assert.ok(catalogStore.catalog(50).some(group => group.best?.externalId === "topups:pool:small:"));
     assert.equal(
       store.database
         .prepare("SELECT count(*) AS n FROM supplier_offers WHERE source_id=?")
