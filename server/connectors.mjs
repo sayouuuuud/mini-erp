@@ -3,6 +3,20 @@ import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { isBulkepinEndpoint, readBulkepin } from "./bulkepin.mjs";
+import { isReloadlyEndpoint, readReloadly } from "./reloadly.mjs";
+
+export function detectProvider(endpoint) {
+  if (isBulkepinEndpoint(endpoint)) return "bulkepin";
+  if (isReloadlyEndpoint(endpoint)) return "reloadly";
+  try {
+    const url = new URL(endpoint);
+    if (["https://epinby.com", "https://www.epinby.com"].includes(url.origin))
+      return "epinby";
+  } catch {
+    /* ignore */
+  }
+  return "custom";
+}
 
 const blocked = new BlockList();
 for (const [network, prefix] of [
@@ -48,18 +62,32 @@ export function validateSource(input) {
   if (url.protocol !== "https:" || url.username || url.password || url.hash)
     throw new Error("استخدم رابط HTTPS بدون بيانات دخول أو fragment.");
   const name = input.name?.trim() || url.hostname;
-  const authType = input.authType ?? "bearer";
+  const provider =
+    ["bulkepin", "epinby", "reloadly", "custom"].includes(input.provider)
+      ? input.provider
+      : detectProvider(url.href);
+  const authType =
+    input.authType ??
+    (provider === "reloadly"
+      ? "oauth2"
+      : provider === "epinby"
+        ? "header"
+        : "bearer");
   if (name.length > 100) throw new Error("اسم المصدر مطلوب، بحد أقصى 100 حرف.");
-  if (!["bearer", "header", "none"].includes(authType))
+  if (!["bearer", "header", "oauth2", "none"].includes(authType))
     throw new Error("طريقة تسجيل الدخول غير مدعومة.");
+  const headerName =
+    authType === "header"
+      ? input.headerName || (provider === "epinby" ? "X-API-KEY" : "")
+      : "";
   if (
     authType === "header" &&
-    !/^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(input.headerName || "")
+    !/^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(headerName)
   )
     throw new Error("اسم ترويسة المفتاح غير صالح.");
   if (
     /^(host|connection|content-length|transfer-encoding|cookie)$/i.test(
-      input.headerName || "",
+      headerName,
     )
   )
     throw new Error("اسم الترويسة محجوز.");
@@ -152,9 +180,10 @@ export function validateSource(input) {
     throw new Error("رمز العملة مطلوب، مثل USD.");
   return {
     name,
+    provider,
     endpoint: url.href,
     authType,
-    headerName: authType === "header" ? input.headerName : "",
+    headerName,
     mapping,
     currency,
     autoDetect,
@@ -327,6 +356,115 @@ export function parseRetryAfter(value, now = Date.now()) {
     if (diff > 0) return Math.min(86400, diff);
   }
   return 60;
+}
+
+export async function requestPublicJson(
+  urlString,
+  { method = "GET", headers = {}, body, resolver = lookup, signal } = {},
+) {
+  const url = new URL(urlString);
+  if (url.protocol !== "https:")
+    throw new Error("استخدم رابط HTTPS عام فقط.");
+  const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  const addresses = await resolver(hostname, { all: true, verbatim: true });
+  if (
+    !addresses.length ||
+    addresses.some((item) => !publicAddress(item.address))
+  )
+    throw new Error("المصدر لازم يكون عنوان إنترنت عام.");
+  const target = addresses[0];
+  const payloadString =
+    body !== undefined && typeof body !== "string"
+      ? JSON.stringify(body)
+      : body;
+  const reqHeaders = {
+    Accept: "application/json",
+    "User-Agent": "MiniERP/1.0 (catalog integration)",
+    ...headers,
+  };
+  if (payloadString !== undefined) {
+    reqHeaders["Content-Length"] = Buffer.byteLength(payloadString);
+  }
+  return new Promise((resolve, reject) => {
+    const req = request(
+      url,
+      {
+        method,
+        headers: reqHeaders,
+        autoSelectFamily: false,
+        family: target.family,
+        lookup: (_host, _options, callback) =>
+          callback(null, target.address, target.family),
+        timeout: 20000,
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(25000)])
+          : AbortSignal.timeout(25000),
+      },
+      (res) => {
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          res.resume();
+          const error = new Error(`المصدر رجّع HTTP ${res.statusCode}.`);
+          if (res.statusCode === 401)
+            error.message += " المفتاح أو بيانات الدخول غير مقبولة لدى المورد.";
+          if (res.statusCode === 403)
+            error.message +=
+              " المورد رفض صلاحية الوصول لهذا الحساب أو عنوان الخادم.";
+          if (res.statusCode === 404)
+            error.message +=
+              " المورد لا يعرف هذا المسار. استخدم رابط قائمة المنتجات الصحيح.";
+          if (
+            res.statusCode === 429 ||
+            (res.statusCode === 503 && res.headers["retry-after"])
+          ) {
+            error.retryAfterSeconds = parseRetryAfter(
+              res.headers["retry-after"],
+            );
+          }
+          reject(error);
+          return;
+        }
+        let size = 0;
+        const chunks = [];
+        res.on("data", (chunk) => {
+          size += chunk.length;
+          if (size > 3 * 1024 * 1024) {
+            res.destroy();
+            reject(
+              new Error(
+                "الرد أكبر من الحد المسموح. استخدم تقسيم الصفحات أو البحث.",
+              ),
+            );
+          } else chunks.push(chunk);
+        });
+        res.on("error", reject);
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString()));
+          } catch {
+            reject(
+              new Error(
+                "المصدر لم يرجع JSON صالح. قد يحتاج هذا المصدر موائمًا خاصًا.",
+              ),
+            );
+          }
+        });
+      },
+    );
+    req.on("timeout", () =>
+      req.destroy(new Error("انتهت مهلة الاتصال بالمصدر.")),
+    );
+    req.on("error", (err) => {
+      if (signal?.aborted) return reject(err);
+      if (
+        err?.message === "انتهت مهلة الاتصال بالمصدر." ||
+        err?.name === "TimeoutError"
+      )
+        return reject(new Error("انتهت مهلة الاتصال بالمصدر."));
+      reject(new Error("تعذر الاتصال بالمصدر."));
+    });
+    if (payloadString !== undefined) req.write(payloadString);
+    req.end();
+  });
 }
 
 export async function requestSourceJson(
@@ -541,7 +679,7 @@ export async function readSource(
   source,
   key,
   resolver = lookup,
-  { signal, preview = false, jsonReader, wait, browse } = {},
+  { signal, preview = false, jsonReader, postReader, wait, browse } = {},
 ) {
   if (isBulkepinEndpoint(source.endpoint)) {
     return readBulkepin(
@@ -551,6 +689,33 @@ export async function readSource(
         ((page, token) => requestSourceJson(page, token, resolver, signal)),
       { signal, preview, wait, browse },
     );
+  }
+  if (isReloadlyEndpoint(source.endpoint)) {
+    return readReloadly(source, key, {
+      postJson:
+        postReader ||
+        ((url, body, headers) =>
+          requestPublicJson(url, {
+            method: "POST",
+            body,
+            headers,
+            resolver,
+            signal,
+          })),
+      getJson:
+        jsonReader ||
+        ((url, headers) =>
+          requestPublicJson(url, {
+            method: "GET",
+            headers,
+            resolver,
+            signal,
+          })),
+      preview,
+      browse,
+      signal,
+      wait,
+    });
   }
   const endpoint = new URL(source.endpoint);
   if (
@@ -626,6 +791,15 @@ export async function readSource(
     const { start, mode, pageSize } = source.pagination;
     const position = browse?.offset ?? start;
     const result = await read(sourcePage(source, position), key);
+    const search = (browse?.search || "").trim().toLocaleLowerCase();
+    const filteredProducts = search
+      ? result.products.filter(
+          (product) =>
+            product.name.toLocaleLowerCase().includes(search) ||
+            product.externalId.toLocaleLowerCase().includes(search) ||
+            (product.game || "").toLocaleLowerCase().includes(search),
+        )
+      : result.products;
     const step = mode === "page" ? 1 : result.products.length;
     const processed =
       mode === "page"
@@ -633,6 +807,7 @@ export async function readSource(
         : position + result.products.length;
     return {
       ...result,
+      products: filteredProducts,
       page: {
         position,
         previous:

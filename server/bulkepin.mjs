@@ -125,10 +125,20 @@ async function browseBulkepin(get, allowedKinds, request, key) {
     throw new Error(
       "القائمة اتغيرت عند المورد. اختار اللعبة أو المنتج من جديد.",
     );
-  const categories = rows.map(({ category, id }) => ({
-    id,
-    name: category.name,
-  }));
+  const categories = rows.map(({ category, id }) => {
+    let image;
+    try {
+      const url = new URL(category.imageurl, BASE);
+      if (category.imageurl && url.protocol === "https:") image = url.href;
+    } catch {
+      /* Optional image. */
+    }
+    return {
+      id,
+      name: category.name,
+      ...(image ? { image } : {}),
+    };
+  });
   if (key && JSON.stringify(categories).includes(key))
     throw new Error("رد المصدر يحتوي على بيانات اعتماد.");
   const ids = new Set();

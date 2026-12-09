@@ -1,0 +1,240 @@
+export type ProviderId = "bulkepin" | "epinby" | "reloadly" | "custom";
+
+export type ProviderPreset = {
+  id: ProviderId;
+  label: string;
+  badge: string;
+  subtitle: string;
+  defaultEndpoint: string;
+  sandboxEndpoint?: string;
+  authType: "bearer" | "header" | "oauth2" | "none";
+  headerName: string;
+  currency: string;
+};
+
+export const PROVIDER_PRESETS: ProviderPreset[] = [
+  {
+    id: "bulkepin",
+    label: "Bulkepin",
+    badge: "ألعاب وبطاقات",
+    subtitle: "شحن ألعاب، بطاقات هدايا ومفاتيح — يحتاج مفتاح API فقط.",
+    defaultEndpoint: "https://bulkepin.com/api/public/v1",
+    authType: "bearer",
+    headerName: "",
+    currency: "USD",
+  },
+  {
+    id: "epinby",
+    label: "Epinby",
+    badge: "منتجات رقمية",
+    subtitle: "كتالوج منتجات Epinby — يحتاج مفتاح X-API-KEY فقط.",
+    defaultEndpoint: "https://epinby.com/api/v1/products",
+    authType: "header",
+    headerName: "X-API-KEY",
+    currency: "USD",
+  },
+  {
+    id: "reloadly",
+    label: "Reloadly",
+    badge: "بطاقات عالمية",
+    subtitle: "بطاقات هدايا عالمية (إنتاج أو تجريبي) — Client ID و Secret.",
+    defaultEndpoint: "https://giftcards.reloadly.com",
+    sandboxEndpoint: "https://giftcards-sandbox.reloadly.com",
+    authType: "oauth2",
+    headerName: "",
+    currency: "USD",
+  },
+  {
+    id: "custom",
+    label: "منصة مخصصة",
+    badge: "متقدم",
+    subtitle: "أي رابط GET JSON مخصص مع إعدادات الحقول والصفحات.",
+    defaultEndpoint: "",
+    authType: "bearer",
+    headerName: "X-API-Key",
+    currency: "USD",
+  },
+];
+
+export const BULKEPIN_SECTION_NAMES: Record<string, string> = {
+  topups: "شحن الألعاب",
+  giftcards: "بطاقات الهدايا",
+  gamekeys: "مفاتيح الألعاب",
+  manual: "خدمات",
+  "steam-gift": "هدايا Steam",
+};
+
+export type SourceMapping = {
+  items: string;
+  id: string;
+  name: string;
+  price: string;
+  description: string;
+  image: string;
+  stock: string;
+  game: string;
+  variant: string;
+  region: string;
+  serviceType: string;
+  available: string;
+};
+
+export type SourcePagination = {
+  mode: string;
+  parameter: string;
+  sizeParameter: string;
+  pageSize: number;
+  start: number;
+  maxPages: number;
+  delayMs: number;
+};
+
+export type SourceDraft = {
+  id: string;
+  provider: ProviderId;
+  name: string;
+  endpoint: string;
+  authType: string;
+  headerName: string;
+  apiKey: string;
+  clientId: string;
+  clientSecret: string;
+  reloadlyEnv: "production" | "sandbox";
+  currency: string;
+  autoDetect: boolean;
+  syncEnabled: boolean;
+  intervalSeconds: number;
+  selectedIds: string[] | null;
+  pagination: SourcePagination;
+  mapping: SourceMapping;
+};
+
+export type SavedSource = Omit<
+  SourceDraft,
+  "apiKey" | "clientId" | "clientSecret" | "reloadlyEnv"
+> & {
+  hasKey: boolean;
+  updatedAt: string;
+};
+
+export type SourceStatus = {
+  source_id: string;
+  sourceName: string;
+  provider?: ProviderId;
+  syncEnabled: boolean;
+  offerCount?: number;
+  attempted_at: number | null;
+  succeeded_at: number | null;
+  error: string | null;
+  retry_at: number | null;
+};
+
+export type PreviewProduct = {
+  externalId: string;
+  parentExternalId?: string;
+  name: string;
+  price: number;
+  currency: string;
+  game?: string;
+  variant?: string;
+  region?: string;
+  serviceType?: string;
+  description?: string;
+  image?: string;
+  stock?: number;
+  available?: boolean;
+  fetchedAt?: string;
+};
+
+export type BrowseState = {
+  kind: string;
+  kinds: string[];
+  categories: { id: string; name: string; image?: string }[];
+  category: string;
+  offset: number;
+  nextOffset: number | null;
+  search: string;
+  total?: number;
+  offerOffset: number;
+  offerTotal: number;
+};
+
+export type PreviewResponse = {
+  count: number;
+  products: PreviewProduct[];
+  mapping?: SourceMapping;
+  sampled?: boolean;
+  adapter?: string;
+  browse?: BrowseState;
+  total?: number;
+  page?: { position: number; previous: number | null; next: number | null };
+  needsPagination?: boolean;
+};
+
+export type ErpTreeGame = {
+  id: string;
+  name: string;
+  sections: { id: string; name: string }[];
+};
+
+export function detectProviderFromUrl(endpoint: string): ProviderId {
+  try {
+    const host = new URL(endpoint).hostname.toLowerCase();
+    if (host === "bulkepin.com") return "bulkepin";
+    if (host === "epinby.com" || host === "www.epinby.com") return "epinby";
+    if (
+      host === "giftcards.reloadly.com" ||
+      host === "giftcards-sandbox.reloadly.com"
+    )
+      return "reloadly";
+  } catch {
+    /* ignore */
+  }
+  return "custom";
+}
+
+export function createEmptyDraft(provider: ProviderId = "bulkepin"): SourceDraft {
+  const preset =
+    PROVIDER_PRESETS.find((item) => item.id === provider) ||
+    PROVIDER_PRESETS[0];
+  return {
+    id: "",
+    provider: preset.id,
+    name: preset.id === "custom" ? "" : preset.label,
+    endpoint: preset.defaultEndpoint,
+    authType: preset.authType,
+    headerName: preset.headerName || "X-API-Key",
+    apiKey: "",
+    clientId: "",
+    clientSecret: "",
+    reloadlyEnv: "production",
+    currency: preset.currency,
+    autoDetect: true,
+    syncEnabled: false,
+    intervalSeconds: 300,
+    selectedIds: null,
+    pagination: {
+      mode: "none",
+      parameter: "page",
+      sizeParameter: "limit",
+      pageSize: 100,
+      start: 1,
+      maxPages: 5000,
+      delayMs: 1500,
+    },
+    mapping: {
+      items: "items",
+      id: "id",
+      name: "name",
+      price: "price",
+      description: "",
+      image: "",
+      stock: "",
+      game: "",
+      variant: "",
+      region: "",
+      serviceType: "",
+      available: "",
+    },
+  };
+}

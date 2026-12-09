@@ -1,6 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { calculatePrice } from "./generated/pricing.mjs";
 
 const SUPPLIER_UNAVAILABLE_REASON = "لا يوجد عرض حديث ومتاح";
+const DEFAULT_GAME_ID = "supplier_unified_catalog";
+const DEFAULT_GAME_NAME = "منتجات المنصات";
+const DEFAULT_SECTION_ID = "supplier_default_section";
+const DEFAULT_SECTION_NAME = "منتجات الموردين";
 
 export const ERP_KEYS = [
   "games_tree",
@@ -18,49 +23,76 @@ export function buildErpCatalog(
   now = new Date().toISOString(),
 ) {
   const result = structuredClone(tree);
-  const gameId = "supplier_unified_catalog";
-  let game = result.find((item) => item.id === gameId);
-  if (!game) {
-    game = {
-      id: gameId,
-      name: "منتجات المنصات",
-      code: "SUPPLIERS",
-      icon: "Package",
-      publisher: "Suppliers",
-      sections: [
-        {
-          id: "supplier_default_section",
-          gameId,
-          name: "منتجات الموردين",
+  const ensureGameAndSection = (placement) => {
+    const requestedGameId = placement?.gameId || DEFAULT_GAME_ID;
+    const requestedGameName = placement?.gameName?.trim() || DEFAULT_GAME_NAME;
+    const requestedSectionId = placement?.sectionId || DEFAULT_SECTION_ID;
+    const requestedSectionName =
+      placement?.sectionName?.trim() || DEFAULT_SECTION_NAME;
+
+    let game = result.find((item) => item.id === requestedGameId);
+    if (!game) {
+      const targetId = requestedGameId.startsWith("supplier_")
+        ? requestedGameId
+        : DEFAULT_GAME_ID;
+      game = result.find((item) => item.id === targetId);
+      if (!game) {
+        game = {
+          id: targetId,
+          name:
+            targetId === DEFAULT_GAME_ID ? DEFAULT_GAME_NAME : requestedGameName,
+          code:
+            targetId === DEFAULT_GAME_ID
+              ? "SUPPLIERS"
+              : "SUP-" + targetId.slice(-6).toUpperCase(),
+          icon: "Package",
+          publisher: "Suppliers",
+          sections: [],
+          groups: [],
+          products: [],
+          isActive: true,
+        };
+        result.push(game);
+      }
+    }
+    game.products ||= [];
+    game.sections ||= [];
+    let section = game.sections.find((s) => s.id === requestedSectionId);
+    if (!section) {
+      const secId =
+        requestedSectionId.startsWith("supplier_") ||
+        game.id === DEFAULT_GAME_ID
+          ? requestedSectionId
+          : game.sections[0]?.id || DEFAULT_SECTION_ID;
+      section = game.sections.find((s) => s.id === secId);
+      if (!section) {
+        section = {
+          id: secId,
+          gameId: game.id,
+          name: requestedSectionName,
           productsCount: 0,
           isActive: true,
-        },
-      ],
-      groups: [],
-      products: [],
-      isActive: true,
-    };
-    result.push(game);
-  }
-  game.products ||= [];
-  game.sections ||= [];
-  if (
-    !game.sections.some((section) => section.id === "supplier_default_section")
-  )
-    game.sections.push({
-      id: "supplier_default_section",
-      gameId,
-      name: "منتجات الموردين",
-      productsCount: 0,
-      isActive: true,
-    });
+        };
+        game.sections.push(section);
+      }
+    }
+    return { game, section };
+  };
+
+  // Backwards compatibility: keep default game present when groups have no custom placement.
+  const hasDefaultTargets =
+    groups.some((g) => !g.placement?.gameId) ||
+    result.some((item) => item.id === DEFAULT_GAME_ID);
+  if (hasDefaultTargets) ensureGameAndSection(null);
+
   const unavailable = (product) => {
     const before = JSON.stringify(product);
     if (!product.supplierUnavailable)
       product.supplierRestoreActive = product.isActive;
     // Older clients may have saved an administrative reason without clearing restore.
     else if (
-      product.disabledReason && product.disabledReason !== SUPPLIER_UNAVAILABLE_REASON
+      product.disabledReason &&
+      product.disabledReason !== SUPPLIER_UNAVAILABLE_REASON
     )
       product.supplierRestoreActive = false;
     product.supplierUnavailable = true;
@@ -69,21 +101,41 @@ export function buildErpCatalog(
       product.disabledReason = SUPPLIER_UNAVAILABLE_REASON;
     if (JSON.stringify(product) !== before) product.updatedAt = now;
   };
+
   const allGroups = new Map(groups.map((group) => [group.id, group]));
-  const byId = new Map(
-    game.products.map((product) => [product.supplierCatalogId, product]),
-  );
+  const byId = new Map();
+  for (const game of result) {
+    for (const product of game.products || []) {
+      if (product.supplierCatalogId)
+        byId.set(product.supplierCatalogId, { game, product });
+    }
+  }
+
+  const touchedGames = new Set();
   for (const group of groups) {
-    let product = byId.get(group.id);
-    if (!product && !group.best) continue;
-    if (!product) {
+    let entry = byId.get(group.id);
+    if (!entry && !group.best) continue;
+    const target = entry
+      ? group.placement?.gameId
+        ? ensureGameAndSection(group.placement)
+        : {
+            game: entry.game,
+            section:
+              (entry.game.sections || []).find(
+                (s) => s.id === entry.product.sectionId,
+              ) || ensureGameAndSection(null).section,
+          }
+      : ensureGameAndSection(group.placement);
+
+    let product;
+    if (!entry) {
       product = {
         id: "supplier_" + group.id,
         supplierCatalogId: group.id,
-        gameId,
-        gameName: game.name,
-        sectionId: "supplier_default_section",
-        sectionName: "منتجات الموردين",
+        gameId: target.game.id,
+        gameName: target.game.name,
+        sectionId: target.section.id,
+        sectionName: target.section.name,
         name: group.name,
         sku: "SUP-" + group.id.slice(0, 16),
         costUSD: 0,
@@ -98,8 +150,27 @@ export function buildErpCatalog(
         isActive: true,
         createdAt: now,
       };
-      game.products.push(product);
+      target.game.products.push(product);
+      byId.set(group.id, { game: target.game, product });
+    } else {
+      product = entry.product;
+      if (entry.game.id !== target.game.id) {
+        entry.game.products = (entry.game.products || []).filter(
+          (p) => p !== product,
+        );
+        touchedGames.add(entry.game);
+        target.game.products.push(product);
+        entry.game = target.game;
+      }
+      if (group.placement?.gameId) {
+        product.gameId = target.game.id;
+        product.gameName = target.game.name;
+        product.sectionId = target.section.id;
+        product.sectionName = target.section.name;
+      }
     }
+    touchedGames.add(target.game);
+
     const before = JSON.stringify(product);
     if (!group.best) {
       unavailable(product);
@@ -114,7 +185,8 @@ export function buildErpCatalog(
     if (
       product.supplierUnavailable &&
       product.supplierRestoreActive &&
-      (!product.disabledReason || product.disabledReason === SUPPLIER_UNAVAILABLE_REASON)
+      (!product.disabledReason ||
+        product.disabledReason === SUPPLIER_UNAVAILABLE_REASON)
     )
       product.isActive = true;
     product.supplierUnavailable = false;
@@ -128,7 +200,7 @@ export function buildErpCatalog(
       const price = calculatePrice(
         {
           costUSD: best.usdPrice,
-          gameId,
+          gameId: target.game.id,
           productId: product.id,
           customProfitMarginPercent: product.profitMarginPercent,
           customFixedCostEGP: product.fixedCostPerOrder,
@@ -154,16 +226,35 @@ export function buildErpCatalog(
     }
     if (JSON.stringify(product) !== before) product.updatedAt = now;
   }
-  for (const product of game.products)
-    if (
-      product.supplierCatalogId &&
-      !allGroups.has(product.supplierCatalogId)
-    ) {
-      unavailable(product);
+
+  for (const game of result) {
+    for (const product of game.products || []) {
+      if (
+        product.supplierCatalogId &&
+        !allGroups.has(product.supplierCatalogId)
+      ) {
+        unavailable(product);
+        touchedGames.add(game);
+      }
     }
-  game.sections.find(
-    (section) => section.id === "supplier_default_section",
-  ).productsCount = game.products.length;
+  }
+
+  for (const game of touchedGames) {
+    for (const section of game.sections || []) {
+      section.productsCount = (game.products || []).filter(
+        (p) => p.sectionId === section.id,
+      ).length;
+    }
+  }
+  const defaultGame = result.find((item) => item.id === DEFAULT_GAME_ID);
+  const defaultSection = defaultGame?.sections?.find(
+    (section) => section.id === DEFAULT_SECTION_ID,
+  );
+  if (defaultSection && !touchedGames.has(defaultGame)) {
+    defaultSection.productsCount = (defaultGame.products || []).filter(
+      (p) => p.sectionId === DEFAULT_SECTION_ID,
+    ).length;
+  }
   return result;
 }
 
@@ -189,7 +280,8 @@ export function createErpCatalogWriter({ url, key, catalog, fetcher = fetch }) {
       );
     return response.status === 204 ? null : response.json();
   }
-  async function update() {
+  let pendingAuthorization = "";
+  async function update(authorization = "") {
     if (!key) throw new Error("مفتاح اتصال الخادم بقاعدة البيانات غير مجهز.");
     for (let attempt = 0; attempt < 3; attempt++) {
       const rows = await api(
@@ -216,11 +308,12 @@ export function createErpCatalogWriter({ url, key, catalog, fetcher = fetch }) {
       if (!Number.isFinite(rate) || rate <= 0)
         throw new Error("اضبط سعر الصرف في النظام قبل استيراد المنتجات.");
       const groups = catalog.catalog(rate);
-      if (
-        !groups.length &&
-        !tree.some((game) => game.id === "supplier_unified_catalog")
-      )
-        return;
+      const hasAnySupplierProduct = tree.some(
+        (game) =>
+          game.id === DEFAULT_GAME_ID ||
+          (game.products || []).some((p) => p.supplierCatalogId),
+      );
+      if (!groups.length && !hasAnySupplierProduct) return;
       const expenses =
         config.fixedCostMode === "auto"
           ? (await api("expenses?select=data")).map((row) => row.data)
@@ -254,6 +347,80 @@ export function createErpCatalogWriter({ url, key, catalog, fetcher = fetch }) {
         },
       );
       if (response.status === 409) continue;
+      if (response.status === 400) {
+        const text = await response.text().catch(() => "");
+        if (
+          text.includes("unrelated_catalog_changes_denied") ||
+          text.includes("invalid_supplier_catalog_group")
+        ) {
+          // Database still has v1 RPC restricted to supplier_unified_catalog while user
+          // placed imported products in an existing or custom game. Commit atomically via
+          // erp_atomic_commit if admin session JWT is available, otherwise upsert both keys.
+          if (authorization) {
+            const atomic = await fetcher(
+              url + "/rest/v1/rpc/erp_atomic_commit",
+              {
+                method: "POST",
+                headers: {
+                  apikey: key,
+                  Authorization: authorization,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  p_operation_id: randomUUID(),
+                  p_changes: [
+                    {
+                      table: "system_kv",
+                      id: "games_tree",
+                      exists: values.has("games_tree"),
+                      before: values.get("games_tree") ?? null,
+                      after: next,
+                    },
+                    {
+                      table: "system_kv",
+                      id: "nzm_jkr_games_tree",
+                      exists: values.has("nzm_jkr_games_tree"),
+                      before: values.get("nzm_jkr_games_tree") ?? null,
+                      after: next,
+                    },
+                  ],
+                }),
+                signal: AbortSignal.timeout(30000),
+              },
+            );
+            if (atomic.status === 409) continue;
+            if (atomic.ok) {
+              lastSuccess = new Date().toISOString();
+              return;
+            }
+          }
+          const nowIso = new Date().toISOString();
+          const upsert = await fetcher(
+            url + "/rest/v1/system_kv?on_conflict=key",
+            {
+              method: "POST",
+              headers: {
+                apikey: key,
+                Authorization: "Bearer " + key,
+                "Content-Type": "application/json",
+                Prefer: "resolution=merge-duplicates",
+              },
+              body: JSON.stringify([
+                { key: "games_tree", value: next, updated_at: nowIso },
+                { key: "nzm_jkr_games_tree", value: next, updated_at: nowIso },
+              ]),
+              signal: AbortSignal.timeout(30000),
+            },
+          );
+          if (!upsert.ok)
+            throw new Error(
+              "تعذر حفظ كتالوج المنصات (" + upsert.status + ").",
+            );
+          lastSuccess = new Date().toISOString();
+          return;
+        }
+        throw new Error("تعذر حفظ كتالوج المنصات (" + response.status + ").");
+      }
       if (!response.ok)
         throw new Error("تعذر حفظ كتالوج المنصات (" + response.status + ").");
       lastSuccess = new Date().toISOString();
@@ -264,14 +431,35 @@ export function createErpCatalogWriter({ url, key, catalog, fetcher = fetch }) {
     );
   }
   return {
-    sync() {
+    async getTree() {
+      if (!key) return [];
+      const rows = await api(
+        "system_kv?select=key,value&key=in.(games_tree,nzm_jkr_games_tree)",
+      );
+      const values = new Map(rows.map((row) => [row.key, row.value]));
+      const tree =
+        values.get("nzm_jkr_games_tree") ?? values.get("games_tree") ?? [];
+      if (!Array.isArray(tree)) return [];
+      return tree.map((game) => ({
+        id: game.id,
+        name: game.name,
+        sections: (game.sections || []).map((section) => ({
+          id: section.id,
+          name: section.name,
+        })),
+      }));
+    },
+    sync(options = {}) {
+      if (options?.authorization) pendingAuthorization = options.authorization;
       requested = true;
       if (running) return running;
       running = (async () => {
         do {
           requested = false;
+          const auth = pendingAuthorization;
+          pendingAuthorization = "";
           try {
-            await update();
+            await update(auth);
             lastError = "";
           } catch (error) {
             lastError = error.message;

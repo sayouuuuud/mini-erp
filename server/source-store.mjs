@@ -7,7 +7,7 @@ import {
   randomBytes,
   randomUUID,
 } from "node:crypto";
-import { validateSource } from "./connectors.mjs";
+import { detectProvider, validateSource } from "./connectors.mjs";
 
 export function createSourceStore(file, secret) {
   const encryptionKey = Buffer.from(secret || "", "hex");
@@ -47,6 +47,7 @@ export function createSourceStore(file, secret) {
   const expose = (row) => {
     const parsed = JSON.parse(row.config);
     return {
+      provider: detectProvider(parsed.endpoint),
       intervalSeconds: 300,
       selectedIds: null,
       pagination: {
@@ -115,6 +116,10 @@ export function createSourceStore(file, secret) {
         updatedAt,
         syncEnabled: config.syncEnabled,
       };
+    },
+    remove(id) {
+      const result = db.prepare("DELETE FROM sources WHERE id=?").run(id);
+      return result.changes > 0;
     },
     database: db,
     close: () => db.close(),

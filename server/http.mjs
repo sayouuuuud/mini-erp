@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
 import { readSource } from "./connectors.mjs";
@@ -55,12 +56,15 @@ export function createApp({
           const states = new Map(
             (catalog?.status() || []).map((state) => [state.source_id, state]),
           );
+          const counts = catalog?.offerCounts?.() || new Map();
           return store.list().map((source) => {
             const state = states.get(source.id);
             return {
               source_id: source.id,
               sourceName: source.name,
+              provider: source.provider || "custom",
               syncEnabled: source.syncEnabled,
+              offerCount: counts.get(source.id) || 0,
               attempted_at: state?.attempted_at ?? null,
               succeeded_at: state?.succeeded_at ?? null,
               error: state?.error ?? null,
@@ -121,6 +125,163 @@ export function createApp({
             erp: erp?.status(),
             statuses: buildStatuses(),
           });
+        }
+        if (url.pathname === "/api/sources/tree" && req.method === "GET") {
+          try {
+            const games = (await erp?.getTree?.()) || [];
+            return send(200, { games });
+          } catch (error) {
+            return send(502, { error: error.message });
+          }
+        }
+        const removeMatch = url.pathname.match(/^\/api\/sources\/([^/]+)$/);
+        if (removeMatch && req.method === "DELETE") {
+          const sourceId = decodeURIComponent(removeMatch[1]);
+          worker?.cancel?.(sourceId);
+          const removed = store.remove(sourceId);
+          if (!removed) return send(404, { error: "المصدر غير موجود." });
+          catalog?.removeSource?.(sourceId);
+          await erp?.sync({ authorization: req.headers.authorization });
+          return send(200, {
+            ok: true,
+            sources: store.list(),
+            statuses: buildStatuses(),
+            erp: erp?.status(),
+          });
+        }
+        const importMatch = url.pathname.match(
+          /^\/api\/sources\/([^/]+)\/import$/,
+        );
+        if (importMatch && req.method === "POST") {
+          const sourceId = decodeURIComponent(importMatch[1]);
+          const existing = store.get(sourceId);
+          if (!existing) return send(404, { error: "المصدر غير موجود." });
+          let body = "";
+          for await (const chunk of req) {
+            body += chunk;
+            if (Buffer.byteLength(body) > 512000)
+              return send(413, { error: "حجم البيانات أكبر من المسموح." });
+          }
+          let input;
+          try {
+            input = JSON.parse(body);
+          } catch {
+            return send(400, { error: "بيانات غير صالحة." });
+          }
+          const offers = Array.isArray(input.offers) ? input.offers : [];
+          if (!offers.length)
+            return send(400, { error: "اختر باقة واحدة على الأقل للاستيراد." });
+          const validOffers = [];
+          for (const item of offers) {
+            if (
+              !item ||
+              typeof item.externalId !== "string" ||
+              !item.externalId.trim() ||
+              typeof item.name !== "string" ||
+              !item.name.trim() ||
+              !Number.isFinite(Number(item.price)) ||
+              Number(item.price) < 0
+            )
+              return send(400, { error: "أحد العروض المختارة غير مكتمل البيانات." });
+            validOffers.push({
+              externalId: item.externalId.trim(),
+              parentExternalId:
+                typeof item.parentExternalId === "string"
+                  ? item.parentExternalId
+                  : undefined,
+              name: item.name.trim(),
+              price: Number(item.price),
+              currency: String(item.currency || existing.currency || "USD")
+                .toUpperCase()
+                .slice(0, 3),
+              game: typeof item.game === "string" ? item.game : undefined,
+              variant:
+                typeof item.variant === "string" ? item.variant : undefined,
+              region: typeof item.region === "string" ? item.region : undefined,
+              serviceType:
+                typeof item.serviceType === "string"
+                  ? item.serviceType
+                  : undefined,
+              description:
+                typeof item.description === "string"
+                  ? item.description
+                  : undefined,
+              image:
+                typeof item.image === "string" &&
+                item.image.startsWith("https://")
+                  ? item.image
+                  : undefined,
+              stock:
+                typeof item.stock === "number" && Number.isFinite(item.stock)
+                  ? item.stock
+                  : undefined,
+              available: item.available !== false,
+              fetchedAt: item.fetchedAt || new Date().toISOString(),
+            });
+          }
+          const mode = input.placement?.mode || "default";
+          let placement = null;
+          if (mode === "existing") {
+            const gameId = String(input.placement?.gameId || "").trim();
+            const gameName = String(input.placement?.gameName || "").trim();
+            if (!gameId)
+              return send(400, { error: "اختر اللعبة من شجرة المنتجات أولًا." });
+            const customSectionName = String(
+              input.placement?.newSectionName || "",
+            ).trim();
+            const sectionId = customSectionName
+              ? "supplier_sec_" + randomUUID().slice(0, 8)
+              : String(input.placement?.sectionId || "").trim();
+            const sectionName =
+              customSectionName ||
+              String(input.placement?.sectionName || "").trim() ||
+              "منتجات الموردين";
+            if (!sectionId)
+              return send(400, { error: "اختر القسم أو اكتب اسم قسم جديد." });
+            placement = { gameId, gameName, sectionId, sectionName };
+          } else if (mode === "new") {
+            const gameName = String(input.placement?.gameName || "").trim();
+            const sectionName =
+              String(input.placement?.sectionName || "").trim() ||
+              "باقات الموردين";
+            if (!gameName)
+              return send(400, { error: "اكتب اسم الشجرة / اللعبة المخصصة." });
+            placement = {
+              gameId: "supplier_game_" + randomUUID().slice(0, 8),
+              gameName,
+              sectionId: "supplier_sec_" + randomUUID().slice(0, 8),
+              sectionName,
+            };
+          }
+          try {
+            const newIds = validOffers.map((item) => item.externalId);
+            const mergedSelectedIds =
+              existing.selectedIds === null && input.replaceSelection !== true
+                ? newIds
+                : [...new Set([...(existing.selectedIds || []), ...newIds])];
+            const saved = store.save({
+              ...existing,
+              id: existing.id,
+              apiKey: "",
+              selectedIds: mergedSelectedIds,
+              syncEnabled:
+                input.enableSync === false ? existing.syncEnabled : true,
+            });
+            worker?.cancel?.(saved.id);
+            const freshSource = store.get(saved.id);
+            catalog.importOffers(freshSource, validOffers, placement);
+            await erp?.sync({ authorization: req.headers.authorization });
+            return send(200, {
+              ok: true,
+              importedCount: validOffers.length,
+              source: saved,
+              statuses: buildStatuses(),
+              erp: erp?.status(),
+              placement,
+            });
+          } catch (error) {
+            return send(400, { error: error.message });
+          }
         }
         const refresh = url.pathname.match(/^\/api\/sources\/([^/]+)\/sync$/);
         if (refresh && req.method === "POST") {

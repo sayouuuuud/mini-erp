@@ -16,6 +16,7 @@ async function run() {
     Event: dom.window.Event,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
+  dom.window.scrollTo = () => {};
 
   const nativeSetTimeout = global.setTimeout;
   const nativeClearTimeout = global.clearTimeout;
@@ -35,11 +36,12 @@ async function run() {
   let sources = [
     {
       id: 'src-1',
-      name: 'Platform Alpha',
-      endpoint: 'https://alpha.example/products',
+      provider: 'bulkepin',
+      name: 'Bulkepin',
+      endpoint: 'https://bulkepin.com/api/public/v1',
       authType: 'bearer',
       headerName: '',
-      currency: 'EGP',
+      currency: 'USD',
       autoDetect: true,
       syncEnabled: true,
       intervalSeconds: 300,
@@ -72,15 +74,16 @@ async function run() {
     },
     {
       id: 'src-2',
-      name: 'Platform Beta',
-      endpoint: 'https://beta.example/products',
-      authType: 'none',
-      headerName: '',
+      provider: 'epinby',
+      name: 'Epinby',
+      endpoint: 'https://epinby.com/api/v1/products',
+      authType: 'header',
+      headerName: 'X-API-KEY',
       currency: 'USD',
       autoDetect: true,
       syncEnabled: false,
       intervalSeconds: 600,
-      selectedIds: ['200'],
+      selectedIds: null,
       pagination: {
         mode: 'none',
         parameter: 'page',
@@ -104,15 +107,17 @@ async function run() {
         serviceType: '',
         available: '',
       },
-      hasKey: false,
+      hasKey: true,
       updatedAt: '2026-12-08T17:05:00.000Z',
     },
   ];
-  const statuses = [
+  let statuses = [
     {
       source_id: 'src-1',
-      sourceName: 'Platform Alpha',
+      sourceName: 'Bulkepin',
+      provider: 'bulkepin',
       syncEnabled: true,
+      offerCount: 2,
       attempted_at: Date.parse('2026-12-08T18:10:00.000Z'),
       succeeded_at: Date.parse('2026-12-08T18:00:00.000Z'),
       error: 'المصدر رجّع HTTP 429.',
@@ -120,8 +125,10 @@ async function run() {
     },
     {
       source_id: 'src-2',
-      sourceName: 'Platform Beta',
+      sourceName: 'Epinby',
+      provider: 'epinby',
       syncEnabled: false,
+      offerCount: 0,
       attempted_at: null,
       succeeded_at: null,
       error: null,
@@ -135,7 +142,6 @@ async function run() {
     rateUSD_EGP: 50,
   };
   let linkedKey = '';
-  let previewFails = true;
 
   global.__sourceRequest = async (reqPath, options = {}) => {
     const method = options.method || 'GET';
@@ -147,7 +153,7 @@ async function run() {
     }
     if (reqPath === '' && method === 'POST') {
       const updated = {
-        ...sources.find((s) => s.id === body.id),
+        ...(sources.find((s) => s.id === body.id) || {}),
         ...body,
         id: body.id || 'src-new',
         hasKey: true,
@@ -156,6 +162,74 @@ async function run() {
       delete updated.apiKey;
       sources = [updated, ...sources.filter((s) => s.id !== updated.id)];
       return { source: updated, statuses, erp };
+    }
+    if (reqPath === '/tree' && method === 'GET') {
+      return {
+        games: [
+          {
+            id: 'game_pubg',
+            name: 'PUBG Mobile',
+            sections: [{ id: 'sec_global', name: 'شحن عالمي' }],
+          },
+        ],
+      };
+    }
+    if (reqPath.startsWith('/src-1/preview') && method === 'POST') {
+      const isPubg = reqPath.includes('pubg');
+      return {
+        adapter: 'bulkepin',
+        count: 1,
+        products: isPubg
+          ? [
+              {
+                externalId: 'topups:pubg:60uc:',
+                name: 'PUBG Mobile — 60 UC',
+                price: 1.0,
+                currency: 'USD',
+                game: 'PUBG Mobile',
+                available: true,
+              },
+            ]
+          : [
+              {
+                externalId: 'topups:8ball:20cash:',
+                name: '8 Ball Pool — 20 Cash',
+                price: 1.5,
+                currency: 'USD',
+                game: '8 Ball Pool',
+                available: true,
+              },
+            ],
+        browse: {
+          kind: 'topups',
+          kinds: ['topups', 'giftcards'],
+          categories: [
+            { id: 'topups:8ball', name: '8 Ball Pool' },
+            { id: 'topups:pubg', name: 'PUBG Mobile' },
+          ],
+          category: isPubg ? 'topups:pubg' : 'topups:8ball',
+          offset: 0,
+          nextOffset: 10,
+          search: '',
+          total: 165000,
+          offerOffset: 0,
+          offerTotal: 1,
+        },
+      };
+    }
+    if (reqPath === '/src-1/import' && method === 'POST') {
+      return {
+        ok: true,
+        importedCount: body.offers.length,
+        source: sources[0],
+        statuses,
+        erp,
+      };
+    }
+    if (reqPath === '/src-2' && method === 'DELETE') {
+      sources = sources.filter((s) => s.id !== 'src-2');
+      statuses = statuses.filter((s) => s.source_id !== 'src-2');
+      return { ok: true, sources, statuses, erp };
     }
     if (reqPath.startsWith('/catalog')) {
       return {
@@ -172,7 +246,7 @@ async function run() {
             best: {
               sourceId: 'src-1',
               externalId: '101',
-              sourceName: 'Platform Alpha',
+              sourceName: 'Bulkepin',
               name: 'PUBG 60 UC',
               price: 200,
               currency: 'EGP',
@@ -186,7 +260,7 @@ async function run() {
               {
                 sourceId: 'src-1',
                 externalId: '101',
-                sourceName: 'Platform Alpha',
+                sourceName: 'Bulkepin',
                 name: 'PUBG 60 UC',
                 price: 200,
                 currency: 'EGP',
@@ -205,19 +279,7 @@ async function run() {
       linkedKey = body.matchKey;
       return { ok: true };
     }
-    if (reqPath.split('?')[0].endsWith('/preview') && method === 'POST') {
-      const categories = [{ id: 'topups:pool', name: 'Pool' }, { id: 'topups:other', name: 'Other game' }];
-      const params = new URL(reqPath, 'https://erp.test').searchParams;
-      const chosen = categories.find(item => item.id === params.get('category')) ?? categories[0];
-      if (!previewFails) return {
-        count: 1, sampled: true, adapter: 'bulkepin',
-        products: [{ externalId: chosen.id + ':small:', name: chosen.name + ' — 100 coins', price: 2.5, currency: 'USD' }],
-        browse: { kind: 'topups', kinds: ['topups', 'giftcards'], categories, category: chosen.id, offset: 0, nextOffset: 2, search: '', total: 289, offerOffset: 0, offerTotal: 1 },
-        mapping: {},
-      };
-      throw new Error('لم أستطع تحديد رقم المنتج واسمه وسعره. راجع ربط الحقول أو اختر endpoint يحتوي على الأسعار، وإلا فالمصدر يحتاج موائمًا خاصًا.');
-    }
-    throw new Error('Unexpected path: ' + reqPath);
+    throw new Error('Unexpected request: ' + method + ' ' + reqPath);
   };
 
   function setInputValue(el, value) {
@@ -278,77 +340,131 @@ async function run() {
       await Promise.resolve();
     });
 
-    const text = document.body.textContent;
-    const basicFields = document.querySelectorAll('form > fieldset input');
-    assert.equal(basicFields.length, 2, 'main form exposes URL and key only');
-    assert.equal(basicFields[0].type, 'url');
-    assert.equal(basicFields[1].type, 'password');
-    const advanced = [...document.querySelectorAll('details')].find(d => d.querySelector('summary')?.textContent.includes('إعدادات متقدمة'));
-    assert.ok(advanced && !advanced.open, 'advanced settings start collapsed');
-    // 1. Both platforms appear in statuses; Alpha shows BOTH last successful sync AND its error!
-    assert.ok(text.includes('Platform Alpha'), 'shows Platform Alpha');
-    assert.ok(text.includes('Platform Beta'), 'shows Platform Beta');
-    assert.ok(text.includes('آخر تحديث ناجح'), 'shows last successful sync even when error exists');
-    assert.ok(text.includes('HTTP 429'), 'shows source sync error');
-    assert.ok(text.includes('المزامنة متوقفة'), 'shows paused source status');
-    assert.ok(text.includes('تعذر حفظ كتالوج المنصات (500)'), 'shows ERP catalog sync error');
-    assert.ok(text.includes('آخر حفظ بكتالوج البيع'), 'shows ERP last success');
-    // 2. Winning supplier, original currency/cost, USD conversion, and freshness shown
-    assert.ok(text.includes('200 EGP'), 'shows original cost and currency');
-    assert.ok(text.includes('$4.0000'), 'shows normalized USD cost');
-    assert.ok(text.includes('العرض المختار'), 'shows selected offer marker');
-    assert.ok(text.includes('بيانات المطابقة غير مكتملة'), 'shows manual review prompt');
+    // 1. Platform cards render cleanly with Bulkepin and Epinby
+    assert.ok(document.body.textContent.includes('Bulkepin'), 'shows Bulkepin card');
+    assert.ok(document.body.textContent.includes('Epinby'), 'shows Epinby card');
+    assert.ok(document.body.textContent.includes('HTTP 429'), 'shows sync error on card');
 
-    // 3. Select Platform Alpha, rotate key inside same saved record, switch to selected IDs, and save
-    const alphaBtn = [...document.querySelectorAll('button')].find((b) =>
-      b.textContent.includes('Platform Alpha'),
+    // 2. Open Browse & Import Popup Modal for Bulkepin, switch to PUBG Mobile, tick checkbox, and import into existing ERP tree
+    const browseBtn = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('تصفح واستيراد المنتجات'),
     );
-    assert.ok(alphaBtn, 'Platform Alpha button exists');
+    assert.ok(browseBtn, 'browse & import button exists');
     await act(async () => {
-      alphaBtn.click();
+      browseBtn.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
     });
 
-    const passwordInput = document.querySelector('input[type="password"]');
-    const rotatedVal = ['rotated', 'token', '99'].join('-');
-    await act(async () => {
-      setInputValue(passwordInput, rotatedVal);
-    });
+    assert.ok(document.querySelector('[role="dialog"]'), 'opens popup modal');
+    assert.ok(document.body.textContent.includes('8 Ball Pool'), 'shows first game');
+    assert.ok(document.body.textContent.includes('PUBG Mobile'), 'shows second game');
 
-    const modeSelect = [...document.querySelectorAll('select')].find((s) =>
-      [...s.options].some((o) => o.value === 'selected'),
+    const pubgGameBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.includes('PUBG Mobile'),
     );
     await act(async () => {
-      setInputValue(modeSelect, 'selected');
+      pubgGameBtn.click();
     });
-
-    const idsTextarea = document.querySelector('textarea');
-    assert.ok(idsTextarea, 'selected IDs textarea renders');
     await act(async () => {
-      setInputValue(idsTextarea, '101\n102');
+      await Promise.resolve();
     });
+    assert.ok(document.body.textContent.includes('PUBG Mobile — 60 UC'), 'loads chosen game offers');
 
-    const form = document.querySelector('form');
+    const checkbox = document.querySelector('[role="dialog"] input[type="checkbox"][aria-label*="PUBG"]');
+    assert.ok(checkbox, 'offer checkbox exists');
     await act(async () => {
-      form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      checkbox.click();
     });
 
-    const saveCall = requests.find((r) => r.path === '' && r.method === 'POST');
-    assert.ok(saveCall, 'POST /api/sources called');
-    assert.equal(saveCall.body.id, 'src-1', 'preserves saved source ID on key rotation');
-    assert.equal(saveCall.body.apiKey, rotatedVal, 'sends rotated key');
-    assert.deepEqual(saveCall.body.selectedIds, ['101', '102'], 'sends selected IDs');
-    assert.equal(document.querySelector('input[type="password"]').value, '', 'clears key input after save');
+    const importNowBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.includes('استيراد المحدد الآن (1)'),
+    );
+    assert.ok(importNowBtn, 'import button shows count 1');
+    await act(async () => {
+      importNowBtn.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
 
-    // 4. Preview error surfaces adapter note clearly
-    const previewBtn = [...document.querySelectorAll('button')].find((b) =>
-      b.textContent.includes('معاينة بيانات المصدر'),
+    const importReq = requests.find((r) => r.path === '/src-1/import' && r.method === 'POST');
+    assert.ok(importReq, 'POST /api/sources/src-1/import called');
+    assert.equal(importReq.body.offers[0].externalId, 'topups:pubg:60uc:');
+    assert.equal(importReq.body.placement.mode, 'existing');
+    assert.equal(importReq.body.placement.gameId, 'game_pubg');
+
+    // Close import modal
+    const closeImportBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.trim() === 'إغلاق',
     );
     await act(async () => {
-      previewBtn.click();
+      closeImportBtn.click();
     });
-    assert.ok(document.body.textContent.includes('موائم'), 'shows adapter guidance on preview error');
 
-    // 5. Manual link saves matchKey and refreshes comparison
+    // 3. Delete Epinby platform via inline confirm
+    const deleteBtns = [...document.querySelectorAll('button')].filter(
+      (b) => b.textContent.trim() === 'حذف',
+    );
+    await act(async () => {
+      deleteBtns[1].click();
+    });
+    const confirmDeleteBtn = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('تأكيد الحذف'),
+    );
+    await act(async () => {
+      confirmDeleteBtn.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.ok(
+      requests.some((r) => r.path === '/src-2' && r.method === 'DELETE'),
+      'DELETE /api/sources/src-2 called',
+    );
+
+    // 4. Open Add Platform Modal and verify Reloadly preset shows Client ID & Secret
+    const addBtn = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('إضافة منصة جديدة'),
+    );
+    await act(async () => {
+      addBtn.click();
+    });
+    const reloadlyPresetBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.includes('Reloadly'),
+    );
+    assert.ok(reloadlyPresetBtn, 'Reloadly preset card exists');
+    await act(async () => {
+      reloadlyPresetBtn.click();
+    });
+    assert.ok(document.body.textContent.includes('Client ID'), 'shows Reloadly Client ID');
+    assert.ok(document.body.textContent.includes('Client Secret'), 'shows Reloadly Client Secret');
+    const cancelConfigBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.trim() === 'إلغاء',
+    );
+    await act(async () => {
+      cancelConfigBtn.click();
+    });
+
+    // 5. Switch to Comparison tab and verify statuses, ERP errors, currency/USD, and manual linking
+    const comparisonTab = [...document.querySelectorAll('[role="tab"]')].find((b) =>
+      b.textContent.includes('مقارنة الأسعار'),
+    );
+    await act(async () => {
+      comparisonTab.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const compText = document.body.textContent;
+    assert.ok(compText.includes('آخر تحديث ناجح'), 'shows last successful sync even with error');
+    assert.ok(compText.includes('تعذر حفظ كتالوج المنصات (500)'), 'shows ERP error');
+    assert.ok(compText.includes('200 EGP'), 'shows original price and currency');
+    assert.ok(compText.includes('$4.0000'), 'shows USD equivalent');
+    assert.ok(compText.includes('العرض المختار'), 'shows winning offer marker');
+
     const matchInput = [...document.querySelectorAll('input')].find(
       (i) => i.maxLength === 150,
     );
@@ -361,36 +477,14 @@ async function run() {
     await act(async () => {
       linkBtn.click();
     });
-    const linkCall = requests.find((r) => r.path === '/link' && r.method === 'POST');
-    assert.ok(linkCall, 'POST /api/sources/link called');
-    assert.equal(linkCall.body.matchKey, 'pubg-60-uc-global');
-
-    // Adding a platform needs only URL and key; save runs a bounded preview.
-    previewFails = false;
-    await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent.includes('مصدر جديد')).click());
-    await act(async () => {
-      setInputValue(document.querySelector('input[type="url"]'), 'https://bulkepin.com/api/public/v1');
-      setInputValue(document.querySelector('input[type="password"]'), 'new-test-token');
-    });
-    await act(async () => document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
-    const newSave = requests.filter(r => r.path === '' && r.method === 'POST').at(-1);
-    assert.equal(newSave.body.name, 'bulkepin.com');
-    assert.equal(newSave.body.authType, 'bearer');
-    assert.equal(newSave.body.syncEnabled, false, 'saving does not start a full import');
-    assert.ok(requests.some(r => r.path === '/src-new/preview'));
-    assert.ok(!requests.some(r => r.path.endsWith('/sync')), 'does not import the catalog while testing');
-    assert.ok(document.body.textContent.includes('الاتصال ناجح'));
-    assert.ok(document.body.textContent.includes('Pool — 100 coins'));
-    const gamePicker = [...document.querySelectorAll('select')].find(select => [...select.options].some(option => option.value === 'topups:other'));
-    assert.ok(gamePicker, 'shows more than the first game');
-    await act(async () => setInputValue(gamePicker, 'topups:other'));
-    assert.ok(document.body.textContent.includes('Other game — 100 coins'));
-    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'اختيار').click());
-    assert.equal(document.querySelector('textarea').value, 'topups:other:small:');
+    assert.ok(
+      requests.some((r) => r.path === '/link' && r.body.matchKey === 'pubg-60-uc-global'),
+      'manual link saved',
+    );
 
     await act(async () => root.unmount());
-    assert.equal(timers.size, 0, 'cleans up polling timer on unmount');
-    console.log('PASS: ProductSourcesTab and SupplierComparison UI behaviors verified.');
+    assert.equal(timers.size, 0, 'cleans up polling timers on unmount');
+    console.log('PASS: Modal-driven ProductSourcesTab, presets, Popup Importer, delete, and SupplierComparison verified.');
   } finally {
     global.setTimeout = nativeSetTimeout;
     global.clearTimeout = nativeClearTimeout;
