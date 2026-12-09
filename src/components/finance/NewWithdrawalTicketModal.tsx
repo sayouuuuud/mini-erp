@@ -338,7 +338,7 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
                 </div>
 
                 {/* Wallets Preview Chips */}
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-emerald-500/20 text-center">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-emerald-500/20 text-center">
                   <div className="p-2 rounded-lg bg-white/60 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700">
                     <span className="text-[10px] text-zinc-500 block">المحفظة الأساسية</span>
                     <span className="text-xs font-bold text-zinc-900 dark:text-white font-mono">
@@ -399,7 +399,7 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
             </div>
 
             {/* Step 1 Footer */}
-            <div className="flex items-center justify-between pt-3 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex items-center justify-between flex-wrap gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
               <Button type="button" variant="secondary" size="sm" onClick={onClose}>
                 إلغاء
               </Button>
@@ -422,12 +422,12 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
         {/* Step 2: Wallet Selection & Amount Input */}
         {step === 2 && activeParty && (
           <form onSubmit={handleSubmitWithdrawal} className="space-y-4">
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800 text-xs">
+            <div className="flex items-center justify-between flex-wrap gap-2 p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800 text-xs">
               <div>
                 <span className="text-zinc-400 block text-[10px]">الطرف المحدد:</span>
                 <span className="font-bold text-zinc-900 dark:text-white">{activeParty.name} ({activeParty.phone})</span>
               </div>
-              <div className="text-left font-mono">
+              <div className="text-right sm:text-left font-mono">
                 <span className="text-zinc-400 block text-[10px]">الرقم المستقبل:</span>
                 <span className="font-bold text-emerald-600 dark:text-emerald-400">{recipientPhone || activeParty.phone}</span>
               </div>
@@ -445,9 +445,9 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
                 ? 'border-amber-500 bg-amber-500/5'
                 : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50'
             }`}>
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
                   <span className="font-bold text-xs text-zinc-900 dark:text-white">1. المحفظة الأساسية (الرصيد الدائن)</span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -488,9 +488,9 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
                 ? 'border-purple-500 bg-purple-500/5'
                 : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50'
             }`}>
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
                   <span className="font-bold text-xs text-zinc-900 dark:text-white">2. محفظة الإحالة والعمولات</span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -531,9 +531,9 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
                 ? 'border-fuchsia-500 bg-fuchsia-500/5'
                 : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50'
             }`}>
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-fuchsia-500" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-fuchsia-500 shrink-0" />
                   <span className="font-bold text-xs text-zinc-900 dark:text-white">3. محفظة الكاش باك</span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -567,14 +567,14 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
             </div>
 
             {/* Total Calculation & Validation Banner */}
-            <div className="p-3.5 rounded-xl bg-zinc-900 dark:bg-zinc-800 text-white flex items-center justify-between">
+            <div className="p-3.5 rounded-xl bg-zinc-900 dark:bg-zinc-800 text-white flex items-center justify-between flex-wrap gap-2">
               <div>
                 <span className="text-xs text-zinc-400 block">الإجمالي المطلوب سحبه:</span>
                 <span className="text-lg font-black text-amber-400 font-mono">
                   {formatCurrency(totalWithdrawalAmount)}
                 </span>
               </div>
-              <div className="text-left text-xs">
+              <div className="text-right sm:text-left text-xs">
                 <span className="text-zinc-400 block text-[11px]">طريقة التنفيذ:</span>
                 <span className="font-bold text-zinc-200">{paymentMethod}</span>
               </div>
@@ -593,7 +593,7 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
             </div>
 
             {/* Step 2 Footer */}
-            <div className="flex items-center justify-between pt-3 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex items-center justify-between flex-wrap gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
               <Button
                 type="button"
                 variant="secondary"

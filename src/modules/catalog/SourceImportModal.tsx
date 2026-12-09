@@ -483,7 +483,7 @@ export function SourceImportModal({
               );
             }}
           >
-            <div className="relative flex-1 min-w-52">
+            <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-52">
               <Search className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -551,7 +551,7 @@ export function SourceImportModal({
             {/* Bulkepin Games / Categories Pane with Whole-Game Checkboxes */}
             {browse && (
               <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden flex flex-col max-h-[380px]">
-                <div className="px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
+                <div className="px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-bold">
                     الألعاب ({browse.total?.toLocaleString("ar-EG") ?? browse.categories.length})
                   </span>
@@ -632,7 +632,7 @@ export function SourceImportModal({
                     );
                   })}
                 </div>
-                <div className="p-2 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
+                <div className="p-2 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <Button
                     type="button"
                     size="sm"
@@ -676,7 +676,7 @@ export function SourceImportModal({
             {/* Offers / Packages Table */}
             <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden flex flex-col max-h-[380px]">
               <div className="px-3.5 py-2.5 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-bold flex items-center gap-2">
+                <div className="text-xs font-bold flex flex-wrap items-center gap-2">
                   <span>
                     {activeCategoryName
                       ? `باقات: ${activeCategoryName}`
@@ -698,7 +698,7 @@ export function SourceImportModal({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   {browse?.category && activeCategoryName && (
                     <button
                       type="button"
@@ -752,13 +752,13 @@ export function SourceImportModal({
                 </div>
               </div>
 
-              <div className="overflow-y-auto flex-1">
+              <div className="overflow-y-auto overflow-x-auto w-full flex-1">
                 {visibleProducts.length === 0 ? (
                   <p className="p-6 text-center text-sm text-zinc-500">
                     لا توجد باقات متاحة للعرض حاليًا.
                   </p>
                 ) : (
-                  <table className="w-full text-right text-xs">
+                  <table className="w-full min-w-[460px] text-right text-xs">
                     <thead className="bg-zinc-50/60 dark:bg-zinc-900/40 text-zinc-500 sticky top-0">
                       <tr>
                         <th className="p-2.5 w-10 text-center">اختيار</th>
@@ -867,7 +867,7 @@ export function SourceImportModal({
                   preview.page &&
                   (preview.page.previous !== null ||
                     preview.page.next !== null))) && (
-                <div className="p-2 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+                <div className="p-2 bg-zinc-50 dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                   {browse ? (
                     <>
                       <Button
@@ -958,7 +958,7 @@ export function SourceImportModal({
               <FolderTree className="w-4 h-4 text-orange-500" />
               اختر مكان حفظ المنتجات المستوردة في شجرة المنتجات
             </h4>
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="px-2.5 py-1 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400 font-bold">
                 {scopeMode === "all"
                   ? "كل منتجات وخدمات المنصة"
@@ -1143,7 +1143,7 @@ export function SourceImportModal({
               />
               تفعيل تحديث الأسعار التلقائي للمنتجات المستوردة في الخلفية
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 variant="outline"

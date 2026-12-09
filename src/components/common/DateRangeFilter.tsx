@@ -353,7 +353,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
         <div
           ref={dropdownRef}
           style={dropdownStyle}
-          className="absolute z-50 w-[320px] sm:w-[420px] rounded-3xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-2xl p-3.5 sm:p-4 space-y-3.5 animate-fade-in backdrop-blur-md"
+          className="absolute z-50 w-[min(320px,calc(100vw-24px))] sm:w-[420px] rounded-3xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-2xl p-3.5 sm:p-4 space-y-3.5 animate-fade-in backdrop-blur-md"
         >
           {/* Quick Presets Grid */}
           <div>

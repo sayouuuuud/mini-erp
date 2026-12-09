@@ -85,14 +85,14 @@ export const FinanceExpenses: React.FC<FinanceExpensesProps> = ({
     <div className="space-y-6 animate-fade-in text-right">
       {/* Top Banner & Stats */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-6 md:col-span-2 relative overflow-hidden bg-gradient-to-br from-rose-500/15 via-red-500/5 to-transparent border-rose-500/30">
-          <div className="flex items-center justify-between">
-            <div>
+        <Card className="p-4 sm:p-6 md:col-span-2 relative overflow-hidden bg-gradient-to-br from-rose-500/15 via-red-500/5 to-transparent border-rose-500/30">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-rose-500/20 text-rose-500 border border-rose-500/30">
+                <div className="p-2 rounded-xl bg-rose-500/20 text-rose-500 border border-rose-500/30 shrink-0">
                   <Receipt className="w-6 h-6" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h2 className="text-base font-black text-zinc-900 dark:text-zinc-100">
                     المصروفات التشغيلية والبنود (Operational Expenses)
                   </h2>
@@ -103,17 +103,17 @@ export const FinanceExpenses: React.FC<FinanceExpensesProps> = ({
               </div>
               <div className="mt-4">
                 <span className="text-xs text-zinc-400 block font-bold">إجمالي المصروفات الحالية:</span>
-                <span className="text-3xl font-black text-rose-500 tracking-tight block mt-1">
+                <span className="text-2xl sm:text-3xl font-black text-rose-500 tracking-tight block mt-1">
                   {formatCurrency(totalExpenseAmount, 'EGP')}
                 </span>
               </div>
             </div>
 
-            <div>
+            <div className="shrink-0">
               <Button
                 variant="primary"
                 onClick={onOpenExpenseModal}
-                className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs h-10 px-4 cursor-pointer"
+                className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs h-10 px-4 cursor-pointer w-full sm:w-auto"
                 icon={<Plus className="w-4 h-4" />}
               >
                 تسجيل بند مصروف جديد
@@ -191,9 +191,9 @@ export const FinanceExpenses: React.FC<FinanceExpensesProps> = ({
 
       {/* Expenses Table */}
       <Card className="p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-            <Receipt className="w-4 h-4 text-rose-500" />
+            <Receipt className="w-4 h-4 text-rose-500 shrink-0" />
             سجل قيود المصروفات (Expenses Ledger)
           </h3>
           <span className="text-xs text-zinc-400 font-bold">
@@ -201,8 +201,8 @@ export const FinanceExpenses: React.FC<FinanceExpensesProps> = ({
           </span>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-          <table className="w-full text-xs text-right">
+        <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+          <table className="w-full min-w-[720px] text-xs text-right">
             <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
               <tr>
                 <th className="p-3">التاريخ</th>

@@ -133,7 +133,7 @@ export const ExpiredBalanceManagementModal: React.FC<ExpiredBalanceManagementMod
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-right text-xs" dir="rtl">
         {/* Wallet Selection Switch (if both have expired amounts) */}
-        <div className="flex items-center gap-2 p-1.5 rounded-xl bg-gray-100 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A]">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-1.5 rounded-xl bg-gray-100 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A]">
           <button
             type="button"
             onClick={() => {
@@ -176,7 +176,7 @@ export const ExpiredBalanceManagementModal: React.FC<ExpiredBalanceManagementMod
         </div>
 
         {/* 3 Metric Cards Breakdown */}
-        <div className="grid grid-cols-3 gap-3 text-center">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 text-center">
           <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A]">
             <span className="text-[10px] text-zinc-400 block font-bold mb-1">الرصيد الكلي بالمحفظة</span>
             <strong className="text-sm font-black font-mono text-zinc-900 dark:text-zinc-100">
@@ -203,7 +203,7 @@ export const ExpiredBalanceManagementModal: React.FC<ExpiredBalanceManagementMod
 
         {/* Lots Breakdown Table */}
         <div className="rounded-xl border border-gray-200 dark:border-[#27272A] overflow-hidden">
-          <div className="p-2.5 bg-gray-50 dark:bg-[#141417] border-b border-gray-200 dark:border-[#27272A] flex items-center justify-between font-bold text-xs text-zinc-700 dark:text-zinc-300">
+          <div className="p-2.5 bg-gray-50 dark:bg-[#141417] border-b border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-1.5 font-bold text-xs text-zinc-700 dark:text-zinc-300">
             <span className="flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-amber-500" />
               <span>تفاصيل الدفعات منتهية الصلاحية ({relevantLots.length})</span>
@@ -220,9 +220,9 @@ export const ExpiredBalanceManagementModal: React.FC<ExpiredBalanceManagementMod
           ) : (
             <div className="max-h-40 overflow-y-auto divide-y divide-gray-100 dark:divide-[#27272A]">
               {relevantLots.map(lot => (
-                <div key={lot.id} className="p-2.5 flex items-center justify-between hover:bg-gray-50/50 dark:hover:bg-zinc-800/30 transition-all">
+                <div key={lot.id} className="p-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-gray-50/50 dark:hover:bg-zinc-800/30 transition-all">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-zinc-900 dark:text-zinc-100 font-mono">
                         +{formatCurrency(lot.remainingAmount)}
                       </span>
@@ -230,7 +230,7 @@ export const ExpiredBalanceManagementModal: React.FC<ExpiredBalanceManagementMod
                         منتهي منذ {lot.daysOverdue} يوم
                       </Badge>
                     </div>
-                    <div className="flex items-center gap-2 text-[10px] text-zinc-400 mt-0.5 font-mono">
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400 mt-0.5 font-mono">
                       <span>تاريخ الإضافة: {formatDate(lot.createdAt)}</span>
                       <span>•</span>
                       <span>تاريخ الانتهاء: {formatDate(lot.expiresAt)}</span>
@@ -268,16 +268,16 @@ export const ExpiredBalanceManagementModal: React.FC<ExpiredBalanceManagementMod
                 onChange={() => setActionType('extend')}
                 className="mt-0.5 text-emerald-500 focus:ring-emerald-500"
               />
-              <div className="flex-1">
+              <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5 font-bold">
-                  <CalendarCheck className="w-4 h-4 text-emerald-500" />
+                  <CalendarCheck className="w-4 h-4 text-emerald-500 shrink-0" />
                   <span>تمديد فترة الصلاحية (يبقى الرصيد أمانة للعميل)</span>
                 </div>
                 <p className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
                   يتم تجديد الصلاحية وتختفي شارة التنبيه ⚠️ فوراً، مع إبقاء الرصيد متاحاً للشراء في المحفظة.
                 </p>
                 {actionType === 'extend' && (
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-bold text-zinc-600 dark:text-zinc-300">المدة الإضافية:</span>
                     {[3, 6, 12].map(m => (
                       <button
@@ -314,9 +314,9 @@ export const ExpiredBalanceManagementModal: React.FC<ExpiredBalanceManagementMod
                 onChange={() => setActionType('breakage')}
                 className="mt-0.5 text-purple-500 focus:ring-purple-500"
               />
-              <div className="flex-1">
+              <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5 font-bold text-purple-400">
-                  <ArrowRightLeft className="w-4 h-4 text-purple-500" />
+                  <ArrowRightLeft className="w-4 h-4 text-purple-500 shrink-0" />
                   <span>تحويل لمحفظة البضاعة الرئيسية كإيراد Breakage</span>
                 </div>
                 <p className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
@@ -342,7 +342,7 @@ export const ExpiredBalanceManagementModal: React.FC<ExpiredBalanceManagementMod
         </div>
 
         {/* Buttons */}
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A]">
           <Button type="button" variant="outline" onClick={onClose} disabled={isProcessing}>
             إلغاء
           </Button>

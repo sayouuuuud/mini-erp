@@ -768,7 +768,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
 
           {/* Live Points Warning Alert */}
           {pointsValidation.hasPointsCost && (
-            <div className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+            <div className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
               pointsValidation.isInsufficient
                 ? 'bg-rose-500/10 border-rose-500/30 text-rose-500 font-bold'
                 : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
@@ -911,9 +911,9 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
 
         {/* Section 4: Live Financial Recalculation Breakdown */}
         <div className="p-3 rounded-xl bg-zinc-900 text-white space-y-2 border border-zinc-800">
-          <div className="flex items-center justify-between pb-1.5 border-b border-zinc-800">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-zinc-800">
             <span className="font-black text-xs flex items-center gap-1 text-orange-400">
-              <Calculator className="w-3.5 h-3.5" />
+              <Calculator className="w-3.5 h-3.5 shrink-0" />
               إعادة الاحتساب التلقائي (معادلة صافي الربح الدقيقة)
             </span>
             <span className="text-[10px] text-zinc-400">
@@ -922,26 +922,28 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
           </div>
 
           {/* Referral Percentage Input in Edit Modal */}
-          <div className="flex items-center justify-between p-2 rounded-lg bg-white/5 border border-purple-500/20 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 rounded-lg bg-white/5 border border-purple-500/20 text-xs">
             <span className="text-zinc-300 font-bold">نسبة عمولة الإحالة للتذكرة (%):</span>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                step="0.1"
-                min="0"
-                max="100"
-                value={referralPercentInput}
-                onChange={e => setReferralPercentInput(e.target.value)}
-                className="w-20 rounded-lg bg-zinc-800 border border-purple-500/40 p-1 text-center font-mono font-bold text-purple-300 text-xs outline-none focus:border-purple-400"
-              />
-              <span className="text-purple-400 font-bold">%</span>
-              <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="100"
+                  value={referralPercentInput}
+                  onChange={e => setReferralPercentInput(e.target.value)}
+                  className="w-20 rounded-lg bg-zinc-800 border border-purple-500/40 p-1 text-center font-mono font-bold text-purple-300 text-xs outline-none focus:border-purple-400"
+                />
+                <span className="text-purple-400 font-bold">%</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
                 {[0, 1, 1.5, 2, 3, 5, 7.5, 10].map(pct => (
                   <button
                     key={pct}
                     type="button"
                     onClick={() => setReferralPercentInput(String(pct))}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
                       parseFloat(referralPercentInput) === pct
                         ? 'bg-purple-600 text-white shadow-xs'
                         : 'bg-white/5 hover:bg-white/10 text-zinc-400'
@@ -975,13 +977,13 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
                 {calculations.hasReferrer ? `${calculations.referral.toFixed(2)} ج` : `+${calculations.referralAllowance.toFixed(2)} ج (أرباح)`}
               </div>
             </div>
-            <div className="p-2 rounded-lg bg-white/5">
+            <div className="p-2 rounded-lg bg-white/5 col-span-2 sm:col-span-1">
               <div className="text-zinc-400 text-[10px]">مصاريف التشغيل</div>
               <div className="font-bold text-zinc-300 text-sm mt-0.5">{calculations.operatingExpenses.toFixed(2)} ج</div>
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-2 px-1 border-t border-zinc-800 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 px-1 border-t border-zinc-800 text-xs">
             <span className="font-bold text-zinc-300">صافي الربح الفعلي المحقق:</span>
             <span className={`font-black text-sm px-2 py-0.5 rounded-lg ${
               calculations.netProfit >= 0 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
@@ -1007,7 +1009,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A]">
           <Button type="button" variant="outline" onClick={onClose}>
             إلغاء
           </Button>

@@ -440,7 +440,8 @@ export const DealerFinanceEmployeesTab: React.FC = () => {
 
       {/* Employees Master Table with Attendance Buttons */}
       <div className="border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-xs">
-        <table className="w-full text-xs text-right">
+        <div className="w-full overflow-x-auto" role="region" aria-label="جدول قابل للتمرير أفقيًا" tabIndex={0}>
+        <table className="w-full min-w-[640px] text-xs text-right">
           <thead className="bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 font-bold border-b border-zinc-200 dark:border-zinc-800">
             <tr>
               <th className="p-3">كود الموظف</th>
@@ -591,6 +592,7 @@ export const DealerFinanceEmployeesTab: React.FC = () => {
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* ========================================================================= */}
@@ -605,7 +607,7 @@ export const DealerFinanceEmployeesTab: React.FC = () => {
         >
           <form onSubmit={handleSubmitAttendanceAction} className="space-y-4 text-right" dir="rtl">
             {/* Tabs */}
-            <div className="grid grid-cols-4 gap-1.5 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl">
               <button
                 type="button"
                 onClick={() => setAttendanceActionTab('check_in')}
@@ -812,7 +814,7 @@ export const DealerFinanceEmployeesTab: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
                     <label className="text-xs font-bold block mb-1">المدة (كم يوم):</label>
                     <Input

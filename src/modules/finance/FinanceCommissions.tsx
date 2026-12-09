@@ -327,19 +327,19 @@ export const FinanceCommissions: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="w-4 h-4 absolute right-3 top-2.5 text-zinc-400" />
+        <div className="flex items-center flex-wrap gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 min-w-0 sm:flex-none">
+            <Search className="w-4 h-4 absolute right-3 top-2.5 text-zinc-400 pointer-events-none" />
             <input
               type="text"
               placeholder="بحث بالاسم أو الهاتف..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl pr-9 pl-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none w-48 sm:w-60 focus:border-amber-500"
+              className="bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl pr-9 pl-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none w-full sm:w-60 focus:border-amber-500"
             />
           </div>
 
-          <Button variant="outline" size="sm" icon={<Download className="w-3.5 h-3.5" />} onClick={handleExport}>
+          <Button variant="outline" size="sm" icon={<Download className="w-3.5 h-3.5" />} onClick={handleExport} className="shrink-0">
             تصدير Excel
           </Button>
         </div>
@@ -348,8 +348,8 @@ export const FinanceCommissions: React.FC = () => {
       {/* Tab 1: Cashback */}
       {subTab === 'cashback' && (
         <Card className="p-4 space-y-4">
-          <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-            <table className="w-full text-xs text-right">
+          <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+            <table className="w-full min-w-[540px] text-xs text-right">
               <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
                 <tr>
                   <th className="p-3">الاسم والبيانات</th>
@@ -370,14 +370,14 @@ export const FinanceCommissions: React.FC = () => {
                   cashbackHolders.map(c => (
                     <tr key={c.id} className="hover:bg-gray-50 dark:hover:bg-[#18181B]/50 transition-colors">
                       <td className="p-3 font-bold text-zinc-900 dark:text-zinc-100">{c.name}</td>
-                      <td className="p-3 font-mono text-zinc-400">{c.phone || '-'}</td>
-                      <td className="p-3">
+                      <td className="p-3 font-mono text-zinc-400 whitespace-nowrap">{c.phone || '-'}</td>
+                      <td className="p-3 whitespace-nowrap">
                         <Badge variant={c.type === 'عميل شحن' ? 'default' : 'warning'} size="sm">
                           {c.type}
                         </Badge>
                       </td>
-                      <td className="p-3 font-mono font-black text-amber-500">{formatCurrency(c.balance, 'EGP')}</td>
-                      <td className="p-3 font-mono font-bold text-emerald-500">{formatCurrency(c.earned, 'EGP')}</td>
+                      <td className="p-3 font-mono font-black text-amber-500 whitespace-nowrap">{formatCurrency(c.balance, 'EGP')}</td>
+                      <td className="p-3 font-mono font-bold text-emerald-500 whitespace-nowrap">{formatCurrency(c.earned, 'EGP')}</td>
                     </tr>
                   ))
                 )}
@@ -390,8 +390,8 @@ export const FinanceCommissions: React.FC = () => {
       {/* Tab 2: Referrals */}
       {subTab === 'referrals' && (
         <Card className="p-4 space-y-4">
-          <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-            <table className="w-full text-xs text-right">
+          <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+            <table className="w-full min-w-[600px] text-xs text-right">
               <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
                 <tr>
                   <th className="p-3">المُحيل (الشريك)</th>
@@ -418,20 +418,20 @@ export const FinanceCommissions: React.FC = () => {
                           <div className="font-bold text-zinc-900 dark:text-zinc-100">{details.referrerName}</div>
                           <div className="text-[10px] text-zinc-400 font-mono">{details.referrerPhone}</div>
                         </td>
-                        <td className="p-3 font-mono font-bold text-purple-400">{r.referrerCode || '-'}</td>
+                        <td className="p-3 font-mono font-bold text-purple-400 whitespace-nowrap">{r.referrerCode || '-'}</td>
                         <td className="p-3">
                           <div className="text-zinc-900 dark:text-zinc-100">{details.refereeName}</div>
                           <div className="text-[10px] text-zinc-400 font-mono">{details.refereePhone}</div>
                         </td>
-                        <td className="p-3 font-mono font-black text-purple-400">
+                        <td className="p-3 font-mono font-black text-purple-400 whitespace-nowrap">
                           {formatCurrency(r.totalCommissionFromReferral || 0, 'EGP')}
                         </td>
-                        <td className="p-3">
+                        <td className="p-3 whitespace-nowrap">
                           <Badge variant={r.status === 'active' ? 'success' : 'default'} size="sm">
                             {r.status === 'active' ? 'نشط' : 'منتهي'}
                           </Badge>
                         </td>
-                        <td className="p-3 font-mono text-zinc-400">{formatDateTime(r.createdAt)}</td>
+                        <td className="p-3 font-mono text-zinc-400 whitespace-nowrap">{formatDateTime(r.createdAt)}</td>
                       </tr>
                     );
                   })
@@ -445,8 +445,8 @@ export const FinanceCommissions: React.FC = () => {
       {/* Tab 3: Middleman */}
       {subTab === 'middleman' && (
         <Card className="p-4 space-y-4">
-          <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-            <table className="w-full text-xs text-right">
+          <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+            <table className="w-full min-w-[600px] text-xs text-right">
               <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
                 <tr>
                   <th className="p-3">رقم الصفقة</th>
@@ -467,16 +467,16 @@ export const FinanceCommissions: React.FC = () => {
                 ) : (
                   deals.map(d => (
                     <tr key={d.id} className="hover:bg-gray-50 dark:hover:bg-[#18181B]/50 transition-colors">
-                      <td className="p-3 font-mono font-bold text-orange-500">#{d.dealNumber}</td>
+                      <td className="p-3 font-mono font-bold text-orange-500 whitespace-nowrap">#{d.dealNumber}</td>
                       <td className="p-3 text-zinc-900 dark:text-zinc-100">{d.title} ({d.gameName})</td>
-                      <td className="p-3 font-bold">{formatCurrency(d.dealAmountEGP || d.dealAmount, 'EGP')}</td>
-                      <td className="p-3 font-black text-emerald-500">
+                      <td className="p-3 font-bold whitespace-nowrap">{formatCurrency(d.dealAmountEGP || d.dealAmount, 'EGP')}</td>
+                      <td className="p-3 font-black text-emerald-500 whitespace-nowrap">
                         {formatCurrency(d.netCompanyProfitEGP || d.companyCommissionAmountEGP || 0, 'EGP')}
                       </td>
-                      <td className="p-3 font-bold text-rose-400">
+                      <td className="p-3 font-bold text-rose-400 whitespace-nowrap">
                         {formatCurrency(d.externalMiddlemanCommissionAmountEGP || 0, 'EGP')}
                       </td>
-                      <td className="p-3 font-mono text-zinc-400">{formatDateTime(d.createdAt)}</td>
+                      <td className="p-3 font-mono text-zinc-400 whitespace-nowrap">{formatDateTime(d.createdAt)}</td>
                     </tr>
                   ))
                 )}
@@ -491,7 +491,7 @@ export const FinanceCommissions: React.FC = () => {
         <div className="space-y-4">
           {/* Sub-view Navigation Bar */}
           <div className="flex items-center justify-between gap-3 flex-wrap p-3 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A]">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => setExpiredSubView('current_expired')}
@@ -533,7 +533,7 @@ export const FinanceCommissions: React.FC = () => {
             </div>
 
             {expiredSubView === 'current_expired' && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center flex-wrap gap-1.5">
                 <span className="text-[11px] text-zinc-400 font-bold">فلتر النوع:</span>
                 {(['all', 'cashback', 'referral'] as const).map(t => (
                   <button
@@ -560,8 +560,8 @@ export const FinanceCommissions: React.FC = () => {
                 🔒 <strong>قاعدة إدارة الأمانات وBreakage:</strong> الأرصدة المنتهية (كاش باك &gt; 6 شهور، إحالة &gt; 12 شهر) لا تُصادر تلقائياً. المالك يتخذ قراراً يدوياً: إما <strong>التمديد كأمانة</strong> للعميل، أو <strong>التحويل لمحفظة البضاعة كإيراد Breakage</strong> للأعمال.
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-                <table className="w-full text-xs text-right">
+              <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+                <table className="w-full min-w-[660px] text-xs text-right">
                   <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
                     <tr>
                       <th className="p-3">الطرف والبيانات</th>
@@ -590,12 +590,12 @@ export const FinanceCommissions: React.FC = () => {
                               <div className="font-bold text-zinc-900 dark:text-zinc-100">{party.partyName}</div>
                               <div className="text-[10px] text-zinc-400 font-mono">{party.partyPhone || '-'}</div>
                             </td>
-                            <td className="p-3">
+                            <td className="p-3 whitespace-nowrap">
                               <Badge variant={party.partyType === 'customer' ? 'default' : 'warning'} size="sm">
                                 {party.partyType === 'customer' ? 'عميل شحن' : 'تاجر جملة'}
                               </Badge>
                             </td>
-                            <td className="p-3 font-mono font-bold">
+                            <td className="p-3 font-mono font-bold whitespace-nowrap">
                               {party.cashbackExpired > 0 ? (
                                 <span className="text-rose-500 font-black">
                                   {formatCurrency(party.cashbackExpired)} ⚠️
@@ -604,7 +604,7 @@ export const FinanceCommissions: React.FC = () => {
                                 <span className="text-zinc-400">-</span>
                               )}
                             </td>
-                            <td className="p-3 font-mono font-bold">
+                            <td className="p-3 font-mono font-bold whitespace-nowrap">
                               {party.referralExpired > 0 ? (
                                 <span className="text-rose-500 font-black">
                                   {formatCurrency(party.referralExpired)} ⚠️
@@ -613,13 +613,13 @@ export const FinanceCommissions: React.FC = () => {
                                 <span className="text-zinc-400">-</span>
                               )}
                             </td>
-                            <td className="p-3 font-mono font-black text-rose-500 text-sm">
+                            <td className="p-3 font-mono font-black text-rose-500 text-sm whitespace-nowrap">
                               {formatCurrency(totalExpired)}
                             </td>
-                            <td className="p-3 font-mono text-zinc-400">
+                            <td className="p-3 font-mono text-zinc-400 whitespace-nowrap">
                               {party.oldestExpiredDate ? formatDate(party.oldestExpiredDate) : '-'}
                             </td>
-                            <td className="p-3 text-center">
+                            <td className="p-3 text-center whitespace-nowrap">
                               <Button
                                 size="sm"
                                 variant="primary"
@@ -645,7 +645,7 @@ export const FinanceCommissions: React.FC = () => {
           {/* Sub-view 2: Breakage History Log Table */}
           {expiredSubView === 'breakage_history' && (
             <Card className="p-4 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <span className="font-bold text-xs text-zinc-800 dark:text-zinc-200">
                   سجل إيرادات Breakage المحولة من الأمانات إلى محفظة البضاعة
                 </span>
@@ -654,8 +654,8 @@ export const FinanceCommissions: React.FC = () => {
                 </span>
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-                <table className="w-full text-xs text-right">
+              <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+                <table className="w-full min-w-[680px] text-xs text-right">
                   <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
                     <tr>
                       <th className="p-3">الطرف</th>
@@ -679,20 +679,20 @@ export const FinanceCommissions: React.FC = () => {
                       breakageRecords.map(brk => (
                         <tr key={brk.id} className="hover:bg-gray-50 dark:hover:bg-[#18181B]/50 transition-colors">
                           <td className="p-3 font-bold text-zinc-900 dark:text-zinc-100">{brk.partyName}</td>
-                          <td className="p-3">
+                          <td className="p-3 whitespace-nowrap">
                             <Badge variant={brk.partyType === 'customer' ? 'default' : 'warning'} size="sm">
                               {brk.partyType === 'customer' ? 'عميل' : 'تاجر'}
                             </Badge>
                           </td>
-                          <td className="p-3 font-bold text-amber-500">
+                          <td className="p-3 font-bold text-amber-500 whitespace-nowrap">
                             {brk.walletType === 'cashback' ? 'كاش باك' : 'إحالة'}
                           </td>
-                          <td className="p-3 font-mono font-black text-emerald-500">
+                          <td className="p-3 font-mono font-black text-emerald-500 whitespace-nowrap">
                             +{formatCurrency(brk.amount)}
                           </td>
                           <td className="p-3 text-zinc-400">{brk.toWalletName}</td>
                           <td className="p-3 text-zinc-400">{brk.performedBy}</td>
-                          <td className="p-3 font-mono text-zinc-400">{formatDateTime(brk.createdAt)}</td>
+                          <td className="p-3 font-mono text-zinc-400 whitespace-nowrap">{formatDateTime(brk.createdAt)}</td>
                           <td className="p-3 text-zinc-400">{brk.notes || '-'}</td>
                         </tr>
                       ))
@@ -706,7 +706,7 @@ export const FinanceCommissions: React.FC = () => {
           {/* Sub-view 3: Extension History Log Table */}
           {expiredSubView === 'extension_history' && (
             <Card className="p-4 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <span className="font-bold text-xs text-zinc-800 dark:text-zinc-200">
                   سجل عمليات تمديد الصلاحية كأمانات
                 </span>
@@ -715,8 +715,8 @@ export const FinanceCommissions: React.FC = () => {
                 </span>
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-                <table className="w-full text-xs text-right">
+              <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+                <table className="w-full min-w-[680px] text-xs text-right">
                   <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
                     <tr>
                       <th className="p-3">الطرف</th>
@@ -740,21 +740,21 @@ export const FinanceCommissions: React.FC = () => {
                       extensionRecords.map(ext => (
                         <tr key={ext.id} className="hover:bg-gray-50 dark:hover:bg-[#18181B]/50 transition-colors">
                           <td className="p-3 font-bold text-zinc-900 dark:text-zinc-100">{ext.partyName}</td>
-                          <td className="p-3">
+                          <td className="p-3 whitespace-nowrap">
                             <Badge variant={ext.partyType === 'customer' ? 'default' : 'warning'} size="sm">
                               {ext.partyType === 'customer' ? 'عميل' : 'تاجر'}
                             </Badge>
                           </td>
-                          <td className="p-3 font-bold text-purple-400">
+                          <td className="p-3 font-bold text-purple-400 whitespace-nowrap">
                             {ext.walletType === 'cashback' ? 'كاش باك' : 'إحالة'}
                           </td>
-                          <td className="p-3 font-mono font-black text-amber-500">
+                          <td className="p-3 font-mono font-black text-amber-500 whitespace-nowrap">
                             {formatCurrency(ext.amount)}
                           </td>
-                          <td className="p-3 font-bold">+{ext.extendedMonths} أشهر</td>
-                          <td className="p-3 font-mono text-emerald-400">{formatDate(ext.newExpiryDate)}</td>
+                          <td className="p-3 font-bold whitespace-nowrap">+{ext.extendedMonths} أشهر</td>
+                          <td className="p-3 font-mono text-emerald-400 whitespace-nowrap">{formatDate(ext.newExpiryDate)}</td>
                           <td className="p-3 text-zinc-400">{ext.performedBy}</td>
-                          <td className="p-3 font-mono text-zinc-400">{formatDateTime(ext.createdAt)}</td>
+                          <td className="p-3 font-mono text-zinc-400 whitespace-nowrap">{formatDateTime(ext.createdAt)}</td>
                         </tr>
                       ))
                     )}

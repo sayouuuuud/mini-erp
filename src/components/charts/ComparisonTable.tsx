@@ -55,12 +55,12 @@ export const ComparisonTable: React.FC<ComparisonTableProps> = ({
   ];
 
   return (
-    <div className={`overflow-x-auto ${className}`}>
+    <div className={`overflow-x-auto w-full ${className}`}>
       {title && (
         <h4 className="text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-3">{title}</h4>
       )}
 
-      <table className="w-full text-xs border-collapse">
+      <table className="w-full min-w-[600px] text-xs border-collapse">
         <thead>
           <tr className="border-b border-gray-200 dark:border-zinc-800">
             <th className="text-right py-2.5 px-3 font-bold text-zinc-500 dark:text-zinc-400 w-[18%]">

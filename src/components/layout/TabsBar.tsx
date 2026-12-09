@@ -245,7 +245,7 @@ export const TabsBar: React.FC = () => {
                     e.stopPropagation();
                     closeTab(tab.id);
                   }}
-                  className="p-0.5 rounded hover:bg-gray-200 dark:hover:bg-zinc-700 text-zinc-400 hover:text-rose-400 transition-colors opacity-60 group-hover:opacity-100"
+                  className="p-0.5 rounded hover:bg-gray-200 dark:hover:bg-zinc-700 text-zinc-400 hover:text-rose-400 transition-colors opacity-80 lg:opacity-60 lg:group-hover:opacity-100"
                   title="إغلاق التبويب (Ctrl+W)"
                 >
                   <X className="w-3 h-3" />
@@ -278,8 +278,11 @@ export const TabsBar: React.FC = () => {
       {contextMenu && (
         <div
           ref={menuRef}
-          style={{ top: `${contextMenu.y}px`, left: `${contextMenu.x}px` }}
-          className="fixed z-50 w-48 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl shadow-xl p-1 text-xs text-right space-y-0.5 animate-scale-up"
+          style={{
+            top: `${Math.min(Math.max(contextMenu.y, 8), (typeof window !== 'undefined' ? window.innerHeight : 800) - 220)}px`,
+            left: `${Math.min(Math.max(contextMenu.x, 8), (typeof window !== 'undefined' ? window.innerWidth : 375) - 208)}px`
+          }}
+          className="fixed z-50 w-48 max-w-[calc(100vw-16px)] bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl shadow-xl p-1 text-xs text-right space-y-0.5 animate-scale-up"
         >
           {/* Reorder in Context Menu */}
           {tabs.findIndex(t => t.id === contextMenu.tabId) > 0 && (

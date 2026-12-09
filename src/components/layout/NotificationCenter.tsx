@@ -188,9 +188,11 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onNaviga
     <div className="relative">
       {/* Trigger Button with Animated Red Badge */}
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="relative p-2.5 rounded-xl text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors focus:outline-none cursor-pointer"
+        className="relative p-2 sm:p-2.5 rounded-xl text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors focus:outline-none cursor-pointer"
         title="مركز الإشعارات والتنبيهات"
+        aria-label="مركز الإشعارات والتنبيهات"
       >
         <Bell className="w-5 h-5" />
         {unreadCount > 0 && (
@@ -205,13 +207,13 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onNaviga
         <>
           <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
           <div
-            className="absolute left-0 mt-2 w-84 sm:w-[450px] max-w-[calc(100vw-24px)] bg-white dark:bg-[#1A1A1E] border border-gray-200 dark:border-[#2E2E34] rounded-2xl shadow-2xl z-50 overflow-hidden animate-fade-in text-right text-xs"
+            className="fixed inset-x-3 top-16 w-auto sm:absolute sm:inset-x-auto sm:top-auto sm:left-0 sm:mt-2 sm:w-[450px] max-w-[calc(100vw-24px)] bg-white dark:bg-[#1A1A1E] border border-gray-200 dark:border-[#2E2E34] rounded-2xl shadow-2xl z-50 overflow-hidden animate-fade-in text-right text-xs"
             dir="rtl"
           >
             {/* Header */}
-            <div className="p-3.5 border-b border-gray-100 dark:border-[#2E2E34] flex items-center justify-between bg-gray-50/70 dark:bg-[#161619]">
-              <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-amber-500" />
+            <div className="p-3.5 border-b border-gray-100 dark:border-[#2E2E34] flex flex-wrap items-center justify-between gap-2 bg-gray-50/70 dark:bg-[#161619]">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Bell className="w-4 h-4 text-amber-500 shrink-0" />
                 <h3 className="font-black text-xs text-gray-900 dark:text-zinc-100">
                   مركز الإشعارات والمتابعات
                 </h3>
@@ -376,7 +378,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ onNaviga
             </div>
 
             {/* Bottom Footer Info */}
-            <div className="p-2.5 bg-gray-50/70 dark:bg-[#161619] border-t border-gray-100 dark:border-[#2E2E34] flex items-center justify-between text-[10px] text-zinc-400">
+            <div className="p-2.5 bg-gray-50/70 dark:bg-[#161619] border-t border-gray-100 dark:border-[#2E2E34] flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-zinc-400">
               <span>تختفي الإشعارات تلقائياً فور إنهاء المتابعة أو تجديد الاشتراك</span>
               <span className="font-mono">{notifications.length} إشعار كلي</span>
             </div>

@@ -138,16 +138,19 @@ export const MiniLineChart: React.FC<MiniLineChartProps> = ({
           const isHovered = hoveredIndex === i;
           return (
             <g key={i}>
-              {/* Hover area (larger for easier interaction) */}
+              {/* Hover/Tap area (larger for easier interaction) */}
               <circle
                 cx={p.x}
                 cy={p.y}
                 r={16}
                 fill="transparent"
-                className={onPointClick ? 'cursor-pointer' : ''}
+                className="cursor-pointer"
                 onMouseEnter={() => setHoveredIndex(i)}
                 onMouseLeave={() => setHoveredIndex(null)}
-                onClick={() => onPointClick?.(data[i], i)}
+                onClick={() => {
+                  setHoveredIndex(prev => (prev === i ? null : i));
+                  onPointClick?.(data[i], i);
+                }}
               />
 
               {/* Visible dot */}
@@ -158,7 +161,7 @@ export const MiniLineChart: React.FC<MiniLineChartProps> = ({
                 fill={color}
                 stroke="white"
                 strokeWidth="2"
-                className="transition-all duration-200"
+                className="transition-all duration-200 pointer-events-none"
                 style={{
                   filter: isHovered ? `drop-shadow(0 0 6px ${color}60)` : 'none'
                 }}
@@ -168,8 +171,8 @@ export const MiniLineChart: React.FC<MiniLineChartProps> = ({
               {isHovered && (
                 <g>
                   <rect
-                    x={p.x - 30}
-                    y={p.y - 32}
+                    x={Math.max(4, Math.min(chartWidth - 64, p.x - 30))}
+                    y={Math.max(2, p.y - 32)}
                     width={60}
                     height={20}
                     rx={6}
@@ -177,8 +180,8 @@ export const MiniLineChart: React.FC<MiniLineChartProps> = ({
                     opacity="0.95"
                   />
                   <text
-                    x={p.x}
-                    y={p.y - 18}
+                    x={Math.max(34, Math.min(chartWidth - 34, p.x))}
+                    y={Math.max(15, p.y - 18)}
                     textAnchor="middle"
                     fill="white"
                     fontSize="10"

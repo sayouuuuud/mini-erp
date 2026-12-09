@@ -258,10 +258,10 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
             </div>
 
             {/* Official Printable Receipt Card */}
-            <div className="p-5 rounded-2xl bg-white dark:bg-[#18181B] border-2 border-dashed border-zinc-300 dark:border-zinc-700 space-y-3 font-mono text-xs">
-              <div className="flex items-center justify-between border-b pb-2 border-zinc-200 dark:border-zinc-800">
+            <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#18181B] border-2 border-dashed border-zinc-300 dark:border-zinc-700 space-y-3 font-mono text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 border-zinc-200 dark:border-zinc-800">
                 <div className="flex items-center gap-2">
-                  <Gift className="w-4 h-4 text-emerald-500" />
+                  <Gift className="w-4 h-4 text-emerald-500 shrink-0" />
                   <span className="font-black text-sm text-zinc-900 dark:text-white">سند تحويل واستبدال كاش باك</span>
                 </div>
                 <Badge variant="default" size="sm" className="font-bold">
@@ -269,7 +269,7 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
                 </Badge>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-zinc-600 dark:text-zinc-300">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-zinc-600 dark:text-zinc-300">
                 <div>
                   <span className="text-zinc-400 block text-[11px]">المستفيد:</span>
                   <strong className="text-zinc-900 dark:text-white">{partyName}</strong>
@@ -296,14 +296,14 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
                 </div>
               </div>
 
-              <div className="border-t pt-2 border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-[11px] text-zinc-400">
+              <div className="border-t pt-2 border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
                 <span>المسؤول: {user?.fullName || 'إدارة النظام'}</span>
                 <span>الحالة: مكتمل ومعتمد آلياً ✓</span>
               </div>
             </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
               <Button variant="outline" size="sm" icon={<Printer className="w-4 h-4" />} onClick={handlePrintReceipt}>
                 طباعة السند
               </Button>
@@ -316,13 +316,13 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
           /* TRANSFER FORM VIEW */
           <form onSubmit={handleConfirmTransfer} className="space-y-4">
             {/* Beneficiary Header */}
-            <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center font-bold">
+            <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center font-bold shrink-0">
                   {isDealer ? <Building2 className="w-5 h-5" /> : <User className="w-5 h-5" />}
                 </div>
-                <div>
-                  <h4 className="font-bold text-xs text-zinc-900 dark:text-white">{partyName}</h4>
+                <div className="min-w-0">
+                  <h4 className="font-bold text-xs text-zinc-900 dark:text-white truncate">{partyName}</h4>
                   <span className="text-[11px] text-zinc-400 font-mono">{partyPhone} {partyCode ? `• ${partyCode}` : ''}</span>
                 </div>
               </div>
@@ -332,7 +332,7 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
             </div>
 
             {/* Balances Grid */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
                 <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                   <Gift className="w-3.5 h-3.5" />
@@ -362,11 +362,11 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
 
             {/* Amount Input */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold text-zinc-800 dark:text-zinc-200">
                   مبلغ الكاش باك المراد تحويله (جنيه) *
                 </label>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {[25, 50, 75, 100].map(pct => (
                     <button
                       key={pct}
@@ -411,7 +411,7 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
                 <span className="font-bold text-zinc-600 dark:text-zinc-400 block text-[11px]">
                   📊 المعاينة الحية للأرصدة بعد تنفيذ التذكرة:
                 </span>
-                <div className="grid grid-cols-2 gap-2 font-mono">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono">
                   <div className="p-2 rounded-lg bg-white dark:bg-[#18181B] border border-zinc-100 dark:border-[#222228]">
                     <span className="text-[10px] text-zinc-400 block">رصيد الكاش باك الجديد:</span>
                     <strong className="text-zinc-800 dark:text-zinc-200 font-bold">{formatCurrency(newCashbackPreview)}</strong>
@@ -445,7 +445,7 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
             </div>
 
             {/* Footer Controls */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-zinc-800">
               <Button type="button" variant="outline" size="sm" onClick={onClose}>
                 إلغاء
               </Button>

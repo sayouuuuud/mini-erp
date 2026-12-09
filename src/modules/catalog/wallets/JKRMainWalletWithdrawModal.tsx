@@ -99,7 +99,7 @@ export const JKRMainWalletWithdrawModal: React.FC<JKRMainWalletWithdrawModalProp
       <form onSubmit={handleSubmit} className="space-y-4 text-xs font-sans">
         {/* Info Box */}
         <div className="p-3 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-500 space-y-1">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold flex items-center gap-1.5">
               <Wallet className="w-4 h-4" />
               الرصيد المتاح حالياً بالدولار:
@@ -152,7 +152,7 @@ export const JKRMainWalletWithdrawModal: React.FC<JKRMainWalletWithdrawModalProp
         </div>
 
         {/* Valuation Preview */}
-        <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex items-center justify-between font-mono">
+        <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-2 font-mono">
           <span className="text-zinc-500">القيمة المعادلة بالجنيه (FIFO):</span>
           <strong className="text-sm font-black text-zinc-900 dark:text-zinc-100">
             {formatCurrency(estimatedEGP)}
@@ -174,7 +174,7 @@ export const JKRMainWalletWithdrawModal: React.FC<JKRMainWalletWithdrawModalProp
         </div>
 
         {/* Buttons */}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
           <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={isSubmitting}>
             إلغاء
           </Button>

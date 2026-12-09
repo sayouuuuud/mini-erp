@@ -105,14 +105,14 @@ export const FinanceVault: React.FC<FinanceVaultProps> = ({
       <FinancialTreasuries revision={treasuryRevision+transactions.length} onChanged={()=>{setTreasuryRevision(v=>v+1);onRefresh?.();}}/>
       {/* Top Banner & Balance Card */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-6 md:col-span-2 relative overflow-hidden bg-gradient-to-br from-emerald-500/15 via-teal-500/5 to-transparent border-emerald-500/30">
-          <div className="flex items-center justify-between">
-            <div>
+        <Card className="p-4 sm:p-6 md:col-span-2 relative overflow-hidden bg-gradient-to-br from-emerald-500/15 via-teal-500/5 to-transparent border-emerald-500/30">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-500 border border-emerald-500/30">
+                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-500 border border-emerald-500/30 shrink-0">
                   <Wallet className="w-6 h-6" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h2 className="text-base font-black text-zinc-900 dark:text-zinc-100">
                     الخزينة الرئيسية والسيولة النقدية المتاحة (Cash Safe Vault)
                   </h2>
@@ -123,17 +123,17 @@ export const FinanceVault: React.FC<FinanceVaultProps> = ({
               </div>
               <div className="mt-4">
                 <span className="text-xs text-zinc-400 block font-bold">الرصيد الفعلي الجاهز حالياً:</span>
-                <span className="text-3xl font-black text-emerald-500 tracking-tight block mt-1">
+                <span className="text-2xl sm:text-3xl font-black text-emerald-500 tracking-tight block mt-1">
                   {formatCurrency(vaultBalance, 'EGP')}
                 </span>
               </div>
             </div>
 
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-row sm:flex-col flex-wrap gap-2.5 shrink-0">
               <Button
                 variant="primary"
                 onClick={() => onOpenVaultModal('cash_in')}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 px-4 cursor-pointer"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 px-4 cursor-pointer flex-1 sm:flex-none"
                 icon={<ArrowDownLeft className="w-4 h-4" />}
               >
                 إيداع نقدية بالخزنة
@@ -141,7 +141,7 @@ export const FinanceVault: React.FC<FinanceVaultProps> = ({
               <Button
                 variant="outline"
                 onClick={() => onOpenVaultModal('cash_out')}
-                className="border-rose-500/40 text-rose-500 hover:bg-rose-500/10 font-bold text-xs h-9 px-4 cursor-pointer"
+                className="border-rose-500/40 text-rose-500 hover:bg-rose-500/10 font-bold text-xs h-9 px-4 cursor-pointer flex-1 sm:flex-none"
                 icon={<ArrowUpRight className="w-4 h-4" />}
               >
                 سحب نقدية من الخزنة
@@ -225,9 +225,9 @@ export const FinanceVault: React.FC<FinanceVaultProps> = ({
 
       {/* Transactions Table */}
       <Card className="p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-            <Receipt className="w-4 h-4 text-emerald-500" />
+            <Receipt className="w-4 h-4 text-emerald-500 shrink-0" />
             دفتر حركة الخزنة النقدية (Safe Transactions Log)
           </h3>
           <span className="text-xs text-zinc-400 font-bold">
@@ -235,8 +235,8 @@ export const FinanceVault: React.FC<FinanceVaultProps> = ({
           </span>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-          <table className="w-full text-xs text-right">
+        <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+          <table className="w-full min-w-[680px] text-xs text-right">
             <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
               <tr>
                 <th className="p-3">التاريخ والوقت</th>
@@ -324,10 +324,10 @@ export const FinanceVault: React.FC<FinanceVaultProps> = ({
           maxWidth="md"
         >
           <div className="space-y-4 text-xs text-right">
-            <div className="p-5 rounded-2xl bg-white dark:bg-[#18181B] border-2 border-dashed border-emerald-500/40 space-y-3 font-mono shadow-sm">
-              <div className="flex items-center justify-between border-b pb-2 border-gray-200 dark:border-zinc-800">
+            <div className="p-3.5 sm:p-5 rounded-2xl bg-white dark:bg-[#18181B] border-2 border-dashed border-emerald-500/40 space-y-3 font-mono shadow-sm">
+              <div className="flex items-center justify-between flex-wrap gap-2 border-b pb-2 border-gray-200 dark:border-zinc-800">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-emerald-500" />
+                  <ShieldCheck className="w-5 h-5 text-emerald-500 shrink-0" />
                   <strong className="text-zinc-900 dark:text-zinc-100 font-black">
                     إيصال حركة صندوق — NZM JKR
                   </strong>
@@ -337,7 +337,7 @@ export const FinanceVault: React.FC<FinanceVaultProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                 <div>
                   <span className="text-zinc-400 block text-[10px]">نوع الحركة:</span>
                   <strong className="text-zinc-900 dark:text-zinc-100 font-bold">
@@ -369,13 +369,13 @@ export const FinanceVault: React.FC<FinanceVaultProps> = ({
                 <p className="text-zinc-800 dark:text-zinc-200 mt-0.5">{selectedTxForPrint.description}</p>
               </div>
 
-              <div className="pt-2 flex justify-between text-[10px] text-zinc-400 border-t border-gray-100 dark:border-zinc-800">
+              <div className="pt-2 flex flex-wrap justify-between gap-2 text-[10px] text-zinc-400 border-t border-gray-100 dark:border-zinc-800">
                 <span>المستلم / المنفذ: {selectedTxForPrint.performedBy}</span>
                 <span>توقيع المدير: __________________</span>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
               <Button
                 variant="primary"
                 onClick={() => window.print()}

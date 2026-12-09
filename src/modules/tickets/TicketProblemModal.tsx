@@ -211,17 +211,17 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
         {/* OWNER MODE SWITCHER (حالة "في مشكلة" vs حالة "الاحتيال")   */}
         {/* ========================================================= */}
         {isOwner && (
-          <div className="flex items-center gap-2 p-1 bg-gray-100 dark:bg-[#141417] rounded-xl border border-gray-200 dark:border-[#27272A]">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-1 bg-gray-100 dark:bg-[#141417] rounded-xl border border-gray-200 dark:border-[#27272A]">
             <button
               type="button"
               onClick={() => setActiveTab('problem')}
-              className={`flex-1 py-2 px-3 rounded-lg font-black transition-all flex items-center justify-center gap-2 ${
+              className={`flex-1 py-2 px-3 rounded-lg font-black transition-all flex flex-wrap items-center justify-center gap-2 ${
                 activeTab === 'problem'
                   ? 'bg-amber-500 text-white shadow-sm'
                   : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100'
               }`}
             >
-              <AlertTriangle className="w-4 h-4" />
+              <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>حالة "في مشكلة"</span>
               {ticket.status === 'problem' && (
                 <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px]">نشطة</span>
@@ -231,13 +231,13 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('fraud')}
-              className={`flex-1 py-2 px-3 rounded-lg font-black transition-all flex items-center justify-center gap-2 ${
+              className={`flex-1 py-2 px-3 rounded-lg font-black transition-all flex flex-wrap items-center justify-center gap-2 ${
                 activeTab === 'fraud'
                   ? 'bg-rose-600 text-white shadow-sm'
                   : 'text-zinc-500 hover:text-rose-400'
               }`}
             >
-              <ShieldAlert className="w-4 h-4" />
+              <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>حالة "الاحتيال" (المسؤول / المالك فقط)</span>
               {ticket.status === 'fraud' && (
                 <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px]">مسجل احتيال</span>
@@ -335,7 +335,7 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
                   <Button type="button" variant="outline" onClick={onClose}>
                     إلغاء
                   </Button>
@@ -349,9 +349,9 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
               <div className="space-y-4">
                 {/* Active Problem Card */}
                 <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-2">
-                  <div className="flex items-center justify-between font-black text-amber-500">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-black text-amber-500">
                     <span className="flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4" />
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
                       <span className="text-sm">
                         نوع المشكلة المسجلة:{' '}
                         {ticket.problemDetails?.reason === 'wrong_product'
@@ -373,7 +373,7 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
                 {/* Owner Resolution Section */}
                 {isOwner ? (
                   <form onSubmit={handleResolveProblem} className="space-y-3.5 pt-2 border-t border-gray-200 dark:border-[#27272A]">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="font-black text-sm text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
                         <Sparkles className="w-4 h-4 text-orange-500" />
                         <span>قرار المسؤول / المالك وحل المشكلة</span>
@@ -530,7 +530,7 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
                     </div>
 
                     {/* Actions Toolbar */}
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
                       <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
                         إلغاء
                       </Button>
@@ -563,12 +563,12 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
             {/* Rules Golden Table Card */}
             <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 space-y-2.5">
               <div className="flex items-center gap-2 text-rose-500 font-black text-sm">
-                <ShieldAlert className="w-4 h-4" />
+                <ShieldAlert className="w-4 h-4 shrink-0" />
                 <span>جدول القواعد المحاسبية المعتمدة لحالة الاحتيال</span>
               </div>
 
-              <div className="overflow-hidden rounded-xl border border-rose-500/20 bg-black/20 text-[11px]">
-                <table className="w-full text-right divide-y divide-rose-500/20">
+              <div className="overflow-x-auto w-full rounded-xl border border-rose-500/20 bg-black/20 text-[11px]">
+                <table className="w-full text-right divide-y divide-rose-500/20 min-w-[440px]">
                   <thead className="bg-rose-500/20 text-rose-300 font-black">
                     <tr>
                       <th className="py-1.5 px-3">البند</th>
@@ -607,7 +607,7 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
             {ticket.status === 'fraud' ? (
               <div className="space-y-3.5">
                 <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 space-y-1.5">
-                  <div className="flex items-center justify-between font-black">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-black">
                     <span>🚨 التذكرة مسجلة كحالة احتيال</span>
                     <span className="text-xs text-zinc-400 font-sans">
                       المتحمل: <strong className="text-white">{ticket.fraudDetails?.costBearer || 'الشركة'}</strong>
@@ -616,7 +616,7 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
                   <p className="text-xs text-zinc-200 bg-black/25 p-2 rounded-lg">
                     السبب: {ticket.fraudDetails?.reason || 'لا يوجد سبب مسجل'}
                   </p>
-                  <div className="text-[11px] text-zinc-400 flex items-center justify-between pt-1">
+                  <div className="text-[11px] text-zinc-400 flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span>بواسطة: {ticket.fraudDetails?.markedBy || 'المدير'}</span>
                     <span>تكلفة البضاعة المخصومة: {formatCurrency(totalCost)}</span>
                   </div>
@@ -671,7 +671,7 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
                   ⚠️ <strong>تنبيه مالي:</strong> عند الضغط على الزر أدناه، ستتحول التذكرة إلى حالة [احتيال] وسيتم إلغاء التحصيل غير الحقيقي من محفظة الاستلام والخط الأصلي وحدود فترة الاستلام، واستبعاد مكافآتها وأرباحها مع حفظ السجلات. البضاعة المسلّمة تبقى مخصومة دون إعادة أو خصم إضافي.
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
                   <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
                     إلغاء
                   </Button>

@@ -170,16 +170,21 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
             <span>السابقة</span>
           </button>
 
-          {/* Direct Google Numbered Buttons (1 2 3 4 5 6 7 8 9 10) */}
-          <div className="flex items-center gap-1">
+          {/* Direct Google Numbered Buttons (5 nearby on mobile, up to 10 on sm+) */}
+          <div className="flex flex-wrap items-center justify-center gap-1">
             {pageNumbers.map(pageNum => {
               const isActive = currentPage === pageNum;
+              const mobileStart = Math.max(1, Math.min(currentPage - 2, totalPages - 4));
+              const mobileEnd = Math.min(totalPages, mobileStart + 4);
+              const showOnMobile = pageNum >= mobileStart && pageNum <= mobileEnd;
               return (
                 <button
                   key={pageNum}
                   type="button"
                   onClick={() => onPageChange(pageNum)}
-                  className={`min-w-8 h-8 px-2 rounded-xl text-xs font-black font-mono transition-all duration-150 cursor-pointer flex items-center justify-center ${
+                  className={`min-w-8 h-8 px-2 rounded-xl text-xs font-black font-mono transition-all duration-150 cursor-pointer items-center justify-center ${
+                    showOnMobile ? 'flex' : 'hidden sm:flex'
+                  } ${
                     isActive
                       ? `${colorStyles.active} scale-105`
                       : `bg-white dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] text-zinc-600 dark:text-zinc-300 ${colorStyles.hover}`

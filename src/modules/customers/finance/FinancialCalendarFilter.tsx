@@ -216,7 +216,7 @@ export const FinancialCalendarFilter: React.FC<FinancialCalendarFilterProps> = (
             <Calendar className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-black text-zinc-900 dark:text-white tracking-tight">
                 📅 فلتر التقويم المالي الذكي للخزائن والمحافظ
               </h3>
@@ -234,7 +234,7 @@ export const FinancialCalendarFilter: React.FC<FinancialCalendarFilterProps> = (
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-stretch sm:self-auto">
           <button
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}

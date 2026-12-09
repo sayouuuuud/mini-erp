@@ -455,7 +455,7 @@ export const MerchantProfileModal: React.FC<MerchantProfileModalProps> = ({
         {/* Tab 2: Account Statement */}
         {activeTab === 'statement' && (
           <div className="space-y-3 animate-fade-in text-xs">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-bold text-zinc-900 dark:text-zinc-100">سجل حركات الحساب والقيود</h4>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" icon={<Download className="w-3.5 h-3.5" />} onClick={handleExportStatement}>
@@ -468,7 +468,8 @@ export const MerchantProfileModal: React.FC<MerchantProfileModalProps> = ({
             </div>
 
             <Card className="overflow-hidden">
-              <table className="w-full text-right text-xs">
+              <div className="w-full overflow-x-auto" role="region" aria-label="جدول قابل للتمرير أفقيًا" tabIndex={0}>
+              <table className="w-full min-w-[640px] text-right text-xs">
                 <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
                   <tr>
                     <th className="p-3">نوع الحركة</th>
@@ -500,6 +501,7 @@ export const MerchantProfileModal: React.FC<MerchantProfileModalProps> = ({
                   ))}
                 </tbody>
               </table>
+              </div>
             </Card>
           </div>
         )}
@@ -507,7 +509,7 @@ export const MerchantProfileModal: React.FC<MerchantProfileModalProps> = ({
         {/* Tab 3: Invoices */}
         {activeTab === 'invoices' && (
           <div className="space-y-3 animate-fade-in text-xs">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-bold text-zinc-900 dark:text-zinc-100">فواتير التاجر الصادرة والواردة</h4>
               <Button
                 variant="primary"
@@ -522,7 +524,7 @@ export const MerchantProfileModal: React.FC<MerchantProfileModalProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {invoices.map(inv => (
                 <Card key={inv.id} className="p-4 space-y-3 border border-gray-200 dark:border-[#27272A]">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Receipt className="w-4 h-4 text-orange-500" />
                       <span className="font-bold font-mono text-sm text-zinc-900 dark:text-zinc-100">{inv.invoiceNumber}</span>
@@ -590,7 +592,8 @@ export const MerchantProfileModal: React.FC<MerchantProfileModalProps> = ({
             </Card>
 
             <Card className="overflow-hidden">
-              <table className="w-full text-right text-xs">
+              <div className="w-full overflow-x-auto" role="region" aria-label="جدول قابل للتمرير أفقيًا" tabIndex={0}>
+              <table className="w-full min-w-[640px] text-right text-xs">
                 <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
                   <tr>
                     <th className="p-3">المنتج</th>
@@ -612,6 +615,7 @@ export const MerchantProfileModal: React.FC<MerchantProfileModalProps> = ({
                   ))}
                 </tbody>
               </table>
+              </div>
             </Card>
           </div>
         )}

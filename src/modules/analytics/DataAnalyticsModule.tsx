@@ -577,12 +577,13 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
         />
 
         {/* Global Action Tools: Exports & Role indicator */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canExport && (
             <>
               <button
+                type="button"
                 onClick={handleExportExcel}
-                className="px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 hover:text-white font-bold text-xs transition-all flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 hover:text-white font-bold text-xs transition-all flex items-center gap-1.5 whitespace-nowrap"
                 title="تصدير الجداول والأرقام إلى ملف Excel"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -590,8 +591,9 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
               </button>
 
               <button
+                type="button"
                 onClick={handleExportCSV}
-                className="px-3 py-1.5 rounded-xl border border-gray-200 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-bold text-xs transition-all flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-xl border border-gray-200 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-bold text-xs transition-all flex items-center gap-1.5 whitespace-nowrap"
                 title="تصدير البيانات الخام بصيغة CSV"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -599,8 +601,9 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
               </button>
 
               <button
+                type="button"
                 onClick={handlePrint}
-                className="px-3 py-1.5 rounded-xl border border-gray-200 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-bold text-xs transition-all flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-xl border border-gray-200 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-bold text-xs transition-all flex items-center gap-1.5 whitespace-nowrap"
                 title="طباعة أو تصدير PDF"
               >
                 <Printer className="w-3.5 h-3.5" />
@@ -620,10 +623,11 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
 
       {/* Sub Navigation Bar: The 5 Pages */}
       <Card className="p-2">
-        <div className="flex items-center gap-2 overflow-x-auto text-xs font-bold no-scrollbar">
+        <div className="flex items-center gap-2 overflow-x-auto text-xs font-bold no-scrollbar pb-1 sm:pb-0">
           <button
+            type="button"
             onClick={() => setActivePage(1)}
-            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activePage === 1
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -634,8 +638,9 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => setActivePage(2)}
-            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activePage === 2
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -646,8 +651,9 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => setActivePage(3)}
-            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activePage === 3
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -658,8 +664,9 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => setActivePage(4)}
-            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activePage === 4
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -670,8 +677,9 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => setActivePage(5)}
-            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activePage === 5
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -682,8 +690,9 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => setActivePage(6)}
-            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activePage === 6
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -694,8 +703,9 @@ export const DataAnalyticsModule: React.FC<DataAnalyticsModuleProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => setActivePage(7)}
-            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 ${
+            className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 whitespace-nowrap ${
               activePage === 7
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'

@@ -74,11 +74,11 @@ export const Page6PlatformsAnalytics: React.FC<Page6PlatformsAnalyticsProps> = (
   return (
     <div className="space-y-6 animate-fade-in text-right">
       {/* 6.0 ملخص المؤشرات الرئيسية للمنصات والقنوات */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
         <Card className="p-4 space-y-1 bg-gradient-to-br from-blue-500/5 to-transparent border-blue-500/20">
           <div className="flex items-center justify-between text-zinc-400 text-xs">
             <span>إجمالي الإيرادات عبر القنوات</span>
-            <Globe className="w-4 h-4 text-blue-500" />
+            <Globe className="w-4 h-4 text-blue-500 shrink-0" />
           </div>
           <p className="text-xl font-black font-mono text-zinc-900 dark:text-zinc-100">
             {formatCurrency(totalRevenue)}
@@ -89,7 +89,7 @@ export const Page6PlatformsAnalytics: React.FC<Page6PlatformsAnalyticsProps> = (
         <Card className="p-4 space-y-1 bg-gradient-to-br from-emerald-500/5 to-transparent border-emerald-500/20">
           <div className="flex items-center justify-between text-zinc-400 text-xs">
             <span>صافي الأرباح المحققة</span>
-            <TrendingUp className="w-4 h-4 text-emerald-500" />
+            <TrendingUp className="w-4 h-4 text-emerald-500 shrink-0" />
           </div>
           <p className="text-xl font-black font-mono text-emerald-500">
             {formatCurrency(totalProfit)}
@@ -102,7 +102,7 @@ export const Page6PlatformsAnalytics: React.FC<Page6PlatformsAnalyticsProps> = (
         <Card className="p-4 space-y-1 bg-gradient-to-br from-purple-500/5 to-transparent border-purple-500/20">
           <div className="flex items-center justify-between text-zinc-400 text-xs">
             <span>إجمالي التذاكر والعمليات</span>
-            <Layers className="w-4 h-4 text-purple-500" />
+            <Layers className="w-4 h-4 text-purple-500 shrink-0" />
           </div>
           <p className="text-xl font-black font-mono text-purple-500">
             {totalTickets.toLocaleString('ar-EG')}
@@ -113,7 +113,7 @@ export const Page6PlatformsAnalytics: React.FC<Page6PlatformsAnalyticsProps> = (
         <Card className="p-4 space-y-1 bg-gradient-to-br from-orange-500/5 to-transparent border-orange-500/20">
           <div className="flex items-center justify-between text-zinc-400 text-xs">
             <span>القناة الأكثر تحقيقاً للإيراد</span>
-            <Sparkles className="w-4 h-4 text-orange-500" />
+            <Sparkles className="w-4 h-4 text-orange-500 shrink-0" />
           </div>
           <p className="text-sm font-black text-zinc-900 dark:text-zinc-100 line-clamp-1">
             {platforms[0]?.platformLabel || 'غير محدد'}
@@ -147,16 +147,16 @@ export const Page6PlatformsAnalytics: React.FC<Page6PlatformsAnalyticsProps> = (
 
       {/* 6.2 جدول تفصيلي للمنصات وتوصيات الذكاء الاصطناعي */}
       <Card className="overflow-hidden p-0 border border-gray-200 dark:border-zinc-800">
-        <div className="p-4 border-b border-gray-100 dark:border-zinc-800 font-black text-xs bg-gray-50/50 dark:bg-zinc-800/30 flex items-center justify-between">
+        <div className="p-4 border-b border-gray-100 dark:border-zinc-800 font-black text-xs bg-gray-50/50 dark:bg-zinc-800/30 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Globe className="w-4 h-4 text-orange-500" />
+            <Globe className="w-4 h-4 text-orange-500 shrink-0" />
             <span>جدول أداء المنصات وقنوات الاستقطاب مع التوصيات الذكية</span>
           </div>
           <span className="text-[11px] text-zinc-400">مرتب تنازلياً حسب الإيراد</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full min-w-[720px] text-right text-xs">
             <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-zinc-800">
               <tr>
                 <th className="p-3">المنصة / القناة</th>
@@ -179,19 +179,21 @@ export const Page6PlatformsAnalytics: React.FC<Page6PlatformsAnalyticsProps> = (
               ) : (
                 platforms.map((p, idx) => (
                   <tr key={idx} className="hover:bg-gray-50/60 dark:hover:bg-zinc-800/30 transition-colors">
-                    <td className="p-3 font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                      <div className="p-1 rounded-lg bg-gray-100 dark:bg-zinc-800">
-                        {getPlatformIcon(p.platformId)}
+                    <td className="p-3 font-bold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <div className="p-1 rounded-lg bg-gray-100 dark:bg-zinc-800 shrink-0">
+                          {getPlatformIcon(p.platformId)}
+                        </div>
+                        <span>{p.platformLabel}</span>
                       </div>
-                      <span>{p.platformLabel}</span>
                     </td>
                     <td className="p-3 text-center font-mono font-bold text-zinc-700 dark:text-zinc-300">
                       {p.ticketsCount}
                     </td>
-                    <td className="p-3 font-mono font-bold text-zinc-900 dark:text-zinc-100">
+                    <td className="p-3 font-mono font-bold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                       {formatCurrency(p.revenue)}
                     </td>
-                    <td className="p-3 font-mono font-black text-emerald-500">
+                    <td className="p-3 font-mono font-black text-emerald-500 whitespace-nowrap">
                       {formatCurrency(p.profit)}
                     </td>
                     <td className="p-3 text-center">
@@ -199,7 +201,7 @@ export const Page6PlatformsAnalytics: React.FC<Page6PlatformsAnalyticsProps> = (
                         {p.marginPercent}%
                       </span>
                     </td>
-                    <td className="p-3 font-mono text-zinc-600 dark:text-zinc-400">
+                    <td className="p-3 font-mono text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                       {formatCurrency(p.averageOrderValue)}
                     </td>
                     <td className="p-3 text-center">
@@ -207,7 +209,7 @@ export const Page6PlatformsAnalytics: React.FC<Page6PlatformsAnalyticsProps> = (
                         {p.marketSharePercent}%
                       </span>
                     </td>
-                    <td className="p-3 max-w-xs">
+                    <td className="p-3 min-w-[200px] max-w-xs">
                       <div className="p-2 rounded-lg bg-gray-50 dark:bg-zinc-800/80 border border-gray-100 dark:border-zinc-700/60 text-[11px] text-zinc-700 dark:text-zinc-300 flex items-start gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-orange-500 shrink-0 mt-0.5" />
                         <span>{p.aiRecommendation}</span>

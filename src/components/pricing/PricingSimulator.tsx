@@ -172,7 +172,7 @@ export const PricingSimulator: React.FC = () => {
 
           {/* Benefits Percentage Sliders / Inputs */}
           <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-xs text-zinc-800 dark:text-zinc-200">
                 نسب المزايا والاستقطاعات (B% Matrix):
               </span>

@@ -159,7 +159,7 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -183,10 +183,10 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({
 
       {/* Structured Income Statement Card (قائمة الدخل والأرباح والخسائر) */}
       {metrics && (
-        <Card className="p-6 space-y-4 border-gray-200 dark:border-[#27272A] print:border-black">
-          <div className="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-[#27272A]">
+        <Card className="p-4 sm:p-6 space-y-4 border-gray-200 dark:border-[#27272A] print:border-black">
+          <div className="flex items-center justify-between flex-wrap gap-2 border-b pb-3 border-gray-100 dark:border-[#27272A]">
             <div className="flex items-center gap-2">
-              <FileText className="w-5 h-5 text-orange-500" />
+              <FileText className="w-5 h-5 text-orange-500 shrink-0" />
               <div>
                 <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">
                   قائمة الدخل والأرباح والخسائر التقديرية (Profit & Loss Statement)
@@ -204,111 +204,111 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({
           <div className="space-y-4 text-xs">
             {/* Section 1: Revenues */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between font-bold text-zinc-400 text-xs pb-1 border-b border-gray-100 dark:border-[#27272A]/40">
+              <div className="flex items-center justify-between flex-wrap gap-2 font-bold text-zinc-400 text-xs pb-1 border-b border-gray-100 dark:border-[#27272A]/40">
                 <span className="flex items-center gap-1.5 text-zinc-900 dark:text-zinc-100 font-black">
-                  <TrendingUp className="w-4 h-4 text-blue-500" />
+                  <TrendingUp className="w-4 h-4 text-blue-500 shrink-0" />
                   1. الإيرادات التشغيلية المجمعة (Revenues)
                 </span>
                 <span className="text-blue-500 font-black text-sm">
                   +{formatCurrency(metrics.totalRevenue, 'EGP')}
                 </span>
               </div>
-              <div className="pr-4 space-y-1.5 text-zinc-700 dark:text-zinc-300">
-                <div className="flex justify-between">
+              <div className="pr-2 sm:pr-4 space-y-1.5 text-zinc-700 dark:text-zinc-300">
+                <div className="flex justify-between gap-2">
                   <span>• إيرادات مبيعات وتذاكر شحن الزبائن:</span>
-                  <strong className="font-mono">{formatCurrency(metrics.customerRevenue || 0, 'EGP')}</strong>
+                  <strong className="font-mono shrink-0">{formatCurrency(metrics.customerRevenue || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• إيرادات مبيعات الجملة والتجار:</span>
-                  <strong className="font-mono">{formatCurrency(metrics.dealerRevenue || 0, 'EGP')}</strong>
+                  <strong className="font-mono shrink-0">{formatCurrency(metrics.dealerRevenue || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• إيرادات صفقات الوساطة ومبيعات الحسابات:</span>
-                  <strong className="font-mono">{formatCurrency(metrics.middlemanRevenue || 0, 'EGP')}</strong>
+                  <strong className="font-mono shrink-0">{formatCurrency(metrics.middlemanRevenue || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• إيرادات مبيعات وتجديد الاشتراكات الرقمية:</span>
-                  <strong className="font-mono">{formatCurrency(metrics.subscriptionsRevenue || 0, 'EGP')}</strong>
+                  <strong className="font-mono shrink-0">{formatCurrency(metrics.subscriptionsRevenue || 0, 'EGP')}</strong>
                 </div>
               </div>
             </div>
 
             {/* Section 2: Direct Costs & Gross Profit */}
             <div className="space-y-2 pt-2 border-t border-gray-100 dark:border-[#27272A]/40">
-              <div className="flex items-center justify-between font-bold text-zinc-400 text-xs pb-1 border-b border-gray-100 dark:border-[#27272A]/40">
+              <div className="flex items-center justify-between flex-wrap gap-2 font-bold text-zinc-400 text-xs pb-1 border-b border-gray-100 dark:border-[#27272A]/40">
                 <span className="flex items-center gap-1.5 text-zinc-900 dark:text-zinc-100 font-black">
-                  <TrendingDown className="w-4 h-4 text-amber-500" />
+                  <TrendingDown className="w-4 h-4 text-amber-500 shrink-0" />
                   2. تكلفة المنتجات والبضاعة المباعة (COGS)
                 </span>
                 <span className="text-amber-500 font-black text-sm">
                   -{formatCurrency(directCOGS, 'EGP')}
                 </span>
               </div>
-              <div className="pr-4 space-y-1.5 text-zinc-700 dark:text-zinc-300">
-                <div className="flex justify-between">
+              <div className="pr-2 sm:pr-4 space-y-1.5 text-zinc-700 dark:text-zinc-300">
+                <div className="flex justify-between gap-2">
                   <span>• تكلفة بضاعة الشحن المباشر للزبائن:</span>
-                  <strong className="font-mono">{formatCurrency(metrics.customerCost || 0, 'EGP')}</strong>
+                  <strong className="font-mono shrink-0">{formatCurrency(metrics.customerCost || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• تكلفة مشتريات وتوريدات التجار:</span>
-                  <strong className="font-mono">{formatCurrency(metrics.dealerCost || 0, 'EGP')}</strong>
+                  <strong className="font-mono shrink-0">{formatCurrency(metrics.dealerCost || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• تكلفة أصول الحسابات المباعة:</span>
-                  <strong className="font-mono">{formatCurrency(metrics.middlemanCost || 0, 'EGP')}</strong>
+                  <strong className="font-mono shrink-0">{formatCurrency(metrics.middlemanCost || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• تكلفة الاشتراكات الرقمية:</span>
-                  <strong className="font-mono">{formatCurrency(metrics.subscriptionsCost || 0, 'EGP')}</strong>
+                  <strong className="font-mono shrink-0">{formatCurrency(metrics.subscriptionsCost || 0, 'EGP')}</strong>
                 </div>
               </div>
             </div>
 
             {/* Gross Profit Callout */}
-            <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 flex justify-between items-center text-xs font-black">
+            <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 flex justify-between flex-wrap gap-2 items-center text-xs font-black">
               <span className="text-blue-400">إجمالي مجمل الربح (Gross Profit):</span>
               <span className="text-blue-400 text-base">{formatCurrency(metrics.grossProfit, 'EGP')}</span>
             </div>
 
             {/* Section 3: Operating Expenses & Marketing Deductions */}
             <div className="space-y-2 pt-2 border-t border-gray-100 dark:border-[#27272A]/40">
-              <div className="flex items-center justify-between font-bold text-zinc-400 text-xs pb-1 border-b border-gray-100 dark:border-[#27272A]/40">
+              <div className="flex items-center justify-between flex-wrap gap-2 font-bold text-zinc-400 text-xs pb-1 border-b border-gray-100 dark:border-[#27272A]/40">
                 <span className="flex items-center gap-1.5 text-zinc-900 dark:text-zinc-100 font-black">
-                  <Receipt className="w-4 h-4 text-rose-500" />
+                  <Receipt className="w-4 h-4 text-rose-500 shrink-0" />
                   3. المصروفات التشغيلية والعمولات والخصومات
                 </span>
                 <span className="text-rose-500 font-black text-sm">
                   -{formatCurrency(operatingDeductions, 'EGP')}
                 </span>
               </div>
-              <div className="pr-4 space-y-1.5 text-zinc-700 dark:text-zinc-300">
-                <div className="flex justify-between">
+              <div className="pr-2 sm:pr-4 space-y-1.5 text-zinc-700 dark:text-zinc-300">
+                <div className="flex justify-between gap-2">
                   <span>• المصروفات التشغيلية والإدارية (إيجار، مرافق، سيرفرات، صيانة):</span>
-                  <strong className="font-mono text-rose-400">-{formatCurrency(metrics.monthlyExpenses, 'EGP')}</strong>
+                  <strong className="font-mono text-rose-400 shrink-0">-{formatCurrency(metrics.monthlyExpenses, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• مكافآت الكاش باك الممنوحة للعملاء:</span>
-                  <strong className="font-mono text-amber-400">-{formatCurrency(metrics.totalCashbackPaid || 0, 'EGP')}</strong>
+                  <strong className="font-mono text-amber-400 shrink-0">-{formatCurrency(metrics.totalCashbackPaid || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• عمولات شركاء برنامج الإحالة:</span>
-                  <strong className="font-mono text-purple-400">-{formatCurrency(metrics.totalReferralCommissionPaid || 0, 'EGP')}</strong>
+                  <strong className="font-mono text-purple-400 shrink-0">-{formatCurrency(metrics.totalReferralCommissionPaid || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• عمولات الوسطاء الخارجيين:</span>
-                  <strong className="font-mono text-purple-400">-{formatCurrency(metrics.totalExternalCommissionPaid || 0, 'EGP')}</strong>
+                  <strong className="font-mono text-purple-400 shrink-0">-{formatCurrency(metrics.totalExternalCommissionPaid || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>• إجمالي المبالغ المستردة (Refunds):</span>
-                  <strong className="font-mono text-rose-400">-{formatCurrency(metrics.totalRefunds || 0, 'EGP')}</strong>
+                  <strong className="font-mono text-rose-400 shrink-0">-{formatCurrency(metrics.totalRefunds || 0, 'EGP')}</strong>
                 </div>
               </div>
             </div>
 
             {/* Net Profit Callout Banner */}
-            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/20 via-teal-500/10 to-transparent border-2 border-emerald-500/40 flex justify-between items-center text-sm font-black">
+            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/20 via-teal-500/10 to-transparent border-2 border-emerald-500/40 flex justify-between flex-wrap gap-2 items-center text-sm font-black">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
                 <span className="text-zinc-900 dark:text-zinc-100">
                   صافي الربح النهائي الخالص (Net Operating Profit):
                 </span>
@@ -323,7 +323,7 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({
 
       {/* Balance Sheet & Liquidity Summary */}
       {metrics && (
-        <Card className="p-6 space-y-4 border-gray-200 dark:border-[#27272A] print:border-black">
+        <Card className="p-4 sm:p-6 space-y-4 border-gray-200 dark:border-[#27272A] print:border-black">
           <div className="flex items-center gap-2 border-b pb-3 border-gray-100 dark:border-[#27272A]">
             <Scale className="w-5 h-5 text-cyan-500" />
             <div>

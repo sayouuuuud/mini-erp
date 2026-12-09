@@ -3058,7 +3058,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <Button
               size="sm"
               variant="secondary"
@@ -3200,7 +3200,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                   </div>
 
                   {/* 3 Financial Metrics Boxes */}
-                  <div className="grid grid-cols-3 gap-2 my-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 my-3">
                     <div className="p-2 rounded-xl bg-gray-50/80 dark:bg-zinc-900/60 border border-gray-100 dark:border-zinc-800/80 text-center flex flex-col justify-center">
                       <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-medium block truncate mb-0.5">الرصيد</span>
                       <strong
@@ -3254,9 +3254,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between text-[10px] font-mono pt-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-mono pt-0.5">
                       <span className="text-zinc-400 text-[9.5px]">⚙️ محفظة نظام آلية</span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {isProfits && isOwner && (
                           <button
                             type="button"
@@ -3379,7 +3379,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                 }`}
               >
                 {/* Header: Wallet Name, Preferred Number & Status Badges */}
-                <div className="flex items-start justify-between gap-2 pb-3 border-b border-gray-100 dark:border-[#27272A]/70">
+                <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-gray-100 dark:border-[#27272A]/70">
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <div className="w-9 h-9 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center font-black group-hover:bg-orange-500 group-hover:text-white transition-colors shrink-0 shadow-xs">
                       <Wallet className="w-4 h-4" />
@@ -3404,7 +3404,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {preferredNumber ? (
                       <span className="px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-500 dark:text-amber-400 border border-amber-500/20 text-[9px] font-bold shrink-0 flex items-center gap-0.5">
                         <Star className="w-2.5 h-2.5 fill-amber-400" />
@@ -3433,7 +3433,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                 </div>
 
                 {/* Available Balance & Received/Sent Metrics */}
-                <div className="grid grid-cols-3 gap-2 my-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 my-3">
                   <div className="p-2 rounded-xl bg-gray-50/80 dark:bg-zinc-900/60 border border-gray-100 dark:border-zinc-800/80 text-center flex flex-col justify-center">
                     <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-medium block truncate mb-0.5">الرصيد المتاح</span>
                     <strong className="text-emerald-500 dark:text-emerald-400 font-bold text-xs sm:text-[13px] font-mono tracking-tight truncate">
@@ -3472,7 +3472,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                 <div className="space-y-2 pt-2 border-t border-gray-100 dark:border-[#27272A]/70 mt-auto">
                   {/* Daily Limit Bar */}
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-mono">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
                       <span className="text-zinc-400 flex items-center gap-1 font-medium">
                         <span className={`w-1.5 h-1.5 rounded-full inline-block ${walletCardLimitType === 'receive' ? 'bg-blue-500' : 'bg-amber-500'}`}></span>
                         {walletCardLimitType === 'receive' ? 'استقبال يومي:' : 'إرسال يومي:'} <strong className="text-zinc-700 dark:text-zinc-300 font-bold">
@@ -3501,7 +3501,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
                   {/* Monthly Limit Bar */}
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-mono">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
                       <span className="text-zinc-400 flex items-center gap-1 font-medium">
                         <span className={`w-1.5 h-1.5 rounded-full inline-block ${walletCardLimitType === 'receive' ? 'bg-emerald-500' : 'bg-purple-500'}`}></span>
                         {walletCardLimitType === 'receive' ? 'استقبال شهري:' : 'إرسال شهري:'} <strong className="text-zinc-700 dark:text-zinc-300 font-bold">
@@ -3528,7 +3528,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-zinc-400 font-mono pt-1">
                     <span className="text-zinc-500 text-[9.5px]">
                       {preferredNumber ? `سعة الخط: ${formatCurrency(cardMonthlyLimit, w.currency)}` : `السعة: ${formatCurrency(cardMonthlyLimit, w.currency)}`}
                     </span>
@@ -3830,11 +3830,11 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         {/* Date Filter & Status Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-100 dark:border-[#27272A]">
           {/* Status Tabs */}
-          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] overflow-x-auto text-xs font-bold">
+          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] overflow-x-auto no-scrollbar w-full lg:w-auto max-w-full text-xs font-bold">
             <button
               type="button"
               onClick={() => setSelectedStatusTab('all')}
-              className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${selectedStatusTab === 'all' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
+              className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer shrink-0 whitespace-nowrap ${selectedStatusTab === 'all' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
                 }`}
             >
               الكل ({tickets.length})
@@ -3842,7 +3842,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             <button
               type="button"
               onClick={() => setSelectedStatusTab('new')}
-              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${selectedStatusTab === 'new' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
+              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${selectedStatusTab === 'new' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
                 }`}
             >
               <Clock className="w-3 h-3" /> جديدة ({tickets.filter(t => t.status === 'new').length})
@@ -3850,7 +3850,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             <button
               type="button"
               onClick={() => setSelectedStatusTab('in_progress')}
-              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${selectedStatusTab === 'in_progress' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
+              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${selectedStatusTab === 'in_progress' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
                 }`}
             >
               <Zap className="w-3 h-3" /> جاري المعالجة ({tickets.filter(t => t.status === 'in_progress').length})
@@ -3858,7 +3858,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             <button
               type="button"
               onClick={() => setSelectedStatusTab('completed')}
-              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${selectedStatusTab === 'completed' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
+              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${selectedStatusTab === 'completed' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
                 }`}
             >
               <CheckCircle2 className="w-3 h-3" /> تم الشحن ({tickets.filter(t => t.status === 'completed').length})
@@ -3866,7 +3866,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             <button
               type="button"
               onClick={() => setSelectedStatusTab('problem')}
-              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${selectedStatusTab === 'problem' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
+              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${selectedStatusTab === 'problem' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
                 }`}
             >
               <AlertTriangle className="w-3 h-3" /> في مشكلة ({tickets.filter(t => t.status === 'problem').length})
@@ -3874,7 +3874,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             <button
               type="button"
               onClick={() => setSelectedStatusTab('fraud')}
-              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${selectedStatusTab === 'fraud' ? 'bg-rose-600 text-white shadow-xs' : 'text-zinc-400 hover:text-rose-400'
+              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${selectedStatusTab === 'fraud' ? 'bg-rose-600 text-white shadow-xs' : 'text-zinc-400 hover:text-rose-400'
                 }`}
             >
               <ShieldAlert className="w-3 h-3" /> احتيال ({tickets.filter(t => t.status === 'fraud').length})
@@ -3882,7 +3882,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             <button
               type="button"
               onClick={() => setSelectedStatusTab('refunded')}
-              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${selectedStatusTab === 'refunded' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
+              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${selectedStatusTab === 'refunded' ? 'bg-orange-500 text-white shadow-xs' : 'text-zinc-400 hover:text-white'
                 }`}
             >
               <RotateCcw className="w-3 h-3" /> تم الاسترداد ({tickets.filter(t => t.status === 'refunded').length})
@@ -3890,7 +3890,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             <button
               type="button"
               onClick={() => setSelectedStatusTab('reservations')}
-              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${selectedStatusTab === 'reservations' ? 'bg-purple-600 text-white shadow-xs' : 'text-purple-400 hover:text-purple-300'
+              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${selectedStatusTab === 'reservations' ? 'bg-purple-600 text-white shadow-xs' : 'text-purple-400 hover:text-purple-300'
                 }`}
             >
               <CalendarDays className="w-3 h-3" /> 📅 الحجوزات المعلقة ({allReservations.length})
@@ -3898,7 +3898,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             <button
               type="button"
               onClick={() => setSelectedStatusTab('completed_reservations')}
-              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${selectedStatusTab === 'completed_reservations' ? 'bg-purple-600 text-white shadow-xs' : 'text-purple-400 hover:text-purple-300'
+              className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${selectedStatusTab === 'completed_reservations' ? 'bg-purple-600 text-white shadow-xs' : 'text-purple-400 hover:text-purple-300'
                 }`}
               title="عرض التذاكر التي تم شحنها وتسليمها عبر نظام الحجوزات"
             >

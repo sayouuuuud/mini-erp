@@ -333,7 +333,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   if (!isCommandPaletteOpen) return null;
 
   const paletteNode = (
-    <div className="fixed inset-0 z-[99999] flex items-start justify-center pt-24 px-4 select-none">
+    <div className="fixed inset-0 z-[99999] flex items-start justify-center pt-12 sm:pt-24 px-3 sm:px-4 select-none">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/75 backdrop-blur-xs transition-opacity"
@@ -342,11 +342,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
       {/* Command Palette Modal */}
       <div
-        className="relative w-full max-w-2xl bg-white dark:bg-[#1E1E1E] border border-gray-200 dark:border-[#2E2E2E] rounded-2xl shadow-2xl overflow-hidden z-10 animate-fade-in flex flex-col max-h-[75vh]"
+        className="relative w-full max-w-2xl bg-white dark:bg-[#1E1E1E] border border-gray-200 dark:border-[#2E2E2E] rounded-2xl shadow-2xl overflow-hidden z-10 animate-fade-in flex flex-col max-h-[82vh] sm:max-h-[75vh]"
         dir="rtl"
       >
         {/* Search Bar */}
-        <div className="flex items-center px-4 py-3.5 border-b border-gray-100 dark:border-[#2E2E2E] gap-3 bg-gray-50/50 dark:bg-[#161616]">
+        <div className="flex items-center px-3 sm:px-4 py-3 sm:py-3.5 border-b border-gray-100 dark:border-[#2E2E2E] gap-2.5 sm:gap-3 bg-gray-50/50 dark:bg-[#161616]">
           <Command className="w-5 h-5 text-orange-500 shrink-0" />
           <input
             ref={inputRef}
@@ -358,11 +358,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             }}
             onKeyDown={handleKeyDown}
             placeholder="ابحث عن أمر أو عميل، تذكرة، دين، أو مصروف... (Ctrl+K)"
-            className="w-full bg-transparent text-gray-900 dark:text-zinc-100 placeholder-zinc-400 text-sm focus:outline-none"
+            className="w-full min-w-0 bg-transparent text-gray-900 dark:text-zinc-100 placeholder-zinc-400 text-sm focus:outline-none"
           />
-          <kbd className="text-[11px] bg-gray-200 dark:bg-zinc-800 text-zinc-500 px-2 py-0.5 rounded border border-gray-300 dark:border-zinc-700 font-mono">
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(false)}
+            className="text-[11px] bg-gray-200 dark:bg-zinc-800 text-zinc-500 px-2 py-0.5 rounded border border-gray-300 dark:border-zinc-700 font-mono shrink-0 cursor-pointer"
+            aria-label="إغلاق لوحة الأوامر"
+          >
             ESC
-          </kbd>
+          </button>
         </div>
 
         {/* Results Stream */}
@@ -386,22 +391,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         key={item.id}
                         onClick={item.action}
                         onMouseEnter={() => setSelectedIndex(idx)}
-                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl cursor-pointer transition-colors ${
+                        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl cursor-pointer transition-colors ${
                           isSelected
                             ? 'bg-orange-500 text-white font-bold shadow-xs'
                             : 'hover:bg-gray-100 dark:hover:bg-zinc-800/80 text-gray-800 dark:text-zinc-200'
                         }`}
                       >
-                        <div className="flex items-center gap-3">
-                          <span className={isSelected ? 'text-white' : ''}>{item.icon}</span>
-                          <div>
-                            <p className="text-xs font-semibold">{item.title}</p>
-                            <p className={`text-[10px] ${isSelected ? 'text-white/80' : 'text-zinc-400'}`}>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className={`shrink-0 ${isSelected ? 'text-white' : ''}`}>{item.icon}</span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold truncate">{item.title}</p>
+                            <p className={`text-[10px] truncate ${isSelected ? 'text-white/80' : 'text-zinc-400'}`}>
                               {item.subtitle}
                             </p>
                           </div>
                         </div>
-                        <ArrowRight className={`w-3.5 h-3.5 transform rotate-180 ${isSelected ? 'text-white' : 'text-zinc-400'}`} />
+                        <ArrowRight className={`w-3.5 h-3.5 shrink-0 transform rotate-180 ${isSelected ? 'text-white' : 'text-zinc-400'}`} />
                       </div>
                     );
                   })}
@@ -422,18 +427,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         key={cmd.id}
                         onClick={cmd.action}
                         onMouseEnter={() => setSelectedIndex(itemIndex)}
-                        className={`flex items-center justify-between px-3.5 py-2 rounded-xl cursor-pointer transition-colors ${
+                        className={`flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl cursor-pointer transition-colors ${
                           isSelected
                             ? 'bg-orange-500 text-white font-bold shadow-xs'
                             : 'hover:bg-gray-100 dark:hover:bg-zinc-800/80 text-gray-800 dark:text-zinc-200'
                         }`}
                       >
-                        <div className="flex items-center gap-3">
-                          <span className={isSelected ? 'text-white' : ''}>{cmd.icon}</span>
-                          <span className="text-xs">{cmd.title}</span>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className={`shrink-0 ${isSelected ? 'text-white' : ''}`}>{cmd.icon}</span>
+                          <span className="text-xs truncate">{cmd.title}</span>
                         </div>
                         {cmd.shortcut && (
-                          <kbd className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                          <kbd className={`hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0 ${
                             isSelected
                               ? 'border-white/40 text-white bg-white/10'
                               : 'border-gray-300 dark:border-zinc-700 text-zinc-400 bg-gray-100 dark:bg-zinc-800'
@@ -451,8 +456,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Footer info */}
-        <div className="p-2 px-4 border-t border-gray-100 dark:border-[#2E2E2E] bg-gray-50/50 dark:bg-[#161616] flex items-center justify-between text-[11px] text-zinc-400">
-          <div className="flex items-center gap-3">
+        <div className="p-2 px-3 sm:px-4 border-t border-gray-100 dark:border-[#2E2E2E] bg-gray-50/50 dark:bg-[#161616] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span>↑↓ للتنقل</span>
             <span>↵ للاختيار</span>
             <span>ESC للإغلاق</span>

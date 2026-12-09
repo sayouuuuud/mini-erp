@@ -87,18 +87,18 @@ export const DeletedTicketsModal: React.FC<DeletedTicketsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in" dir="rtl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm animate-fade-in" dir="rtl">
       <div className="bg-[#18181B] border border-[#27272A] rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-right">
         
         {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-[#27272A] flex items-center justify-between bg-[#1F1F23]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400">
+        <div className="p-3.5 sm:p-5 border-b border-[#27272A] flex items-start sm:items-center justify-between gap-2 bg-[#1F1F23]">
+          <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400 shrink-0">
               <Trash2 className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                سلة التذاكر المحذوفة وأرشيف الاسترداد
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base sm:text-lg font-bold text-white flex flex-wrap items-center gap-2">
+                <span>سلة التذاكر المحذوفة وأرشيف الاسترداد</span>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-300 font-mono">
                   {deletedTickets.length} تذكرة
                 </span>
@@ -110,14 +110,15 @@ export const DeletedTicketsModal: React.FC<DeletedTicketsModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-[#27272A] transition-colors"
+            aria-label="إغلاق"
+            className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-[#27272A] transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Search & Audit Note */}
-        <div className="p-4 border-b border-[#27272A] space-y-3 bg-[#141416]">
+        <div className="p-3.5 sm:p-4 border-b border-[#27272A] space-y-3 bg-[#141416]">
           <div className="relative">
             <Search className="w-4 h-4 text-gray-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -138,7 +139,7 @@ export const DeletedTicketsModal: React.FC<DeletedTicketsModalProps> = ({
         </div>
 
         {/* Tickets List */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 divide-y divide-[#27272A]/50">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 divide-y divide-[#27272A]/50">
           {filteredTickets.length === 0 ? (
             <div className="py-16 text-center text-gray-400">
               <Trash2 className="w-12 h-12 mx-auto mb-3 opacity-30 text-gray-500" />
@@ -239,7 +240,7 @@ export const DeletedTicketsModal: React.FC<DeletedTicketsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-[#27272A] bg-[#141416] flex items-center justify-between text-xs text-gray-400">
+        <div className="p-3.5 sm:p-4 border-t border-[#27272A] bg-[#141416] flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400">
           <span>يتم الاحتفاظ بآخر 500 تذكرة محذوفة تلقائياً لأغراض التدقيق والمراجعة.</span>
           <button
             onClick={onClose}

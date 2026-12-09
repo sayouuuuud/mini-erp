@@ -260,7 +260,7 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
       <div className="space-y-4 text-right text-xs">
         {/* Game / Target Selector Toolbar */}
         <div className="p-3 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-1 min-w-[260px]">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto sm:flex-1 sm:min-w-[260px]">
             <Sliders className="w-4 h-4 text-orange-500 shrink-0" />
             <span className="font-black text-xs text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
               اختر اللعبة أو القالب:
@@ -268,7 +268,7 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
             <select
               value={selectedTarget}
               onChange={e => setSelectedTarget(e.target.value)}
-              className="flex-1 rounded-xl bg-white dark:bg-[#18181B] border border-gray-300 dark:border-[#27272A] px-3 py-2 text-xs font-bold text-zinc-900 dark:text-zinc-100 outline-none focus:border-orange-500"
+              className="w-full sm:flex-1 min-w-0 rounded-xl bg-white dark:bg-[#18181B] border border-gray-300 dark:border-[#27272A] px-3 py-2 text-xs font-bold text-zinc-900 dark:text-zinc-100 outline-none focus:border-orange-500"
             >
               <option value="global">🌐 القالب العام لجميع الألعاب (Global Default)</option>
               <optgroup label="🎮 تخصيص رسالة لعبة منفصلة">
@@ -282,7 +282,7 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
           </div>
 
           {selectedTarget !== 'global' && selectedGame && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-1 rounded-lg bg-orange-500/10 text-orange-500 font-bold text-[11px] border border-orange-500/20">
                 🎮 لعبة: {selectedGame.name}
               </span>
@@ -300,8 +300,8 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
         </div>
 
         {/* Navigation Tabs (Edit vs Preview) */}
-        <div className="flex items-center justify-between border-b border-gray-200 dark:border-[#27272A] pb-2">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 dark:border-[#27272A] pb-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
@@ -379,9 +379,9 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
 
                 {/* Header Section */}
                 <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                      <FileText className="w-4 h-4 text-orange-500" />
+                      <FileText className="w-4 h-4 text-orange-500 shrink-0" />
                       <span>1️⃣ ترويسة الرسالة العامة (Header) — تظهر أول الرسالة دائماً</span>
                     </label>
                     <div className="flex items-center gap-1 flex-wrap">
@@ -420,9 +420,9 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
 
                 {/* Footer Section */}
                 <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                      <FileText className="w-4 h-4 text-emerald-500" />
+                      <FileText className="w-4 h-4 text-emerald-500 shrink-0" />
                       <span>3️⃣ تذييل الرسالة العام (Footer) — روابط التواصل وقنوات الواتساب</span>
                     </label>
                     <div className="flex items-center gap-1 flex-wrap">
@@ -452,7 +452,7 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
                   <Button type="button" variant="secondary" onClick={onClose}>
                     إلغاء
                   </Button>
@@ -470,9 +470,9 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
               <form onSubmit={handleSaveGameSettings} className="space-y-4">
                 {/* Full Custom Message Mode Toggle Box */}
                 <div className="p-4 rounded-2xl bg-linear-to-r from-purple-500/10 via-indigo-500/10 to-orange-500/10 border border-purple-500/20 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-5 h-5 text-purple-400" />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <Sparkles className="w-5 h-5 text-purple-400 shrink-0" />
                       <div>
                         <strong className="text-xs font-black text-zinc-900 dark:text-zinc-100 block">
                           تفعيل رسالة مخصصة بالكامل للعبة ({selectedGame.name})
@@ -483,7 +483,7 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
                       </div>
                     </div>
 
-                    <label className="relative inline-flex items-center cursor-pointer">
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
                       <input
                         type="checkbox"
                         checked={useCustomMessage}
@@ -509,11 +509,11 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
                   <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                        <FileText className="w-4 h-4 text-purple-400" />
+                        <FileText className="w-4 h-4 text-purple-400 shrink-0" />
                         <span>محرر الرسالة المخصصة الكاملة — يمكنك تعديل كل شيء فيها:</span>
                       </label>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={handlePopulateFromCurrentProducts}
@@ -543,7 +543,7 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
                       className="w-full rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] p-3 text-zinc-900 dark:text-zinc-100 font-mono text-xs leading-relaxed outline-none focus:border-purple-500 transition-colors"
                     />
 
-                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
                       <span>💡 عند نسخ هذه اللعبة، سيتم استخدام هذا النص المكتوب هنا تماماً.</span>
                       <span className="font-mono">{customFullMessage.length} حرف</span>
                     </div>
@@ -567,9 +567,9 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
 
                     {/* Game-Specific Header */}
                     <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                          <FileText className="w-4 h-4 text-orange-500" />
+                          <FileText className="w-4 h-4 text-orange-500 shrink-0" />
                           <span>ترويسة الرسالة لهذه اللعبة (Header)</span>
                         </label>
                         <label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-zinc-500">
@@ -616,9 +616,9 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
 
                     {/* Game-Specific Footer */}
                     <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                          <FileText className="w-4 h-4 text-emerald-500" />
+                          <FileText className="w-4 h-4 text-emerald-500 shrink-0" />
                           <span>تذييل الرسالة لهذه اللعبة (Footer)</span>
                         </label>
                         <label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-zinc-500">
@@ -666,7 +666,7 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
                 )}
 
                 {/* Actions */}
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
                   <Button type="button" variant="secondary" onClick={onClose}>
                     إلغاء
                   </Button>
@@ -684,7 +684,7 @@ export const CopyTemplatesModal: React.FC<CopyTemplatesModalProps> = ({
         {/* ============================================================= */}
         {activeTab === 'preview' && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-zinc-400">
                 شكل الرسالة الحية عند نسخها ولصقها في واتساب أو تليجرام:
               </span>

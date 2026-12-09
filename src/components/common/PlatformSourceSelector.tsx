@@ -230,7 +230,7 @@ export const PlatformSourceSelector: React.FC<PlatformSourceSelectorProps> = ({
   return (
     <div className={`space-y-2 ${className}`}>
       {label && (
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             <span>{label}</span>

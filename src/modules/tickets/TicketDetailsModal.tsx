@@ -31,7 +31,8 @@ import {
   Trash2,
   Eye,
   Info,
-  Edit3
+  Edit3,
+  X
 } from 'lucide-react';
 import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters';
 import { CustomerTicket, TicketAttachment } from '../../types/customer.types';
@@ -522,7 +523,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
           </div>
 
           {/* Quick Header Actions */}
-          <div className="flex items-center gap-2 self-end md:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-stretch md:self-auto">
             <Button
               variant="outline"
               size="sm"
@@ -563,7 +564,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
         {/* Active Problem Alert Banner */}
         {ticket.status === 'problem' && ticket.problemDetails && (
           <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-500 space-y-1">
-            <div className="flex items-center justify-between font-black">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-black">
               <span className="flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
                 <span>التذكرة في حالة مشكلة: {ticket.problemDetails.reasonLabel || (ticket.problemDetails.reason === 'wrong_product' ? 'وصل منتج مختلف بنفس السعر' : 'شحن لحساب غلط / مبلغ غلط')}</span>
@@ -579,7 +580,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
         {/* Active Fraud Alert Banner */}
         {ticket.status === 'fraud' && ticket.fraudDetails && (
           <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 space-y-1">
-            <div className="flex items-center justify-between font-black">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-black">
               <span className="flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4 text-rose-500 shrink-0" />
                 <span>التذكرة مسجلة كحالة احتيال (المتحمل: {ticket.fraudDetails.costBearer})</span>
@@ -668,11 +669,11 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
         {/* =================================================================== */}
         {/* TABS NAVIGATION                                                     */}
         {/* =================================================================== */}
-        <div className="flex items-center gap-1.5 p-1 bg-gray-100 dark:bg-zinc-800/80 rounded-xl overflow-x-auto">
+        <div className="flex items-center gap-1.5 p-1 bg-gray-100 dark:bg-zinc-800/80 rounded-xl overflow-x-auto no-scrollbar w-full">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
               activeTab === 'overview'
                 ? 'bg-white dark:bg-zinc-700 text-orange-500 shadow-xs'
                 : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
@@ -685,7 +686,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('pricing')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
               activeTab === 'pricing'
                 ? 'bg-white dark:bg-zinc-700 text-orange-500 shadow-xs'
                 : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
@@ -698,7 +699,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('wallet')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
               activeTab === 'wallet'
                 ? 'bg-white dark:bg-zinc-700 text-orange-500 shadow-xs'
                 : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
@@ -716,7 +717,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('timeline')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
               activeTab === 'timeline'
                 ? 'bg-white dark:bg-zinc-700 text-orange-500 shadow-xs'
                 : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
@@ -734,7 +735,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('attachments')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
               activeTab === 'attachments'
                 ? 'bg-white dark:bg-zinc-700 text-orange-500 shadow-xs'
                 : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
@@ -764,10 +765,10 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                   <span>بيانات العميل / التاجر</span>
                 </h3>
 
-                <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
                     <span className="text-zinc-400 block text-[11px]">الاسم</span>
-                    <strong className="text-zinc-800 dark:text-zinc-200 text-sm block mt-0.5">
+                    <strong className="text-zinc-800 dark:text-zinc-200 text-sm block mt-0.5 break-words">
                       {ticket.customerName}
                     </strong>
                   </div>
@@ -796,7 +797,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
 
                   <div>
                     <span className="text-zinc-400 block text-[11px]">كود العميل</span>
-                    <span className="font-mono text-zinc-600 dark:text-zinc-400">
+                    <span className="font-mono text-zinc-600 dark:text-zinc-400 break-all">
                       {matchedClient?.code || ticket.customerId || '—'}
                     </span>
                   </div>
@@ -858,7 +859,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                   <span>بيانات الدفع والتحويل المالي</span>
                 </h3>
 
-                <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
                     <span className="text-zinc-400 block text-[11px]">وسيلة الدفع</span>
                     <strong className="text-zinc-800 dark:text-zinc-200 font-bold block mt-0.5">
@@ -1009,7 +1010,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
 
             {/* Products & Items Table */}
             <div className="p-4 rounded-xl bg-gray-50 dark:bg-zinc-800/40 border border-gray-200 dark:border-zinc-700/60 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-sm text-zinc-900 dark:text-white flex items-center gap-2">
                   <Gamepad2 className="w-4 h-4 text-orange-500" />
                   <span>المنتجات المطلوبة في التذكرة ({ticket.items?.length || 1} منتج)</span>
@@ -1019,8 +1020,8 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-right border-collapse">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-xs text-right border-collapse min-w-[680px]">
                   <thead>
                     <tr className="border-b border-gray-200 dark:border-zinc-700/80 text-zinc-400">
                       <th className="py-2.5 px-3 font-semibold">#</th>
@@ -1196,37 +1197,37 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
               </h3>
 
               <div className="p-3 rounded-lg bg-zinc-900 text-zinc-200 font-mono text-xs space-y-1.5">
-                <div className="flex justify-between">
+                <div className="flex flex-wrap justify-between gap-2">
                   <span className="text-zinc-400">إجمالي سعر البيع الفعلي (المستلم):</span>
                   <span className="text-white font-bold">{formatCurrency(effectiveSellingPrice)}</span>
                 </div>
                 {ticket.receivedAmount > 0 && ticket.receivedAmount !== ticket.requiredAmount && (
-                  <div className="flex justify-between text-[11px] text-zinc-400">
+                  <div className="flex flex-wrap justify-between gap-2 text-[11px] text-zinc-400">
                     <span>سعر البيع المطلوب:</span>
                     <span>{formatCurrency(ticket.requiredAmount)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-amber-400">
+                <div className="flex flex-wrap justify-between gap-2 text-amber-400">
                   <span>- التكلفة الفعلية (Actual FIFO Cost):</span>
                   <span>-{formatCurrency(actualCostEGP)}</span>
                 </div>
                 {cashbackAmount > 0 && (
-                  <div className="flex justify-between text-emerald-400">
+                  <div className="flex flex-wrap justify-between gap-2 text-emerald-400">
                     <span>- الكاش باك المستحق:</span>
                     <span>-{formatCurrency(cashbackAmount)}</span>
                   </div>
                 )}
                 {referralAmount > 0 && (
-                  <div className="flex justify-between text-purple-400">
+                  <div className="flex flex-wrap justify-between gap-2 text-purple-400">
                     <span>- عمولة الإحالة ({ticketRefRate}%):</span>
                     <span>-{formatCurrency(referralAmount)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-zinc-400">
+                <div className="flex flex-wrap justify-between gap-2 text-zinc-400">
                   <span>- المصاريف الثابتة لكل طلب (F):</span>
                   <span>-{formatCurrency(fixedCostEGP)}</span>
                 </div>
-                <div className="pt-2 border-t border-zinc-700 flex justify-between text-sm font-black">
+                <div className="pt-2 border-t border-zinc-700 flex flex-wrap justify-between gap-2 text-sm font-black">
                   <span className="text-emerald-400">صافي ربح الشركة النهائي:</span>
                   <span className={netProfitEGP >= 0 ? 'text-emerald-400' : 'text-rose-500'}>
                     {formatCurrency(netProfitEGP)}
@@ -1305,7 +1306,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                 </span>
               </div>
 
-              <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-zinc-700/80">
+              <div className="overflow-x-auto w-full rounded-lg border border-gray-200 dark:border-zinc-700/80">
                 <table className="w-full text-xs text-right border-collapse min-w-[850px]">
                   <thead>
                     <tr className="bg-gray-100/70 dark:bg-zinc-800/80 border-b border-gray-200 dark:border-zinc-700/80 text-zinc-500 dark:text-zinc-400">
@@ -1425,13 +1426,13 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                   <Plus className="w-3.5 h-3.5 text-orange-500" />
                   <span>إضافة ملاحظة إدارية جديدة للتذكرة</span>
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={newNoteContent}
                     onChange={e => setNewNoteContent(e.target.value)}
                     placeholder="اكتب ملاحظة ليتم توثيقها في سجل التذكرة التاريخي..."
-                    className="flex-1 px-3 py-2 text-xs rounded-lg border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white focus:outline-hidden focus:border-orange-500"
+                    className="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white focus:outline-hidden focus:border-orange-500"
                   />
                   <Button
                     type="submit"
@@ -1439,6 +1440,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                     size="sm"
                     disabled={!newNoteContent.trim() || isSubmittingNote}
                     icon={<Send className="w-3.5 h-3.5" />}
+                    className="shrink-0"
                   >
                     حفظ الملاحظة
                   </Button>
@@ -1505,7 +1507,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                   <div className="relative group">
                     <span className="absolute -right-[23px] top-0 w-3.5 h-3.5 rounded-full bg-amber-500 ring-4 ring-amber-500/20" />
                     <div className="text-xs space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-zinc-400 block text-[11px]">{formatDateTime(ticket.refundDetails.refundedAt)}</span>
                         {ticket.refundDetails.isPartial && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold">
@@ -1529,7 +1531,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                         <div className="mt-2 p-2 rounded-lg bg-zinc-900/40 border border-zinc-800 space-y-1">
                           <span className="text-[10px] font-bold text-zinc-400 block">سجل دفعات الاسترداد:</span>
                           {ticket.refundDetails.history.map((h, hIdx) => (
-                            <div key={h.id || hIdx} className="flex items-center justify-between text-[11px] text-zinc-300 font-mono">
+                            <div key={h.id || hIdx} className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-zinc-300 font-mono">
                               <span>دفعة #{hIdx + 1}: {formatCurrency(h.amount)}</span>
                               <span className="text-[10px] text-zinc-500 font-sans">({h.refundWalletName})</span>
                             </div>
@@ -1565,7 +1567,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
         {/* =================================================================== */}
         {activeTab === 'attachments' && (
           <div className="space-y-4 animate-fade-in">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-bold text-sm text-zinc-900 dark:text-white flex items-center gap-2">
                 <ImageIcon className="w-4 h-4 text-orange-500" />
                 <span>مرفقات التذكرة وإيصالات التحويل ({ticket.attachments?.length || 0})</span>
@@ -1630,7 +1632,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                         type="file"
                         accept="image/*,video/*,.pdf"
                         onChange={handleFileInputChange}
-                        className="text-xs text-zinc-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-orange-500 file:text-white hover:file:bg-orange-600"
+                        className="w-full sm:w-auto text-xs text-zinc-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-orange-500 file:text-white hover:file:bg-orange-600"
                       />
                       <span className="text-zinc-400 text-xs self-center">أو</span>
                       <input
@@ -1679,7 +1681,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                         <FileText className="w-10 h-10 text-zinc-500" />
                       )}
 
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white gap-2">
+                      <div className="absolute inset-0 bg-black/40 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity flex items-center justify-center text-white gap-2">
                         <Eye className="w-5 h-5" />
                         <span className="text-xs font-bold">معاينة</span>
                       </div>
@@ -1726,9 +1728,9 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
         {/* =================================================================== */}
         {/* MODAL FOOTER                                                        */}
         {/* =================================================================== */}
-        <div className="flex items-center justify-between pt-4 border-t border-gray-200 dark:border-zinc-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-gray-200 dark:border-zinc-800">
           <div className="text-xs text-zinc-400 flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-orange-500" />
+            <ShieldAlert className="w-4 h-4 text-orange-500 shrink-0" />
             <span>نظام الحماية والتدقيق المالي V3.0 — موثق ومؤمن بالكامل</span>
           </div>
 
@@ -1741,10 +1743,18 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
       {/* Full Image Preview Lightbox Modal */}
       {previewAttachment && (
         <div
-          className="fixed inset-0 z-[999999] bg-black/90 flex items-center justify-center p-4 select-none animate-fade-in"
+          className="fixed inset-0 z-[999999] bg-black/90 flex items-center justify-center p-2 sm:p-4 select-none animate-fade-in overflow-y-auto"
           onClick={() => setPreviewAttachment(null)}
         >
-          <div className="relative max-w-4xl max-h-[90vh] flex flex-col items-center">
+          <button
+            type="button"
+            onClick={() => setPreviewAttachment(null)}
+            aria-label="إغلاق المعاينة"
+            className="fixed top-3 left-3 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div className="relative w-full max-w-4xl max-h-[90vh] flex flex-col items-center" onClick={e => e.stopPropagation()}>
             {previewAttachment.type === 'image' ? (
               <img
                 src={previewAttachment.url}
@@ -1752,9 +1762,9 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                 className="max-w-full max-h-[80vh] rounded-lg shadow-2xl object-contain"
               />
             ) : (
-              <div className="p-8 bg-zinc-900 text-white rounded-xl text-center space-y-3">
+              <div className="p-5 sm:p-8 bg-zinc-900 text-white rounded-xl text-center space-y-3 max-w-full">
                 <FileText className="w-16 h-16 mx-auto text-orange-500" />
-                <p className="font-bold text-base">{previewAttachment.name}</p>
+                <p className="font-bold text-base break-words">{previewAttachment.name}</p>
                 <a
                   href={previewAttachment.url}
                   target="_blank"
@@ -1766,7 +1776,7 @@ export const TicketDetailsModal: React.FC<TicketDetailsModalProps> = ({
                 </a>
               </div>
             )}
-            <p className="text-white text-xs mt-3 font-bold">{previewAttachment.name}</p>
+            <p className="text-white text-xs mt-3 font-bold text-center break-words px-2">{previewAttachment.name}</p>
           </div>
         </div>
       )}

@@ -174,7 +174,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
         <div
           ref={dropdownRef}
           style={dropdownStyle}
-          className="absolute z-50 w-full min-w-[240px] rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-2xl p-2 space-y-1.5 animate-fade-in backdrop-blur-md"
+          className="absolute z-50 w-full min-w-[min(240px,calc(100vw-24px))] rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-2xl p-2 space-y-1.5 animate-fade-in backdrop-blur-md"
         >
           {/* Search Box */}
           <div className="relative">

@@ -299,21 +299,21 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
       </div>
 
       {/* 🌲 2. Hierarchical Referral Tree Visualization */}
-      <div className="p-5 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xs space-y-6">
-        <div className="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-[#27272A]">
-          <div className="flex items-center gap-2">
-            <GitBranch className="w-5 h-5 text-purple-500" />
-            <div>
+      <div className="p-3.5 sm:p-5 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xs space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3 border-gray-100 dark:border-[#27272A]">
+          <div className="flex items-center gap-2 min-w-0">
+            <GitBranch className="w-5 h-5 text-purple-500 shrink-0" />
+            <div className="min-w-0">
               <h4 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">
                 شجرة الإحالة التفاعلية والشبكة الهرمية
               </h4>
-              <span className="text-[11px] text-zinc-400">
+              <span className="text-[11px] text-zinc-400 block">
                 توضح مسار الإحالة من المُحيل الأصلي وصولاً للعميل الحالي والشبكة المنبثقة عنه
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <Button
               type="button"
               variant="primary"
@@ -337,16 +337,16 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
             </div>
 
             {parentReferrer ? (
-              <div className="flex items-center justify-between gap-3 p-2 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-zinc-800">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-orange-500/15 text-orange-400 flex items-center justify-center font-bold text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-zinc-800">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-orange-500/15 text-orange-400 flex items-center justify-center font-bold text-xs shrink-0">
                     {parentReferrer.name ? parentReferrer.name[0] : 'P'}
                   </div>
-                  <div className="text-right">
-                    <strong className="text-xs text-zinc-900 dark:text-zinc-100 block">
+                  <div className="text-right min-w-0">
+                    <strong className="text-xs text-zinc-900 dark:text-zinc-100 block truncate">
                       {parentReferrer.name}
                     </strong>
-                    <span className="text-[10px] text-zinc-400 font-mono">
+                    <span className="text-[10px] text-zinc-400 font-mono block truncate">
                       {parentReferrer.phone} • كود: <span className="text-purple-400 font-bold">{parentReferrer.referralCode}</span>
                     </span>
                   </div>
@@ -358,7 +358,7 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
                   size="sm"
                   onClick={() => onOpenCustomer(parentReferrer)}
                   icon={<ExternalLink className="w-3 h-3" />}
-                  className="text-[10px] py-1 px-2.5 h-auto bg-purple-500/10 text-purple-400 hover:bg-purple-600 hover:text-white"
+                  className="text-[10px] py-1 px-2.5 h-auto bg-purple-500/10 text-purple-400 hover:bg-purple-600 hover:text-white shrink-0"
                 >
                   فتح الملف
                 </Button>
@@ -376,13 +376,13 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
 
           {/* 🌟 Level 1: Current Customer Node (نقطة الارتكاز المركزية) */}
           <div className="w-full max-w-lg p-4 rounded-2xl bg-linear-to-r from-purple-500/10 via-indigo-500/10 to-purple-500/10 border-2 border-purple-500/40 shadow-sm space-y-3 relative">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center font-black text-sm shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center font-black text-sm shadow-xs shrink-0">
                   {currentCustomer.name ? currentCustomer.name[0] : 'C'}
                 </div>
-                <div className="text-right">
-                  <div className="flex items-center gap-2">
+                <div className="text-right min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h5 className="font-bold text-sm text-zinc-900 dark:text-zinc-100">
                       {currentCustomer.name}
                     </h5>
@@ -396,7 +396,7 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 bg-purple-950/60 px-3 py-1 rounded-xl border border-purple-500/30">
+              <div className="flex items-center gap-1.5 bg-purple-950/60 px-3 py-1 rounded-xl border border-purple-500/30 shrink-0">
                 <span className="text-[11px] text-zinc-400">الكود:</span>
                 <strong className="font-mono text-purple-300 font-bold text-xs">
                   {currentCustomer.referralCode || 'غير محدد'}
@@ -418,7 +418,7 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-purple-500/20 text-center font-mono">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-purple-500/20 text-center font-mono">
               <div className="p-1.5 rounded-lg bg-white/40 dark:bg-black/20">
                 <span className="text-[10px] text-zinc-400 block">إجمالي المحالين</span>
                 <strong className="text-xs font-bold text-purple-400">{networkStats.totalTier1} عميل</strong>
@@ -441,7 +441,7 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
 
         {/* 🔍 3. Filter & Search Controls for Tier 1 Referees */}
         <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+          <div className="flex items-center gap-2 w-full sm:w-auto sm:flex-1 sm:min-w-[220px]">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
               <input
@@ -463,7 +463,7 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setStatusFilter('all')}
@@ -516,18 +516,18 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
                 className="p-4 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] hover:border-purple-500/40 transition-all space-y-3"
               >
                 {/* Node Header */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center font-black text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center font-black text-xs shrink-0">
                       {item.customer.name ? item.customer.name[0] : 'U'}
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <h6 className="font-bold text-xs text-zinc-900 dark:text-zinc-100">
+                        <h6 className="font-bold text-xs text-zinc-900 dark:text-zinc-100 truncate">
                           {item.customer.name}
                         </h6>
                         <span
-                          className={`w-2 h-2 rounded-full ${
+                          className={`w-2 h-2 rounded-full shrink-0 ${
                             item.isActive ? 'bg-emerald-500' : 'bg-zinc-400'
                           }`}
                           title={item.isActive ? 'عميل نشط ولديه شحن' : 'لم يقم بالشحن بعد'}
@@ -551,7 +551,7 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-end gap-1">
+                  <div className="flex flex-col items-end gap-1 shrink-0">
                     <span className="text-[10px] text-zinc-400">
                       انضم: {formatDate(item.customer.referralLinkedAt || item.customer.createdAt)}
                     </span>
@@ -573,7 +573,7 @@ export const CustomerReferralNetwork: React.FC<CustomerReferralNetworkProps> = (
                 </div>
 
                 {/* Metrics 3-Col */}
-                <div className="grid grid-cols-3 gap-2 text-center font-mono pt-1 border-t border-gray-200/60 dark:border-zinc-800">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center font-mono pt-1 border-t border-gray-200/60 dark:border-zinc-800">
                   <div className="p-2 rounded-xl bg-white dark:bg-[#18181B] space-y-0.5">
                     <span className="text-[10px] text-zinc-400 block">إجمالي الإنفاق</span>
                     <strong className="text-xs font-bold text-zinc-800 dark:text-zinc-200 block">

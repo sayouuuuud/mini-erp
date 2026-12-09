@@ -293,9 +293,9 @@ export const DealerPricingSimulator: React.FC = () => {
 
           {/* Deductions Matrix */}
           <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
-                <Percent className="w-4 h-4 text-purple-400" /> مصفوفة استقطاعات ومزايا التوزيع (Wholesale B%):
+                <Percent className="w-4 h-4 text-purple-400 shrink-0" /> مصفوفة استقطاعات ومزايا التوزيع (Wholesale B%):
               </span>
               <Badge variant="purple" size="sm">إجمالي B% = {totalWholesaleB.toFixed(1)}%</Badge>
             </div>
@@ -373,12 +373,12 @@ export const DealerPricingSimulator: React.FC = () => {
           {/* Final Wholesale Price Hero Box */}
           <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-500/20 via-orange-500/10 to-transparent border border-amber-500/30 text-center space-y-2">
             <span className="text-xs font-bold text-amber-500 flex items-center justify-center gap-1.5">
-              <Store className="w-4 h-4" /> سعر البيع بالجملة للتاجر (S_wholesale):
+              <Store className="w-4 h-4 shrink-0" /> سعر البيع بالجملة للتاجر (S_wholesale):
             </span>
             <div className="text-3xl sm:text-4xl font-black text-zinc-900 dark:text-zinc-100 font-mono">
               {formatCurrency(calculation.finalWholesalePriceEGP)}
             </div>
-            <div className="flex items-center justify-center gap-3 text-xs text-zinc-400">
+            <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-xs text-zinc-400">
               <span>يعادل تقريباً: ${calculation.finalWholesalePriceUSD} USDT</span>
               <span className="text-emerald-500 font-bold">
                 صافي ربح الشركة: +{formatCurrency(calculation.netRealizedProfitEGP)} ({calculation.netProfitMarginPercent}%)
@@ -388,9 +388,9 @@ export const DealerPricingSimulator: React.FC = () => {
 
           {/* Wholesale vs Retail Comparison Card */}
           <Card className="p-3.5 space-y-2.5 bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] text-xs">
-            <div className="flex items-center justify-between pb-2 border-b border-gray-200 dark:border-[#27272A]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200 dark:border-[#27272A]">
               <span className="font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-                <TrendingUp className="w-3.5 h-3.5 text-blue-400" /> مقارنة الجملة بسعر تجزئة الأفراد:
+                <TrendingUp className="w-3.5 h-3.5 text-blue-400 shrink-0" /> مقارنة الجملة بسعر تجزئة الأفراد:
               </span>
               <Badge variant="info" size="sm">ميزة التاجر</Badge>
             </div>
@@ -413,12 +413,12 @@ export const DealerPricingSimulator: React.FC = () => {
 
           {/* Financial Partition Breakdown */}
           <Card className="p-3.5 space-y-2 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] text-xs">
-            <div className="flex items-center justify-between pb-1.5 border-b border-gray-100 dark:border-[#27272A]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-gray-100 dark:border-[#27272A]">
               <span className="font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-amber-500" /> توزيع كل جنيه من سعر الجملة:
+                <Layers className="w-3.5 h-3.5 text-amber-500 shrink-0" /> توزيع كل جنيه من سعر الجملة:
               </span>
               <div className="flex items-center gap-1 text-[10px] text-emerald-500 font-bold">
-                <CheckCircle2 className="w-3 h-3" />
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
                 <span>توازن دقيق 100%</span>
               </div>
             </div>

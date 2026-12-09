@@ -170,7 +170,7 @@ export const MerchantsModule: React.FC<MerchantsModuleProps> = ({ initialMerchan
 
       {activeSubTab === 'invoices' && (
         <div className="space-y-4 animate-fade-in">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
               <Receipt className="w-4 h-4 text-orange-500" />
               <span>إدارة الفواتير التجارية المعتمدة</span>
@@ -191,7 +191,8 @@ export const MerchantsModule: React.FC<MerchantsModuleProps> = ({ initialMerchan
           </div>
 
           <Card className="overflow-hidden">
-            <table className="w-full text-right text-xs">
+            <div className="w-full overflow-x-auto" role="region" aria-label="جدول قابل للتمرير أفقيًا" tabIndex={0}>
+            <table className="w-full min-w-[640px] text-right text-xs">
               <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A] font-bold">
                 <tr>
                   <th className="p-3">رقم الفاتورة</th>
@@ -227,6 +228,7 @@ export const MerchantsModule: React.FC<MerchantsModuleProps> = ({ initialMerchan
                 ))}
               </tbody>
             </table>
+            </div>
           </Card>
         </div>
       )}

@@ -390,13 +390,13 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveTab(tab.id as FinanceTabType)}
-                  className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
+                  className={`px-3.5 py-2 rounded-xl transition-all flex items-center gap-2 shrink-0 whitespace-nowrap cursor-pointer ${
                     isActive
                       ? 'bg-orange-500 text-white shadow-xs font-black'
                       : 'text-zinc-400 hover:text-zinc-200 hover:bg-gray-100 dark:hover:bg-[#202024]'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-4 h-4 shrink-0" />
                   <span>{tab.label}</span>
                   {tab.badge && (
                     <span
@@ -555,7 +555,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100 dark:border-[#27272A]">
+          <div className="flex items-center justify-end flex-wrap gap-3 pt-3 border-t border-gray-100 dark:border-[#27272A]">
             <Button type="button" variant="outline" onClick={() => setIsVaultModalOpen(false)}>
               إلغاء
             </Button>
@@ -588,7 +588,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-zinc-400 mb-1">المبلغ (ج.م) *</label>
               <input
@@ -621,7 +621,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-zinc-400 mb-1">طريقة السداد</label>
               <input
@@ -658,7 +658,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
             </label>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100 dark:border-[#27272A]">
+          <div className="flex items-center justify-end flex-wrap gap-3 pt-3 border-t border-gray-100 dark:border-[#27272A]">
             <Button type="button" variant="outline" onClick={() => setIsExpenseModalOpen(false)}>
               إلغاء
             </Button>
@@ -691,7 +691,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-zinc-400 mb-1">رقم الهاتف</label>
               <input
@@ -716,7 +716,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-zinc-400 mb-1">إجمالي المبلغ (ج.م) *</label>
               <input
@@ -752,7 +752,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100 dark:border-[#27272A]">
+          <div className="flex items-center justify-end flex-wrap gap-3 pt-3 border-t border-gray-100 dark:border-[#27272A]">
             <Button type="button" variant="outline" onClick={() => setIsDebtModalOpen(false)}>
               إلغاء
             </Button>

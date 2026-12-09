@@ -456,7 +456,7 @@ export function SourceConfigModal({
                     تعرّف تلقائي على حقول JSON
                   </label>
                   {!draft.autoDetect && (
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {Object.entries({
                         items: "مسار القائمة",
                         id: "رقم المنتج",
@@ -573,7 +573,7 @@ export function SourceConfigModal({
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-zinc-200 dark:border-zinc-800">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-zinc-200 dark:border-zinc-800">
           <Button
             type="button"
             variant="outline"

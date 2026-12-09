@@ -216,26 +216,26 @@ export const DepositVoucherModal: React.FC<DepositVoucherModalProps> = ({
         /* PRINTABLE VOUCHER RECEIPT VIEW                                      */
         /* =================================================================== */
         <div className="space-y-4 text-right text-xs">
-          <div className="p-6 rounded-2xl bg-white dark:bg-[#18181B] border-2 border-dashed border-orange-500/40 space-y-4 font-mono shadow-sm print:border-black">
+          <div className="p-3.5 sm:p-6 rounded-2xl bg-white dark:bg-[#18181B] border-2 border-dashed border-orange-500/40 space-y-4 font-mono shadow-sm print:border-black">
             {/* Voucher Header */}
-            <div className="flex items-center justify-between border-b pb-3 border-gray-200 dark:border-zinc-800">
+            <div className="flex items-center justify-between flex-wrap gap-2 border-b pb-3 border-gray-200 dark:border-zinc-800">
               <div>
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-emerald-500" />
+                  <ShieldCheck className="w-5 h-5 text-emerald-500 shrink-0" />
                   <h3 className="font-black text-sm text-zinc-900 dark:text-zinc-100">
                     سند إيداع مالي رسمي — NZM JKR Top Up
                   </h3>
                 </div>
                 <span className="text-[10px] text-zinc-400">معتمد في السجلات المالية ودفتر الأستاذ (Ledger)</span>
               </div>
-              <div className="text-left">
+              <div className="text-right sm:text-left">
                 <span className="text-xs font-black text-orange-500 block">#{createdVoucherData.voucherNumber}</span>
                 <span className="text-[10px] text-zinc-400">{formatDateTime(createdVoucherData.createdAt)}</span>
               </div>
             </div>
 
             {/* Voucher Details Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-[11px]">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px]">
               <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-zinc-900/60 border border-gray-100 dark:border-zinc-800">
                 <span className="text-[10px] text-zinc-400 block">المحفظة المودع إليها:</span>
                 <strong className="text-zinc-900 dark:text-zinc-100 font-bold block mt-0.5">
@@ -284,7 +284,7 @@ export const DepositVoucherModal: React.FC<DepositVoucherModalProps> = ({
             )}
 
             {/* Signature & Stamp Boxes */}
-            <div className="pt-4 border-t border-gray-200 dark:border-zinc-800 grid grid-cols-2 gap-4 text-center text-[10px] text-zinc-400">
+            <div className="pt-4 border-t border-gray-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-4 text-center text-[10px] text-zinc-400">
               <div className="p-3 border border-dashed border-gray-300 dark:border-zinc-700 rounded-xl h-16 flex flex-col justify-between">
                 <span>توقيع أمين الصندوق / المحاسب</span>
                 <strong className="text-zinc-700 dark:text-zinc-300">{createdVoucherData.performedBy}</strong>
@@ -297,7 +297,7 @@ export const DepositVoucherModal: React.FC<DepositVoucherModalProps> = ({
           </div>
 
           {/* Action Controls */}
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
             <Button variant="outline" size="sm" onClick={onClose}>
               إغلاق
             </Button>
@@ -317,7 +317,7 @@ export const DepositVoucherModal: React.FC<DepositVoucherModalProps> = ({
         /* =================================================================== */
         <form onSubmit={handleSubmit} className="space-y-4 text-right text-xs">
           {/* Voucher Type Tabs */}
-          <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 dark:bg-zinc-800/80 rounded-xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1 bg-gray-100 dark:bg-zinc-800/80 rounded-xl">
             <button
               type="button"
               onClick={() => setVoucherType('operating_cash')}
@@ -346,7 +346,7 @@ export const DepositVoucherModal: React.FC<DepositVoucherModalProps> = ({
           </div>
 
           {/* Top Info Banner */}
-          <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-500 flex items-center justify-between">
+          <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-500 flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 shrink-0" />
               <span className="font-bold">رقم السند التلقائي: <strong>#{voucherNumber}</strong></span>

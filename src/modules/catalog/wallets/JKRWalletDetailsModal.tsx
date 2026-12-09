@@ -585,13 +585,13 @@ export const JKRWalletDetailsModal: React.FC<JKRWalletDetailsModalProps> = ({
       <div className="space-y-4 text-right text-xs">
         {/* Top Header Card */}
         <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className={`p-3 rounded-2xl ${isPoints ? 'bg-orange-500/10 text-orange-500' : 'bg-blue-500/10 text-blue-500'}`}>
+          <div className="flex flex-wrap items-start sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={`p-3 rounded-2xl shrink-0 ${isPoints ? 'bg-orange-500/10 text-orange-500' : 'bg-blue-500/10 text-blue-500'}`}>
                 {isPoints ? <Coins className="w-6 h-6" /> : <Wallet className="w-6 h-6" />}
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-base font-black text-zinc-900 dark:text-zinc-100">
                     {walletData.name}
                   </h3>
@@ -603,7 +603,7 @@ export const JKRWalletDetailsModal: React.FC<JKRWalletDetailsModalProps> = ({
                     {walletData.type === 'MAIN' ? 'محفظة رئيسية 💵' : `محفظة فرعية [${walletData.pointType || 'نقاط'}] 💎`}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-[10px] text-zinc-400 mt-1">
+                <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400 mt-1">
                   <span>تاريخ الإنشاء: {new Date(walletData.createdAt).toLocaleDateString('ar-EG')}</span>
                   <span>•</span>
                   <span>المسؤول: {walletData.createdBy || 'النظام'}</span>
@@ -612,7 +612,7 @@ export const JKRWalletDetailsModal: React.FC<JKRWalletDetailsModalProps> = ({
             </div>
 
             {/* Status Badge */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className={`px-2.5 py-1 rounded-xl text-xs font-bold border flex items-center gap-1 ${
                 walletData.status === 'FROZEN'
                   ? 'bg-rose-500/10 text-rose-500 border-rose-500/30'
@@ -815,8 +815,8 @@ export const JKRWalletDetailsModal: React.FC<JKRWalletDetailsModalProps> = ({
                           : 'bg-white dark:bg-[#18181B] border-gray-200 dark:border-[#27272A] hover:border-orange-500/40 shadow-xs'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="p-1 rounded-lg bg-orange-500/10 text-orange-500 font-mono font-bold text-[10px]">
                             #{idx + 1} {lot.lotNumber}
                           </span>
@@ -1050,7 +1050,7 @@ export const JKRWalletDetailsModal: React.FC<JKRWalletDetailsModalProps> = ({
 
               {/* Search Bar & Action Reset Row */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-gray-200/60 dark:border-[#27272A]/60">
-                <div className="relative flex-1 min-w-[240px]">
+                <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[240px]">
                   <Search className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400" />
                   <input
                     type="text"
@@ -1070,7 +1070,7 @@ export const JKRWalletDetailsModal: React.FC<JKRWalletDetailsModalProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-mono text-zinc-500">
                     عرض <strong>{transactions.length}</strong> من إجمالي <strong>{rawTransactions.length}</strong> حركة
                   </span>
@@ -1128,8 +1128,8 @@ export const JKRWalletDetailsModal: React.FC<JKRWalletDetailsModalProps> = ({
                 )}
               </div>
             ) : (
-              <div className="max-h-[460px] overflow-y-auto border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xs">
-                <table className="w-full text-right text-xs">
+              <div className="max-h-[460px] overflow-y-auto overflow-x-auto w-full border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xs">
+                <table className="w-full min-w-[820px] text-right text-xs">
                   <thead className="bg-gray-100 dark:bg-[#18181B] font-black text-zinc-700 dark:text-zinc-200 sticky top-0 z-10 border-b border-gray-200 dark:border-[#27272A] backdrop-blur-md">
                     <tr>
                       <th className="p-3">التاريخ / الوقت</th>

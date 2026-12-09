@@ -218,13 +218,13 @@ export const BudgetHunterModal: React.FC<BudgetHunterModalProps> = ({
                     key={product.id}
                     className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/30 flex items-center justify-between gap-3 shadow-xs hover:border-emerald-500 transition-all"
                   >
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm">{game.icon}</span>
-                        <span className="font-bold text-zinc-900 dark:text-zinc-100">{product.name}</span>
+                    <div className="space-y-0.5 min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm shrink-0">{game.icon}</span>
+                        <span className="font-bold text-zinc-900 dark:text-zinc-100 truncate">{product.name}</span>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-zinc-400">
-                        <span>{game.name}</span>
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
+                        <span className="truncate">{game.name}</span>
                         <span>•</span>
                         <span className="text-emerald-500 font-bold font-mono">
                           {formatCurrency(effectivePrice)}
@@ -242,7 +242,7 @@ export const BudgetHunterModal: React.FC<BudgetHunterModalProps> = ({
                           onSelectProduct(product, game, ticketType === 'first_shipping');
                           onClose();
                         }}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-xs font-bold"
+                        className="bg-emerald-600 hover:bg-emerald-700 text-xs font-bold shrink-0"
                       >
                         إضافة
                       </Button>
@@ -276,12 +276,12 @@ export const BudgetHunterModal: React.FC<BudgetHunterModalProps> = ({
                     key={product.id}
                     className="p-3 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] flex items-center justify-between gap-3 shadow-xs hover:border-blue-500 transition-all"
                   >
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm">{game.icon}</span>
-                        <span className="font-bold text-zinc-900 dark:text-zinc-100">{product.name}</span>
+                    <div className="space-y-0.5 min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm shrink-0">{game.icon}</span>
+                        <span className="font-bold text-zinc-900 dark:text-zinc-100 truncate">{product.name}</span>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
                         <span className="text-blue-500 font-bold font-mono">
                           {formatCurrency(effectivePrice)}
                         </span>
@@ -302,7 +302,7 @@ export const BudgetHunterModal: React.FC<BudgetHunterModalProps> = ({
                           onSelectProduct(product, game, ticketType === 'first_shipping');
                           onClose();
                         }}
-                        className="text-xs font-bold"
+                        className="text-xs font-bold shrink-0"
                       >
                         إضافة
                       </Button>
@@ -336,12 +336,12 @@ export const BudgetHunterModal: React.FC<BudgetHunterModalProps> = ({
                     key={product.id}
                     className="p-3 rounded-xl bg-white dark:bg-[#18181B] border border-purple-500/20 flex items-center justify-between gap-3 shadow-xs hover:border-purple-500 transition-all"
                   >
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm">{game.icon}</span>
-                        <span className="font-bold text-zinc-900 dark:text-zinc-100">{product.name}</span>
+                    <div className="space-y-0.5 min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm shrink-0">{game.icon}</span>
+                        <span className="font-bold text-zinc-900 dark:text-zinc-100 truncate">{product.name}</span>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
                         <span className="text-purple-400 font-bold font-mono">
                           {formatCurrency(effectivePrice)}
                         </span>
@@ -362,7 +362,7 @@ export const BudgetHunterModal: React.FC<BudgetHunterModalProps> = ({
                           onSelectProduct(product, game, ticketType === 'first_shipping');
                           onClose();
                         }}
-                        className="text-xs font-bold text-purple-400 hover:bg-purple-500 hover:text-white"
+                        className="text-xs font-bold text-purple-400 hover:bg-purple-500 hover:text-white shrink-0"
                       >
                         إضافة
                       </Button>

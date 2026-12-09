@@ -130,7 +130,7 @@ export const FinanceDebts: React.FC<FinanceDebtsProps> = ({
         </Card>
 
         <Card className="p-5 flex flex-col justify-between border-gray-200 dark:border-[#27272A]">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between flex-wrap gap-2">
             <span className="text-xs font-bold text-zinc-400">عدد سجلات الديون:</span>
             <Button
               variant="primary"
@@ -193,9 +193,9 @@ export const FinanceDebts: React.FC<FinanceDebtsProps> = ({
 
       {/* Debts Table */}
       <Card className="p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-            <Scale className="w-4 h-4 text-purple-500" />
+            <Scale className="w-4 h-4 text-purple-500 shrink-0" />
             سجل الديون والمستحقات والأقساط (Debts Ledger)
           </h3>
           <span className="text-xs text-zinc-400 font-bold">
@@ -203,8 +203,8 @@ export const FinanceDebts: React.FC<FinanceDebtsProps> = ({
           </span>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-          <table className="w-full text-xs text-right">
+        <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+          <table className="w-full min-w-[680px] text-xs text-right">
             <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
               <tr>
                 <th className="p-3">الطرف / العميل</th>
@@ -339,7 +339,7 @@ export const FinanceDebts: React.FC<FinanceDebtsProps> = ({
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A]">
+            <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A]">
               <Button variant="outline" type="button" onClick={() => setSelectedDebtForPayment(null)}>
                 إلغاء
               </Button>
@@ -361,8 +361,8 @@ export const FinanceDebts: React.FC<FinanceDebtsProps> = ({
           maxWidth="md"
         >
           <div className="space-y-3 text-xs text-right">
-            <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-              <table className="w-full text-xs text-right">
+            <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+              <table className="w-full min-w-[440px] text-xs text-right">
                 <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
                   <tr>
                     <th className="p-2.5">تاريخ الدفعة</th>

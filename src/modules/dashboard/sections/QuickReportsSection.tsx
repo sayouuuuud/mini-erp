@@ -63,21 +63,22 @@ export const QuickReportsSection: React.FC<QuickReportsSectionProps> = ({
   ];
 
   return (
-    <Card className="p-5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 space-y-5">
+    <Card className="p-4 sm:p-5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-100 dark:border-zinc-800 pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2.5 rounded-2xl bg-zinc-500/10 text-zinc-600 dark:text-zinc-300 border border-zinc-500/30">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 dark:border-zinc-800 pb-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-2.5 rounded-2xl bg-zinc-500/10 text-zinc-600 dark:text-zinc-300 border border-zinc-500/30 shrink-0">
             <FileText className="w-5 h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">التقارير السريعة والتصدير المباشر</h3>
-            <span className="text-[10px] text-zinc-400">توليد تقارير رسمية جاهزة للطباعة، PDF، و Excel بدقة متناهية</span>
+            <span className="text-[10px] text-zinc-400 block">توليد تقارير رسمية جاهزة للطباعة، PDF، و Excel بدقة متناهية</span>
           </div>
         </div>
         <button
+          type="button"
           onClick={() => onNavigate?.('reports')}
-          className="text-xs font-bold text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer flex items-center gap-0.5"
+          className="text-xs font-bold text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer flex items-center gap-0.5 shrink-0 whitespace-nowrap"
         >
           مركز التقارير المتقدم <ArrowUpRight className="w-3 h-3" />
         </button>
@@ -92,7 +93,7 @@ export const QuickReportsSection: React.FC<QuickReportsSectionProps> = ({
             className="p-3.5 rounded-2xl bg-gray-50 dark:bg-zinc-900/40 border border-gray-100 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-700 transition-all cursor-pointer group flex flex-col justify-between space-y-3"
           >
             <div>
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <div className="p-2 rounded-xl bg-white dark:bg-zinc-800 border border-gray-100 dark:border-zinc-700/50 shadow-sm group-hover:scale-105 transition-transform">
                   {card.icon}
                 </div>
@@ -108,7 +109,7 @@ export const QuickReportsSection: React.FC<QuickReportsSectionProps> = ({
               </p>
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-gray-200/50 dark:border-zinc-800/80 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-200/50 dark:border-zinc-800/80 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
               <span className="flex items-center gap-1 group-hover:underline">
                 <Printer className="w-3 h-3 text-zinc-400" /> معاينة وطباعة
               </span>

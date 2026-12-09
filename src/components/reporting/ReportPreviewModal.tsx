@@ -76,14 +76,14 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
   const modalContent = (
     <div className="fixed inset-0 z-[99999] flex flex-col bg-black/85 backdrop-blur-md animate-fade-in text-right">
       {/* 🛠️ Top Preview Toolbar (Adobe / Chrome PDF Style) */}
-      <div className="h-16 px-4 bg-[#141417] border-b border-[#27272A] flex items-center justify-between gap-3 text-white shrink-0">
-        <div className="flex items-center gap-3 overflow-hidden">
+      <div className="min-h-16 py-2 px-3 sm:px-4 bg-[#141417] border-b border-[#27272A] flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-white shrink-0">
+        <div className="flex items-center gap-2.5 overflow-hidden min-w-0 flex-1">
           <div className="p-2 rounded-xl bg-orange-500/10 text-orange-500 border border-orange-500/20 shrink-0">
             <FileText className="w-5 h-5" />
           </div>
-          <div className="overflow-hidden">
+          <div className="overflow-hidden min-w-0">
             <h3 className="text-sm font-bold text-zinc-100 truncate">{documentData.title}</h3>
-            <span className="text-[11px] text-zinc-400 font-mono">
+            <span className="text-[11px] text-zinc-400 font-mono block truncate">
               رقم المستند: {documentData.id} • {documentData.periodLabel}
             </span>
           </div>
@@ -119,13 +119,13 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
         </div>
 
         {/* Export & Print Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto sm:gap-2">
           <Button
             variant="outline"
             size="sm"
             icon={<FileSpreadsheet className="w-4 h-4 text-emerald-400" />}
             onClick={handleExcel}
-            className="hidden sm:inline-flex"
+            className="inline-flex"
           >
             Excel
           </Button>
@@ -135,7 +135,7 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
             size="sm"
             icon={<FileText className="w-4 h-4 text-blue-400" />}
             onClick={handleCSV}
-            className="hidden sm:inline-flex"
+            className="inline-flex"
           >
             CSV
           </Button>
@@ -154,6 +154,7 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
             onClick={onClose}
             className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
             title="إغلاق المعاينة"
+            aria-label="إغلاق المعاينة"
           >
             <X className="w-5 h-5" />
           </button>
@@ -161,17 +162,17 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
       </div>
 
       {/* 📄 Paper Viewport Canvas */}
-      <div className="flex-1 overflow-auto p-4 sm:p-8 flex justify-center items-start bg-[#0d0d0f] scrollbar-thin">
+      <div className="flex-1 overflow-auto p-2.5 sm:p-8 bg-[#0d0d0f] scrollbar-thin">
         <div
           style={{
             transform: `scale(${zoom / 100})`,
             transformOrigin: 'top center',
             transition: 'transform 0.15s ease-out'
           }}
-          className="w-full max-w-[850px] bg-white text-zinc-900 rounded-lg shadow-2xl p-8 sm:p-12 space-y-6 border border-zinc-200"
+          className="mx-auto w-full max-w-[850px] bg-white text-zinc-900 rounded-lg shadow-2xl p-3 sm:p-8 md:p-12 space-y-6 border border-zinc-200"
         >
           {/* Header */}
-          <div className="flex items-center justify-between pb-4 border-b-2 border-orange-500">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b-2 border-orange-500">
             <div className="flex items-center gap-3">
               {config.showLogo && (
                 <div className="px-3.5 py-1.5 rounded-xl bg-black border border-orange-500 text-orange-500 font-black text-lg tracking-wider">
@@ -184,7 +185,7 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
               </div>
             </div>
 
-            <div className="text-left font-mono text-[11px] text-zinc-600 space-y-0.5">
+            <div className="text-right sm:text-left font-mono text-[11px] text-zinc-600 space-y-0.5">
               <div><strong>رقم التقرير:</strong> {documentData.id}</div>
               <div><strong>تاريخ الإصدار:</strong> {documentData.issueDate}</div>
               <div><strong>الفترة:</strong> {documentData.periodLabel}</div>
@@ -200,7 +201,7 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
 
           {/* Meta Details */}
           {documentData.metaDetails && documentData.metaDetails.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs">
               {documentData.metaDetails.map((m, idx) => (
                 <div key={idx} className="space-x-1">
                   <span className="font-bold text-zinc-500 ml-1">{m.label}:</span>
@@ -241,8 +242,8 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
                   <span>📌 {table.title}</span>
                 </h4>
               )}
-              <div className="overflow-hidden border border-zinc-300 rounded-lg">
-                <table className="w-full text-xs text-right border-collapse">
+              <div className="overflow-x-auto w-full border border-zinc-300 rounded-lg">
+                <table className="w-full min-w-[480px] text-xs text-right border-collapse">
                   <thead>
                     <tr className="bg-zinc-800 text-white font-bold">
                       {table.columns.map((c, cIdx) => (
@@ -303,9 +304,9 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
 
           {/* Signatures */}
           {documentData.signatories && documentData.signatories.length > 0 && (
-            <div className="pt-6 border-t border-zinc-300 flex items-center justify-between text-center text-xs">
+            <div className="pt-6 border-t border-zinc-300 grid grid-cols-1 sm:grid-cols-3 gap-6 text-center text-xs">
               {documentData.signatories.map((sig, sIdx) => (
-                <div key={sIdx} className="w-1/3 space-y-8">
+                <div key={sIdx} className="space-y-8">
                   <span className="font-bold text-zinc-700 block">{sig.title}</span>
                   <div className="border-b border-dotted border-zinc-400 w-3/4 mx-auto" />
                   <span className="text-[11px] text-zinc-500 font-mono">{sig.name}</span>
@@ -315,7 +316,7 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
           )}
 
           {/* Footer */}
-          <div className="pt-4 border-t border-zinc-200 flex items-center justify-between text-[10px] text-zinc-500">
+          <div className="pt-4 border-t border-zinc-200 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-500">
             <span>تم إنشاء التقرير رسمياً بواسطة NZM JKR TOP UP ERP — جميع الحقوق محفوظة</span>
             <span>{config.showPageNumbers ? 'صفحة 1 من 1' : ''}</span>
           </div>

@@ -103,7 +103,7 @@ export const JKRWalletCreateModal: React.FC<JKRWalletCreateModalProps> = ({
           <label className="block font-black text-zinc-900 dark:text-zinc-100 mb-2">
             اختر نوع المحفظة *
           </label>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => setWalletType('MAIN')}
@@ -308,7 +308,7 @@ export const JKRWalletCreateModal: React.FC<JKRWalletCreateModalProps> = ({
         </div>
 
         {/* Active Toggle */}
-        <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex items-center justify-between">
+        <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-2">
           <div>
             <strong className="block text-zinc-900 dark:text-zinc-100">حالة تشغيل المحفظة</strong>
             <span className="text-[10px] text-zinc-400">المحفظة المعطلة لا تستهلك أي نقاط في التذاكر</span>
@@ -327,7 +327,7 @@ export const JKRWalletCreateModal: React.FC<JKRWalletCreateModalProps> = ({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             إلغاء
           </Button>

@@ -286,9 +286,9 @@ export const JKRWalletTransactionsTab: React.FC<JKRWalletTransactionsTabProps> =
       {/* Top Header Card */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-black text-sm text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-orange-500" />
+              <FileText className="w-4 h-4 text-orange-500 shrink-0" />
               حركات المحافظ (Wallet Transactions) — سجل العمليات المحاسبي
             </h3>
             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
@@ -337,7 +337,7 @@ export const JKRWalletTransactionsTab: React.FC<JKRWalletTransactionsTabProps> =
         ))}
 
         {datePreset === 'custom' && (
-          <div className="flex items-center gap-2 mr-2 bg-white dark:bg-[#18181B] p-1.5 rounded-lg border border-orange-500/30 font-mono">
+          <div className="flex flex-wrap items-center gap-2 sm:mr-2 w-full sm:w-auto bg-white dark:bg-[#18181B] p-1.5 rounded-lg border border-orange-500/30 font-mono">
             <span className="text-[10px] text-zinc-400">من:</span>
             <input
               type="date"
@@ -462,7 +462,7 @@ export const JKRWalletTransactionsTab: React.FC<JKRWalletTransactionsTabProps> =
       </div>
 
       {/* Quick Toggle Flags Bar */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => setLossesOnly(!lossesOnly)}
@@ -545,7 +545,7 @@ export const JKRWalletTransactionsTab: React.FC<JKRWalletTransactionsTabProps> =
         </div>
       ) : (
         <div className="border border-gray-200 dark:border-[#27272A] rounded-2xl overflow-hidden shadow-xs bg-white dark:bg-[#18181B]">
-          <div className="overflow-x-auto max-h-[560px]">
+          <div className="overflow-x-auto w-full max-h-[560px]">
             <table className="w-full text-right text-[11px] font-mono border-collapse whitespace-nowrap">
               <thead className="bg-gray-100/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 font-bold sticky top-0 z-10 backdrop-blur-xs">
                 <tr>

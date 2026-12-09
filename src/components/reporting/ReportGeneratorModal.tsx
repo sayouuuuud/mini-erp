@@ -181,7 +181,7 @@ export const ReportGeneratorModal: React.FC<ReportGeneratorModalProps> = ({
         <div className="space-y-4 text-right text-xs">
           {/* 1. Date Range & Presets */}
           <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
                 <Calendar className="w-4 h-4 text-orange-500" /> الفترة الزمنية للتقرير:
               </span>
@@ -241,9 +241,9 @@ export const ReportGeneratorModal: React.FC<ReportGeneratorModalProps> = ({
           </div>
 
           {/* 2. Report Type: Summary vs Detailed */}
-          <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex items-center justify-between">
+          <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold text-zinc-900 dark:text-zinc-100">نوع التقرير المولد:</span>
-            <div className="flex items-center gap-4 font-bold">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 font-bold">
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="radio"
@@ -349,7 +349,7 @@ export const ReportGeneratorModal: React.FC<ReportGeneratorModalProps> = ({
 
           {/* 4. Action Buttons */}
           <div className="flex items-center justify-between gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A] flex-wrap">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -370,7 +370,7 @@ export const ReportGeneratorModal: React.FC<ReportGeneratorModalProps> = ({
               </Button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={onClose}>
                 إلغاء
               </Button>

@@ -46,7 +46,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete, isReady 
   return (
     <div
       onClick={handleFinish}
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#000000] text-white transition-all duration-300 select-none cursor-pointer ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#000000] text-white transition-all duration-300 select-none cursor-pointer overflow-hidden px-4 ${
         fade ? 'opacity-0 scale-95 pointer-events-none' : 'opacity-100 scale-100'
       }`}
       dir="ltr"

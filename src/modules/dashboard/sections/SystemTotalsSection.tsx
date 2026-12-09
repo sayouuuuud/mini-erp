@@ -73,21 +73,22 @@ export const SystemTotalsSection: React.FC<SystemTotalsSectionProps> = ({
   ];
 
   return (
-    <Card className="p-5 bg-white dark:bg-[#18181B] border border-emerald-500/20 space-y-5">
+    <Card className="p-4 sm:p-5 bg-white dark:bg-[#18181B] border border-emerald-500/20 space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-100 dark:border-zinc-800 pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2.5 rounded-2xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/30">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 dark:border-zinc-800 pb-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-2.5 rounded-2xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/30 shrink-0">
             <Landmark className="w-5 h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">الإجمالي النهائي والموقف المالي الشامل</h3>
-            <span className="text-[10px] text-zinc-400">تجميع محاسبي نهائي وموحد لكافة الأقسام والمصروفات دون أي ازدواجية في الحسابات</span>
+            <span className="text-[10px] text-zinc-400 block">تجميع محاسبي نهائي وموحد لكافة الأقسام والمصروفات دون أي ازدواجية في الحسابات</span>
           </div>
         </div>
         <button
+          type="button"
           onClick={() => onNavigate?.('finance')}
-          className="text-xs font-bold text-emerald-500 hover:text-emerald-400 cursor-pointer flex items-center gap-0.5"
+          className="text-xs font-bold text-emerald-500 hover:text-emerald-400 cursor-pointer flex items-center gap-0.5 shrink-0 whitespace-nowrap"
         >
           فتح الإدارة المالية <ArrowDownLeft className="w-3 h-3" />
         </button>
@@ -99,10 +100,10 @@ export const SystemTotalsSection: React.FC<SystemTotalsSectionProps> = ({
           <div
             key={kpi.id}
             onClick={() => onDrillDown?.(kpi.id, kpi.label, kpi.value)}
-            className="p-3 rounded-2xl bg-gray-50 dark:bg-zinc-900/50 border border-gray-100 dark:border-zinc-800 cursor-pointer hover:border-emerald-500/30 transition-all group"
+            className="p-3 rounded-2xl bg-gray-50 dark:bg-zinc-900/50 border border-gray-100 dark:border-zinc-800 cursor-pointer hover:border-emerald-500/30 transition-all group min-w-0"
           >
-            <div className="flex items-center gap-2 mb-1.5">
-              <div className={`p-1.5 rounded-lg ${kpi.bg}`} style={{ color: kpi.color }}>
+            <div className="flex items-center gap-2 mb-1.5 min-w-0">
+              <div className={`p-1.5 rounded-lg shrink-0 ${kpi.bg}`} style={{ color: kpi.color }}>
                 {kpi.icon}
               </div>
               <span className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 truncate">{kpi.label}</span>

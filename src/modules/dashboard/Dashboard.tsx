@@ -766,9 +766,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Smart KPI Grid (Fully Customizable, Reorderable, Resizable) */}
       <div>
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-orange-500" />
+            <Sparkles className="w-4 h-4 text-orange-500 shrink-0" />
             <span>مركز مؤشرات الأداء الحية (Smart KPI Dashboard)</span>
           </h2>
           <span className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -969,11 +969,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
         const status = percentage >= 80 ? 'safe' : percentage >= 50 ? 'warning' : 'deficit';
 
         return (
-          <Card className="p-5 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-orange-500" />
-                <div>
+          <Card className="p-4 sm:p-5 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-5 h-5 text-orange-500 shrink-0" />
+                <div className="min-w-0">
                   <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                     مؤشر نقطة التعادل الشهري (Break-even Indicator)
                   </h3>
@@ -983,7 +983,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <span
                   className={`px-3 py-1 rounded-full text-xs font-black flex items-center gap-1.5 ${
                     status === 'safe'
@@ -1008,7 +1008,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   style={{ width: `${percentage}%` }}
                 />
               </div>
-              <div className="flex items-center justify-between text-xs text-zinc-500 font-mono font-bold">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 font-mono font-bold">
                 <span>المنجز: {completedCount} طلب ({percentage}%)</span>
                 <span>التارجت الشهري: {target} طلب</span>
                 <span>المتبقي: {remaining} طلب</span>
@@ -1031,12 +1031,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         return (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Card className="p-4 bg-white dark:bg-[#18181B] flex items-center justify-between border border-gray-200 dark:border-[#27272A]">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-cyan-500/10 text-cyan-400">
+            <Card className="p-4 bg-white dark:bg-[#18181B] flex flex-wrap items-center justify-between gap-2 border border-gray-200 dark:border-[#27272A]">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2.5 rounded-xl bg-cyan-500/10 text-cyan-400 shrink-0">
                   <Clock className="w-5 h-5" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-zinc-400 font-bold block">متوسط سرعة تنفيذ الطلبات</span>
                   <strong className="text-base font-black font-mono text-cyan-400">{avgSpeed} دقيقة / طلب</strong>
                 </div>
@@ -1044,12 +1044,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <Badge variant="info" size="sm">⚡ سرعة فائقة</Badge>
             </Card>
 
-            <Card className="p-4 bg-white dark:bg-[#18181B] flex items-center justify-between border border-gray-200 dark:border-[#27272A]">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400">
+            <Card className="p-4 bg-white dark:bg-[#18181B] flex flex-wrap items-center justify-between gap-2 border border-gray-200 dark:border-[#27272A]">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400 shrink-0">
                   <Award className="w-5 h-5" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-zinc-400 font-bold block">مؤشر رضا الزبائن (CSAT Score)</span>
                   <strong className="text-base font-black font-mono text-amber-400">{avgRating} / 5.0 ⭐</strong>
                 </div>
@@ -1100,10 +1100,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         return (
           <Card className="p-4 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-[#27272A]">
-              <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-purple-400" />
-                <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100 dark:border-[#27272A]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Users className="w-5 h-5 text-purple-400 shrink-0" />
+                <div className="min-w-0">
                   <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                     🎯 رادار إعادة تنشيط العملاء الخاملين (30+ يوم بدون شحن)
                   </h3>
@@ -1121,17 +1121,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   key={cust.id}
                   className="p-3 rounded-xl bg-purple-500/5 border border-purple-500/20 space-y-2 text-xs"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-zinc-900 dark:text-zinc-100">{cust.name}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="font-bold text-zinc-900 dark:text-zinc-100 truncate">{cust.name}</span>
                     <span className="text-[10px] text-zinc-400 font-mono">{cust.phone}</span>
                   </div>
 
-                  <div className="text-[11px] text-zinc-500 flex items-center justify-between">
+                  <div className="text-[11px] text-zinc-500 flex flex-wrap items-center justify-between gap-1">
                     <span>إجمالي المشتريات السابقة:</span>
                     <strong className="font-mono text-zinc-300">{cust.totalSpent} ج</strong>
                   </div>
 
                   <button
+                    type="button"
                     onClick={() => handleCreateWinbackCoupon(cust)}
                     className="w-full py-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500 hover:text-white text-purple-400 text-[11px] font-bold transition-all"
                   >
@@ -1148,14 +1149,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* 1. Last 10 Tickets */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-              <Ticket className="w-4 h-4 text-orange-500" />
+              <Ticket className="w-4 h-4 text-orange-500 shrink-0" />
               <span>آخر 10 تذاكر شحن</span>
             </h3>
             <button
+              type="button"
               onClick={() => openTab({ id: 'tickets', title: 'التذاكر', section: 'tickets', iconType: 'tickets' as any })}
-              className="text-xs text-orange-500 hover:underline font-semibold"
+              className="text-xs text-orange-500 hover:underline font-semibold shrink-0"
             >
               عرض الكل
             </button>
@@ -1166,14 +1168,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div
                 key={t.id}
                 onClick={() => openTab({ id: 'tickets', title: 'تذاكر الشحن', section: 'tickets', iconType: 'tickets' as any })}
-                className="p-2.5 rounded-xl bg-gray-50/50 dark:bg-[#141417] flex items-center justify-between text-xs cursor-pointer hover:bg-orange-500/10 transition-colors"
+                className="p-2.5 rounded-xl bg-gray-50/50 dark:bg-[#141417] flex items-center justify-between gap-2 text-xs cursor-pointer hover:bg-orange-500/10 transition-colors"
                 title="انقر لفتح التذكرة في قسم التذاكر"
               >
-                <div>
-                  <span className="font-mono font-bold text-orange-500 block">{t.ticketNumber}</span>
-                  <span className="text-zinc-700 dark:text-zinc-300 font-bold">{t.customerName}</span>
+                <div className="min-w-0">
+                  <span className="font-mono font-bold text-orange-500 block truncate">{t.ticketNumber}</span>
+                  <span className="text-zinc-700 dark:text-zinc-300 font-bold block truncate">{t.customerName}</span>
                 </div>
-                <div className="text-left">
+                <div className="text-left shrink-0">
                   <span className="font-mono font-bold text-zinc-900 dark:text-zinc-100 block">{t.requiredAmount} ج</span>
                   <Badge variant={t.status === 'completed' ? 'success' : t.status === 'new' ? 'warning' : 'info'} size="sm">
                     {t.status}
@@ -1186,12 +1188,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* 2. Pending / Followup Tickets */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-amber-500" />
+              <Clock className="w-4 h-4 text-amber-500 shrink-0" />
               <span>التذاكر المعلقة (تحتاج متابعة)</span>
             </h3>
-            <span className="text-xs text-zinc-400">
+            <span className="text-xs text-zinc-400 shrink-0">
               {db.getTickets().filter(t => t.status === 'new' || t.status === 'in_progress' || t.status === 'problem').length} طلب
             </span>
           </div>
@@ -1201,14 +1203,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div
                 key={t.id}
                 onClick={() => openTab({ id: 'tickets', title: 'تذاكر الشحن', section: 'tickets', iconType: 'tickets' as any })}
-                className="p-2.5 rounded-xl bg-amber-500/5 border border-amber-500/20 flex items-center justify-between text-xs cursor-pointer hover:bg-amber-500/15 transition-colors"
+                className="p-2.5 rounded-xl bg-amber-500/5 border border-amber-500/20 flex items-center justify-between gap-2 text-xs cursor-pointer hover:bg-amber-500/15 transition-colors"
                 title="انقر لفتح التذكرة ومتابعتها"
               >
-                <div>
-                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">{t.gameProductName}</span>
-                  <span className="text-zinc-500 text-[11px]">ID: {t.playerGameId} • {t.customerPhone}</span>
+                <div className="min-w-0">
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block truncate">{t.gameProductName}</span>
+                  <span className="text-zinc-500 text-[11px] block truncate">ID: {t.playerGameId} • {t.customerPhone}</span>
                 </div>
-                <div className="text-left">
+                <div className="text-left shrink-0">
                   <Badge variant={t.status === 'problem' ? 'danger' : 'warning'} size="sm">
                     {t.status === 'problem' ? 'مشكلة' : 'معلقة'}
                   </Badge>
@@ -1220,12 +1222,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* 3. System Alerts: Wallets, Debts & Partner Warnings */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-500" />
+              <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
               <span>تنبيهات النظام الذكية</span>
             </h3>
-            <span className="text-xs text-rose-500 font-bold">نشطة</span>
+            <span className="text-xs text-rose-500 font-bold shrink-0">نشطة</span>
           </div>
 
           <Card className="overflow-hidden p-2 space-y-2 text-xs">

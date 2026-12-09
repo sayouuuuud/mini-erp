@@ -77,7 +77,7 @@ export const JKRWalletDeleteModal: React.FC<JKRWalletDeleteModalProps> = ({
             ملخص البيانات المرتبطة التي سيتم حذفها:
           </h4>
 
-          <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
             <div className="p-2 rounded-xl bg-white dark:bg-[#1A1A1E] border border-gray-100 dark:border-[#26262B]">
               <span className="text-zinc-400 block text-[10px]">اسم المحفظة:</span>
               <strong className="text-zinc-900 dark:text-zinc-100">{wallet.name}</strong>
@@ -148,7 +148,7 @@ export const JKRWalletDeleteModal: React.FC<JKRWalletDeleteModalProps> = ({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
           <Button
             type="button"
             variant="outline"

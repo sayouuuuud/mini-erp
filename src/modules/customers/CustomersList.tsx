@@ -1150,10 +1150,10 @@ export const CustomersList: React.FC<CustomersListProps> = ({ initialSelectedCus
     <div className="space-y-4 animate-fade-in text-right">
       <div className="space-y-4">
           {/* Top Type Tab Bar: الكل | عملاء | شركاء | محلات | مشاهير */}
-          <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] overflow-x-auto shadow-xs">
+          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xs">
             <button
               onClick={() => setSelectedTypeTab('all')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
                 selectedTypeTab === 'all'
                   ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -1165,7 +1165,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ initialSelectedCus
 
         <button
           onClick={() => setSelectedTypeTab('regular')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+          className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
             selectedTypeTab === 'regular'
               ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -1177,7 +1177,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ initialSelectedCus
 
         <button
           onClick={() => setSelectedTypeTab('partner')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+          className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
             selectedTypeTab === 'partner'
               ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -1189,7 +1189,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ initialSelectedCus
 
         <button
           onClick={() => setSelectedTypeTab('shop')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+          className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
             selectedTypeTab === 'shop'
               ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -1201,7 +1201,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ initialSelectedCus
 
         <button
           onClick={() => setSelectedTypeTab('influencer')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+          className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
             selectedTypeTab === 'influencer'
               ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -1217,7 +1217,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ initialSelectedCus
             setExpiredOnly(!expiredOnly);
             setCurrentPage(1);
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
+          className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
             expiredOnly
               ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
               : expiredCustomersCount > 0
@@ -1232,11 +1232,11 @@ export const CustomersList: React.FC<CustomersListProps> = ({ initialSelectedCus
       </div>
 
       {/* Search & Action Bar */}
-      <Card className="p-4">
+      <Card className="p-3 sm:p-4">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
           {/* Quick Search Input */}
-          <div className="flex items-center gap-2 flex-1">
-            <div className="relative flex-1">
+          <div className="flex flex-wrap items-center gap-2 flex-1">
+            <div className="relative w-full sm:w-auto sm:flex-1 min-w-[200px]">
               <Search className="w-4 h-4 text-zinc-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
               <input
                 ref={searchInputRef}
@@ -1253,6 +1253,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ initialSelectedCus
               size="sm"
               icon={<Filter className="w-4 h-4" />}
               onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
+              className="shrink-0"
             >
               فلاتر متاحة
             </Button>
@@ -1280,7 +1281,7 @@ export const CustomersList: React.FC<CustomersListProps> = ({ initialSelectedCus
 
               {/* Popover Card */}
               {isNoteFilterOpen && (
-                <div className="absolute top-12 right-0 z-50 w-72 sm:w-80 p-3 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xl shadow-black/10 space-y-2.5 animate-fade-in">
+                <div className="fixed inset-x-3 top-24 sm:inset-x-auto sm:absolute sm:top-12 sm:right-0 z-50 w-auto sm:w-80 max-w-[calc(100vw-24px)] p-3 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xl shadow-black/10 space-y-2.5 animate-fade-in">
                   <div className="flex items-center justify-between pb-1.5 border-b border-gray-100 dark:border-[#27272A]">
                     <span className="text-xs font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
                       <FileText className="w-3.5 h-3.5 text-orange-500" /> فلتر الملحوظة

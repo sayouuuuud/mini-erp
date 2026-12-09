@@ -105,9 +105,9 @@ export const CouponCheckerModal: React.FC<CouponCheckerModalProps> = ({ isOpen, 
           <div className="p-4 rounded-2xl border transition-all animate-fade-in space-y-3 bg-white dark:bg-[#18181B] border-gray-200 dark:border-[#27272A]">
             {validation.isValid ? (
               <div className="space-y-3">
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-xs">
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                     <span>الكوبون صالح ونشط ومطابق للشروط ✓</span>
                   </div>
                   <Badge variant="success" size="sm">
@@ -134,7 +134,7 @@ export const CouponCheckerModal: React.FC<CouponCheckerModalProps> = ({ isOpen, 
                 </div>
 
                 {/* Coupon Meta Details */}
-                <div className="grid grid-cols-2 gap-2 text-[11px] text-zinc-500">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-zinc-500">
                   <div>
                     <span>اللعبة المقيدة: </span>
                     <strong className="text-zinc-800 dark:text-zinc-200">

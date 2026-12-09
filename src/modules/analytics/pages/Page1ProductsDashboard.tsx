@@ -112,10 +112,11 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
           </div>
 
           {/* فلتر الفئات */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-1 sm:pb-0 text-xs">
             <button
+              type="button"
               onClick={() => setSelectedCategoryFilter('all')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all ${
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all shrink-0 whitespace-nowrap ${
                 selectedCategoryFilter === 'all'
                   ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs'
                   : 'bg-gray-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-gray-200'
@@ -124,8 +125,9 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
               الكل ({allClassified.length})
             </button>
             <button
+              type="button"
               onClick={() => setSelectedCategoryFilter('winning')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1 ${
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1 shrink-0 whitespace-nowrap ${
                 selectedCategoryFilter === 'winning'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20'
@@ -135,8 +137,9 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
               <span>الرابحة ({winningCount})</span>
             </button>
             <button
+              type="button"
               onClick={() => setSelectedCategoryFilter('ad_worthy')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1 ${
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1 shrink-0 whitespace-nowrap ${
                 selectedCategoryFilter === 'ad_worthy'
                   ? 'bg-purple-600 text-white shadow-xs'
                   : 'bg-purple-500/10 text-purple-600 hover:bg-purple-500/20'
@@ -146,8 +149,9 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
               <span>فرص الإعلانات ({adWorthyCount})</span>
             </button>
             <button
+              type="button"
               onClick={() => setSelectedCategoryFilter('losing')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1 ${
+              className={`px-3 py-1.5 rounded-xl font-bold transition-all flex items-center gap-1 shrink-0 whitespace-nowrap ${
                 selectedCategoryFilter === 'losing'
                   ? 'bg-rose-600 text-white shadow-xs'
                   : 'bg-rose-500/10 text-rose-600 hover:bg-rose-500/20'
@@ -180,7 +184,7 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <h4 className="text-xs font-black text-zinc-900 dark:text-zinc-100 line-clamp-1">
                       {item.productName}
                     </h4>
@@ -198,16 +202,16 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
                 </div>
 
                 {/* أرقام الباقة السريعة */}
-                <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-gray-50 dark:bg-zinc-800/50 text-[11px] font-mono text-center">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2 rounded-xl bg-gray-50 dark:bg-zinc-800/50 text-[11px] font-mono text-center">
+                  <div className="flex sm:block items-center justify-between px-1 sm:px-0">
                     <span className="text-[10px] text-zinc-400 block font-sans">تذاكر</span>
                     <span className="font-bold text-zinc-800 dark:text-zinc-200">{item.ticketsCount}</span>
                   </div>
-                  <div>
+                  <div className="flex sm:block items-center justify-between px-1 sm:px-0">
                     <span className="text-[10px] text-zinc-400 block font-sans">هامش %</span>
                     <span className="font-bold text-purple-500">{item.marginPercent}%</span>
                   </div>
-                  <div>
+                  <div className="flex sm:block items-center justify-between px-1 sm:px-0">
                     <span className="text-[10px] text-zinc-400 block font-sans">صافي الربح</span>
                     <span className="font-bold text-emerald-500">{formatCurrency(item.profit)}</span>
                   </div>
@@ -227,6 +231,7 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
                 {/* زر التحليل المباشر */}
                 {onAnalyzeProduct && (
                   <button
+                    type="button"
                     onClick={() => onAnalyzeProduct(item.gameName, item.productName)}
                     className="w-full py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-[11px] font-bold transition-all flex items-center justify-center gap-1"
                   >
@@ -243,7 +248,7 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
       {/* 3.1 القسم الأول: ترتيب الألعاب */}
       <div className="space-y-4 pt-4 border-t border-gray-200 dark:border-[#27272A]">
         <div className="flex items-center gap-2 px-1">
-          <div className="p-1.5 rounded-xl bg-orange-500/10 text-orange-500">
+          <div className="p-1.5 rounded-xl bg-orange-500/10 text-orange-500 shrink-0">
             <Gamepad2 className="w-5 h-5" />
           </div>
           <div>
@@ -273,8 +278,8 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
               <div className="p-3 border-b border-gray-100 dark:border-[#27272A] font-bold text-xs bg-gray-50/50 dark:bg-zinc-800/30">
                 جدول ترتيب الألعاب الأكثر طلباً
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full min-w-[480px] text-right text-xs">
                   <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
                     <tr>
                       <th className="p-2.5">اللعبة</th>
@@ -300,8 +305,9 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
                         </td>
                         <td className="p-2.5 text-center">
                           <button
+                            type="button"
                             onClick={() => setSelectedItem({ type: 'game', data: g })}
-                            className="p-1 px-2 rounded-lg bg-orange-500/10 hover:bg-orange-500 text-orange-600 hover:text-white transition-all text-[11px] font-bold"
+                            className="p-1 px-2 rounded-lg bg-orange-500/10 hover:bg-orange-500 text-orange-600 hover:text-white transition-all text-[11px] font-bold whitespace-nowrap"
                           >
                             عرض تفاصيل
                           </button>
@@ -329,8 +335,8 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
               <div className="p-3 border-b border-gray-100 dark:border-[#27272A] font-bold text-xs bg-gray-50/50 dark:bg-zinc-800/30">
                 جدول ترتيب الألعاب الأكثر ربحية
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full min-w-[480px] text-right text-xs">
                   <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
                     <tr>
                       <th className="p-2.5">اللعبة</th>
@@ -356,8 +362,9 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
                         </td>
                         <td className="p-2.5 text-center">
                           <button
+                            type="button"
                             onClick={() => setSelectedItem({ type: 'game', data: g })}
-                            className="p-1 px-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 hover:text-white transition-all text-[11px] font-bold"
+                            className="p-1 px-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 hover:text-white transition-all text-[11px] font-bold whitespace-nowrap"
                           >
                             عرض تفاصيل
                           </button>
@@ -375,7 +382,7 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
       {/* 3.2 القسم الثاني: ترتيب المنتجات */}
       <div className="space-y-4 pt-4 border-t border-gray-200 dark:border-[#27272A]">
         <div className="flex items-center gap-2 px-1">
-          <div className="p-1.5 rounded-xl bg-purple-500/10 text-purple-500">
+          <div className="p-1.5 rounded-xl bg-purple-500/10 text-purple-500 shrink-0">
             <Package className="w-5 h-5" />
           </div>
           <div>
@@ -404,8 +411,8 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
               <div className="p-3 border-b border-gray-100 dark:border-[#27272A] font-bold text-xs bg-gray-50/50 dark:bg-zinc-800/30">
                 جدول أكثر المنتجات مبيعاً
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full min-w-[480px] text-right text-xs">
                   <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
                     <tr>
                       <th className="p-2.5">المنتج</th>
@@ -426,6 +433,7 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
                         <td className="p-2.5 font-mono text-emerald-500 font-bold">{formatCurrency(p.profit)}</td>
                         <td className="p-2.5 text-center">
                           <button
+                            type="button"
                             onClick={() => {
                               if (onAnalyzeProduct) {
                                 onAnalyzeProduct(p.gameName, p.productName);
@@ -433,7 +441,7 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
                                 setSelectedItem({ type: 'product', data: p });
                               }
                             }}
-                            className="p-1 px-2 rounded-lg bg-purple-500/10 hover:bg-purple-500 text-purple-600 hover:text-white transition-all text-[11px] font-bold"
+                            className="p-1 px-2 rounded-lg bg-purple-500/10 hover:bg-purple-500 text-purple-600 hover:text-white transition-all text-[11px] font-bold whitespace-nowrap"
                           >
                             عرض تفاصيل
                           </button>
@@ -461,8 +469,8 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
               <div className="p-3 border-b border-gray-100 dark:border-[#27272A] font-bold text-xs bg-gray-50/50 dark:bg-zinc-800/30">
                 جدول أكثر المنتجات ربحية
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full min-w-[480px] text-right text-xs">
                   <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
                     <tr>
                       <th className="p-2.5">المنتج</th>
@@ -483,6 +491,7 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
                         <td className="p-2.5 font-mono font-bold text-purple-500">{p.marginPercent}%</td>
                         <td className="p-2.5 text-center">
                           <button
+                            type="button"
                             onClick={() => {
                               if (onAnalyzeProduct) {
                                 onAnalyzeProduct(p.gameName, p.productName);
@@ -490,7 +499,7 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
                                 setSelectedItem({ type: 'product', data: p });
                               }
                             }}
-                            className="p-1 px-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 hover:text-white transition-all text-[11px] font-bold"
+                            className="p-1 px-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 hover:text-white transition-all text-[11px] font-bold whitespace-nowrap"
                           >
                             عرض تفاصيل
                           </button>
@@ -507,24 +516,26 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
 
       {/* Modal: تفاصيل اللعبة / المنتج */}
       {selectedItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in text-right">
-          <div className="bg-white dark:bg-[#18181B] rounded-2xl border border-gray-200 dark:border-[#27272A] w-full max-w-md p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#27272A] pb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-orange-500" />
-                <h4 className="text-sm font-black text-zinc-900 dark:text-zinc-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-fade-in text-right">
+          <div className="bg-white dark:bg-[#18181B] rounded-2xl border border-gray-200 dark:border-[#27272A] w-full max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-gray-100 dark:border-[#27272A] pb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 text-orange-500 shrink-0" />
+                <h4 className="text-sm font-black text-zinc-900 dark:text-zinc-100 truncate">
                   تفاصيل: {'gameName' in selectedItem.data ? selectedItem.data.gameName : (selectedItem.data as any).productName}
                 </h4>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedItem(null)}
-                className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-400"
+                className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-400 shrink-0"
+                aria-label="إغلاق"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-gray-50 dark:bg-zinc-800/50">
                 <span className="text-zinc-400 block mb-1">إجمالي التذاكر المنفذة:</span>
                 <span className="text-sm font-black font-mono text-orange-500">
@@ -554,8 +565,9 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
               <button
+                type="button"
                 onClick={() => setSelectedItem(null)}
                 className="px-4 py-2 rounded-xl bg-gray-100 dark:bg-zinc-800 hover:bg-gray-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-bold text-xs"
               >
@@ -563,6 +575,7 @@ export const Page1ProductsDashboard: React.FC<Page1ProductsDashboardProps> = ({
               </button>
               {'productName' in selectedItem.data && onAnalyzeProduct && (
                 <button
+                  type="button"
                   onClick={() => {
                     const p = selectedItem.data as ProductAnalyticsItem;
                     onAnalyzeProduct(p.gameName, p.productName);

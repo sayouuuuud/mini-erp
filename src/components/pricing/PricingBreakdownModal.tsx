@@ -84,9 +84,9 @@ export const PricingBreakdownModal: React.FC<PricingBreakdownModalProps> = ({
       <div className="space-y-4 text-right text-xs">
         {/* Historical Snapshot Badge if viewing past ticket */}
         {isSnapshot && (
-          <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/25 flex items-center justify-between text-blue-400">
+          <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/25 flex flex-wrap items-center justify-between gap-2 text-blue-400">
             <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4" />
+              <Lock className="w-4 h-4 shrink-0" />
               <span className="font-bold">لقطة مالية معتمدة وتاريخية (Historical Snapshot):</span>
             </div>
             <span className="font-mono text-[11px] text-zinc-300">
@@ -96,16 +96,16 @@ export const PricingBreakdownModal: React.FC<PricingBreakdownModalProps> = ({
         )}
 
         {/* 1. Mathematical Equation Visual Banner */}
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-orange-500/5 border border-orange-500/30 space-y-2">
-          <div className="flex items-center justify-between">
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-orange-500/5 border border-orange-500/30 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-orange-500 font-bold">
-              <Calculator className="w-4 h-4" />
+              <Calculator className="w-4 h-4 shrink-0" />
               <span className="text-sm font-black">المعادلة المركزية المطبقة (Pricing Formula):</span>
             </div>
             <Badge variant="orange" size="sm">Single Source of Truth</Badge>
           </div>
 
-          <div className="p-3 rounded-xl bg-black/40 border border-zinc-800 text-center font-mono text-xs sm:text-sm text-zinc-200 dir-ltr flex items-center justify-center gap-2">
+          <div className="p-3 rounded-xl bg-black/40 border border-zinc-800 text-center font-mono text-xs sm:text-sm text-zinc-200 dir-ltr flex flex-wrap items-center justify-center gap-2 overflow-x-auto">
             <span>S = </span>
             <div className="inline-flex flex-col items-center">
               <span className="border-b border-zinc-600 px-2 pb-0.5">
@@ -158,77 +158,79 @@ export const PricingBreakdownModal: React.FC<PricingBreakdownModalProps> = ({
 
         {/* 3. Deductions Detailed Allocation Table (B% Matrix) */}
         <div className="rounded-2xl border border-gray-200 dark:border-[#27272A] overflow-hidden">
-          <div className="p-2.5 bg-gray-100 dark:bg-[#141417] border-b border-gray-200 dark:border-[#27272A] flex items-center justify-between">
+          <div className="p-2.5 bg-gray-100 dark:bg-[#141417] border-b border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-2">
             <span className="font-black text-zinc-800 dark:text-zinc-200 text-xs">
               توزيع استقطاعات المزايا والصناديق (Benefits & Liability Accounts)
             </span>
             <Badge variant="purple" size="sm">إجمالي B = {totalBenefitsPercent}%</Badge>
           </div>
 
-          <table className="w-full text-right text-xs">
-            <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
-              <tr>
-                <th className="p-2.5">المصرف المالي / المحفظة</th>
-                <th className="p-2.5 text-center">النسبة (%)</th>
-                <th className="p-2.5 text-center">المبلغ المقتطع</th>
-                <th className="p-2.5">الطبيعة المحاسبية</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-[#27272A] text-zinc-700 dark:text-zinc-300">
-              <tr>
-                <td className="p-2.5 font-bold flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" /> كاش باك العميل (Cashback)
-                </td>
-                <td className="p-2.5 text-center font-mono font-bold text-amber-500">{cashbackP}%</td>
-                <td className="p-2.5 text-center font-mono font-bold">{cashbackAmt} ج.م</td>
-                <td className="p-2.5 text-zinc-400 text-[11px]">التزام مالي لصالح العميل</td>
-              </tr>
-              <tr>
-                <td className="p-2.5 font-bold flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-blue-400" /> عمولة الإحالة والشريك (Referral)
-                </td>
-                <td className="p-2.5 text-center font-mono font-bold text-blue-400">{referralP}%</td>
-                <td className="p-2.5 text-center font-mono font-bold">{referralAmt} ج.م</td>
-                <td className="p-2.5 text-zinc-400 text-[11px]">التزام مالي لصالح المسوق</td>
-              </tr>
-              <tr>
-                <td className="p-2.5 font-bold flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> صندوق الاحتياطي والطوارئ (Reserve)
-                </td>
-                <td className="p-2.5 text-center font-mono font-bold text-emerald-400">{reserveP}%</td>
-                <td className="p-2.5 text-center font-mono font-bold">{reserveAmt} ج.م</td>
-                <td className="p-2.5 text-zinc-400 text-[11px]">مخصص مخاطر وتقلبات الصرف</td>
-              </tr>
-              <tr>
-                <td className="p-2.5 font-bold flex items-center gap-1.5">
-                  <TrendingUp className="w-3.5 h-3.5 text-cyan-400" /> صندوق التطوير والتقنية (Dev Fund)
-                </td>
-                <td className="p-2.5 text-center font-mono font-bold text-cyan-400">{devP}%</td>
-                <td className="p-2.5 text-center font-mono font-bold">{devAmt} ج.م</td>
-                <td className="p-2.5 text-zinc-400 text-[11px]">مخصص صيانة وتطوير السيرفرات</td>
-              </tr>
-              <tr>
-                <td className="p-2.5 font-bold flex items-center gap-1.5">
-                  <Gift className="w-3.5 h-3.5 text-rose-400" /> صندوق العروض والجوائز (Offers)
-                </td>
-                <td className="p-2.5 text-center font-mono font-bold text-rose-400">{offersP}%</td>
-                <td className="p-2.5 text-center font-mono font-bold">{offersAmt} ج.م</td>
-                <td className="p-2.5 text-zinc-400 text-[11px]">مخصص الحملات الترويجية</td>
-              </tr>
-            </tbody>
-          </table>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full min-w-[460px] text-right text-xs">
+              <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
+                <tr>
+                  <th className="p-2.5">المصرف المالي / المحفظة</th>
+                  <th className="p-2.5 text-center">النسبة (%)</th>
+                  <th className="p-2.5 text-center">المبلغ المقتطع</th>
+                  <th className="p-2.5">الطبيعة المحاسبية</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-[#27272A] text-zinc-700 dark:text-zinc-300">
+                <tr>
+                  <td className="p-2.5 font-bold flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" /> كاش باك العميل (Cashback)
+                  </td>
+                  <td className="p-2.5 text-center font-mono font-bold text-amber-500">{cashbackP}%</td>
+                  <td className="p-2.5 text-center font-mono font-bold">{cashbackAmt} ج.م</td>
+                  <td className="p-2.5 text-zinc-400 text-[11px]">التزام مالي لصالح العميل</td>
+                </tr>
+                <tr>
+                  <td className="p-2.5 font-bold flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-blue-400 shrink-0" /> عمولة الإحالة والشريك (Referral)
+                  </td>
+                  <td className="p-2.5 text-center font-mono font-bold text-blue-400">{referralP}%</td>
+                  <td className="p-2.5 text-center font-mono font-bold">{referralAmt} ج.م</td>
+                  <td className="p-2.5 text-zinc-400 text-[11px]">التزام مالي لصالح المسوق</td>
+                </tr>
+                <tr>
+                  <td className="p-2.5 font-bold flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> صندوق الاحتياطي والطوارئ (Reserve)
+                  </td>
+                  <td className="p-2.5 text-center font-mono font-bold text-emerald-400">{reserveP}%</td>
+                  <td className="p-2.5 text-center font-mono font-bold">{reserveAmt} ج.م</td>
+                  <td className="p-2.5 text-zinc-400 text-[11px]">مخصص مخاطر وتقلبات الصرف</td>
+                </tr>
+                <tr>
+                  <td className="p-2.5 font-bold flex items-center gap-1.5">
+                    <TrendingUp className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> صندوق التطوير والتقنية (Dev Fund)
+                  </td>
+                  <td className="p-2.5 text-center font-mono font-bold text-cyan-400">{devP}%</td>
+                  <td className="p-2.5 text-center font-mono font-bold">{devAmt} ج.م</td>
+                  <td className="p-2.5 text-zinc-400 text-[11px]">مخصص صيانة وتطوير السيرفرات</td>
+                </tr>
+                <tr>
+                  <td className="p-2.5 font-bold flex items-center gap-1.5">
+                    <Gift className="w-3.5 h-3.5 text-rose-400 shrink-0" /> صندوق العروض والجوائز (Offers)
+                  </td>
+                  <td className="p-2.5 text-center font-mono font-bold text-rose-400">{offersP}%</td>
+                  <td className="p-2.5 text-center font-mono font-bold">{offersAmt} ج.م</td>
+                  <td className="p-2.5 text-zinc-400 text-[11px]">مخصص الحملات الترويجية</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {/* 4. Final Bottom Results Summary */}
         <div className="p-4 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4">
             <div>
               <span className="text-[11px] text-zinc-400 font-bold block">سعر البيع النهائي (S):</span>
               <strong className="text-2xl font-black font-mono text-orange-500">
                 {finalPriceEGP} ج.م
               </strong>
             </div>
-            <div className="border-r border-gray-200 dark:border-zinc-700 pr-4">
+            <div className="sm:border-r border-gray-200 dark:border-zinc-700 sm:pr-4">
               <span className="text-[11px] text-zinc-400 font-bold block">صافي ربح الشركة:</span>
               <strong className="text-xl font-black font-mono text-emerald-500">
                 +{netCompanyProfitEGP} ج.م
@@ -237,9 +239,9 @@ export const PricingBreakdownModal: React.FC<PricingBreakdownModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <span className="px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>تطابق مالي 100% (Zero-Leakage)</span>
             </span>
             <Button variant="outline" size="sm" onClick={onClose}>

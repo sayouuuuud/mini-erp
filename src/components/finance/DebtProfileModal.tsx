@@ -218,8 +218,8 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
       <div className="space-y-4 text-right select-text">
         {/* 1. Top Header Info Card */}
         <div className="p-4 rounded-2xl bg-gradient-to-r from-zinc-100 to-zinc-50 dark:from-zinc-800/90 dark:to-zinc-900 border border-zinc-200 dark:border-zinc-700/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className={`w-12 h-12 rounded-xl flex items-center justify-center font-black text-lg border ${
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`w-12 h-12 shrink-0 rounded-xl flex items-center justify-center font-black text-lg border ${
               debt.category === 'equipment'
                 ? 'bg-indigo-500/10 text-indigo-500 border-indigo-500/20'
                 : debt.debtType === 'payable'
@@ -235,9 +235,9 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
               )}
             </div>
 
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base font-black text-zinc-900 dark:text-white">
+                <h3 className="text-base font-black text-zinc-900 dark:text-white break-words">
                   {debt.partyName}
                 </h3>
                 <Badge
@@ -272,7 +272,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+          <div className="flex items-center flex-wrap gap-2 w-full sm:w-auto justify-end shrink-0">
             <Button
               size="sm"
               variant="outline"
@@ -327,7 +327,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
 
         {/* Repayment Progress Bar */}
         <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
-          <div className="flex justify-between text-xs font-bold text-zinc-600 dark:text-zinc-300">
+          <div className="flex justify-between flex-wrap gap-1 text-xs font-bold text-zinc-600 dark:text-zinc-300">
             <span>معدل اكتمال السداد</span>
             <span className="font-mono text-emerald-600 dark:text-emerald-400">
               {debt.paidAmount.toLocaleString()} / {debt.totalAmount.toLocaleString()} ({progressPercent}%)
@@ -349,7 +349,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
 
         {/* Vault Integration Status Banner */}
         {debt.debtType === 'payable' && (
-          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between gap-2 text-xs">
+          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between flex-wrap gap-2 text-xs">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span className="text-emerald-800 dark:text-emerald-300 font-medium">
@@ -369,11 +369,11 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
         {/* 3. Action Toolbar */}
         <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-200 dark:border-zinc-800 flex-wrap">
           <h4 className="text-xs font-black text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-            <Receipt className="w-4 h-4 text-amber-500" />
+            <Receipt className="w-4 h-4 text-amber-500 shrink-0" />
             <span>سجل المعاملات والدفعات المرتبطة ({debt.installments?.length || 0} حركة):</span>
           </h4>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center flex-wrap gap-2">
             {debt.debtType === 'payable' && (
               <Button
                 size="sm"
@@ -412,19 +412,19 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
 
         {/* 4. Installments & Transactions Table */}
         <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
-          <div className="max-h-64 overflow-y-auto">
-            <table className="w-full text-xs text-right border-collapse">
+          <div className="max-h-64 overflow-y-auto overflow-x-auto w-full">
+            <table className="w-full min-w-[680px] text-xs text-right border-collapse">
               <thead className="bg-zinc-50 dark:bg-zinc-900 sticky top-0 border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 font-medium">
                 <tr>
-                  <th className="p-2.5">#</th>
-                  <th className="p-2.5">التاريخ والوقت</th>
-                  <th className="p-2.5">نوع العملية</th>
-                  <th className="p-2.5">المبلغ</th>
-                  <th className="p-2.5">المسؤول / الموظف</th>
-                  <th className="p-2.5">طريقة الدفع</th>
-                  <th className="p-2.5">رقم الإيصال</th>
-                  <th className="p-2.5">الرصيد بعد العملية</th>
-                  <th className="p-2.5">ملاحظات</th>
+                  <th className="p-2.5 whitespace-nowrap">#</th>
+                  <th className="p-2.5 whitespace-nowrap">التاريخ والوقت</th>
+                  <th className="p-2.5 whitespace-nowrap">نوع العملية</th>
+                  <th className="p-2.5 whitespace-nowrap">المبلغ</th>
+                  <th className="p-2.5 whitespace-nowrap">المسؤول / الموظف</th>
+                  <th className="p-2.5 whitespace-nowrap">طريقة الدفع</th>
+                  <th className="p-2.5 whitespace-nowrap">رقم الإيصال</th>
+                  <th className="p-2.5 whitespace-nowrap">الرصيد بعد العملية</th>
+                  <th className="p-2.5 whitespace-nowrap">ملاحظات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -438,7 +438,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
                   debt.installments.map((inst, idx) => (
                     <tr key={inst.id || idx} className="hover:bg-zinc-500/5 transition-colors">
                       <td className="p-2.5 font-mono text-zinc-400">{idx + 1}</td>
-                      <td className="p-2.5 font-mono">
+                      <td className="p-2.5 font-mono whitespace-nowrap">
                         {formatDate(inst.paymentDate)}
                         {inst.createdAt && (
                           <span className="block text-[10px] text-zinc-400">
@@ -446,7 +446,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="p-2.5">
+                      <td className="p-2.5 whitespace-nowrap">
                         {inst.type === 'deposit' ? (
                           <Badge variant="success" size="sm">إيداع وديعة</Badge>
                         ) : debt.debtType === 'receivable' ? (
@@ -455,7 +455,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
                           <Badge variant="info" size="sm">سداد قسط</Badge>
                         )}
                       </td>
-                      <td className="p-2.5 font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                      <td className="p-2.5 font-bold font-mono text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                         {isUSD ? `$${inst.amount.toFixed(2)}` : formatCurrency(inst.amount)}
                       </td>
                       <td className="p-2.5 text-zinc-700 dark:text-zinc-300">
@@ -464,10 +464,10 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
                       <td className="p-2.5 text-zinc-500">
                         {inst.paymentMethod || 'كاش (الخزنة)'}
                       </td>
-                      <td className="p-2.5 font-mono text-zinc-500">
+                      <td className="p-2.5 font-mono text-zinc-500 whitespace-nowrap">
                         {inst.receiptNumber || '—'}
                       </td>
-                      <td className="p-2.5 font-mono font-bold text-rose-600 dark:text-rose-400">
+                      <td className="p-2.5 font-mono font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
                         {inst.balanceAfter !== undefined
                           ? isUSD ? `$${inst.balanceAfter.toFixed(2)}` : formatCurrency(inst.balanceAfter)
                           : '—'}
@@ -506,14 +506,14 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
           maxWidth="md"
         >
           <form onSubmit={handlePaySubmit} className="space-y-3.5 text-right">
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between text-xs">
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between flex-wrap gap-2 text-xs">
               <span className="text-amber-800 dark:text-amber-300 font-medium">المبلغ المتبقي واجب السداد:</span>
               <span className="font-mono font-black text-amber-700 dark:text-amber-400 text-sm">
                 {isUSD ? `$${debt.remainingAmount.toFixed(2)}` : formatCurrency(debt.remainingAmount)}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
                   مبلغ الدفعة ({debt.currency || 'EGP'}) *:
@@ -544,7 +544,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
                   طريقة الدفع:
@@ -587,7 +587,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex items-center justify-end flex-wrap gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
               <Button
                 type="button"
                 variant="secondary"
@@ -626,7 +626,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
               سيتم قيد هذا المبلغ كإيداع نقدي فعلي (Cash In) في <strong>الخزنة الرئيسية</strong> مباشرة وتحديث رصيد الخزنة وسجل حركاتها فوراً.
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
                   مبلغ الوديعة ({debt.currency || 'EGP'}) *:
@@ -680,7 +680,7 @@ export const DebtProfileModal: React.FC<DebtProfileModalProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex items-center justify-end flex-wrap gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
               <Button
                 type="button"
                 variant="secondary"

@@ -99,7 +99,7 @@ export const MerchantsReports: React.FC = () => {
     <div className="space-y-4 animate-fade-in text-right">
       <Card className="p-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto text-xs font-bold">
+          <div className="flex w-full min-w-0 items-center gap-2 overflow-x-auto text-xs font-bold">
             <button
               onClick={() => setReportType('sales_profits')}
               className={`px-3 py-2 rounded-xl transition-colors flex items-center gap-1.5 shrink-0 ${

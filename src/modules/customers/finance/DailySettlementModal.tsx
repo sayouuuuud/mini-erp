@@ -241,7 +241,7 @@ export const DailySettlementModal: React.FC<DailySettlementModalProps> = ({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center justify-between pt-3 border-t border-zinc-200 dark:border-zinc-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
           <Button
             type="button"
             variant="outline"
@@ -252,7 +252,7 @@ export const DailySettlementModal: React.FC<DailySettlementModalProps> = ({
             طباعة مسودة التقرير
           </Button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="secondary" size="sm" onClick={onClose}>
               إلغاء
             </Button>

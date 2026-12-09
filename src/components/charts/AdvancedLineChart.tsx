@@ -81,13 +81,13 @@ export const AdvancedLineChart: React.FC<AdvancedLineChartProps> = ({
   return (
     <div className={`p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xs ${className}`}>
       {/* Title & Y-Axis Label */}
-      <div className="flex items-center justify-between mb-2 pb-2 border-b border-gray-100 dark:border-[#27272A]">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-2 border-b border-gray-100 dark:border-[#27272A]">
+        <div className="min-w-0">
           {title && <h4 className="text-xs font-black text-zinc-900 dark:text-zinc-100">{title}</h4>}
           {yAxisLabel && <p className="text-[10px] text-zinc-400 font-mono mt-0.5">محور Y: {yAxisLabel}</p>}
         </div>
         {hoveredIndex !== null && points[hoveredIndex] && (
-          <div className="text-left font-mono">
+          <div className="text-left font-mono shrink-0">
             <span className="text-[10px] text-zinc-400 ml-2">{points[hoveredIndex].data.label}:</span>
             <span className="text-xs font-black text-orange-500">
               {fmt(points[hoveredIndex].data.value)}
@@ -133,15 +133,16 @@ export const AdvancedLineChart: React.FC<AdvancedLineChartProps> = ({
             const isHovered = hoveredIndex === idx;
             return (
               <g key={idx}>
-                {/* Invisible larger hover area */}
+                {/* Invisible larger hover/tap area */}
                 <circle
                   cx={p.x}
                   cy={p.y}
-                  r="12"
+                  r="14"
                   fill="transparent"
                   className="cursor-pointer"
                   onMouseEnter={() => setHoveredIndex(idx)}
                   onMouseLeave={() => setHoveredIndex(null)}
+                  onClick={() => setHoveredIndex(prev => (prev === idx ? null : idx))}
                 />
                 {/* Visible dot */}
                 <circle
@@ -160,9 +161,9 @@ export const AdvancedLineChart: React.FC<AdvancedLineChartProps> = ({
       </div>
 
       {/* X-Axis Labels row */}
-      <div className="flex items-center justify-between text-[9px] font-mono text-zinc-400 mt-1 px-2 border-t border-gray-100 dark:border-[#27272A] pt-1">
+      <div className="flex items-center justify-between gap-1 text-[9px] font-mono text-zinc-400 mt-1 px-2 border-t border-gray-100 dark:border-[#27272A] pt-1 overflow-hidden">
         {data.filter((_, i) => data.length <= 12 || i % Math.ceil(data.length / 8) === 0 || i === data.length - 1).map((d, idx) => (
-          <span key={idx}>{d.label}</span>
+          <span key={idx} className="truncate">{d.label}</span>
         ))}
       </div>
 

@@ -65,7 +65,7 @@ export const MiniDonutChart: React.FC<MiniDonutChartProps> = ({
         <h4 className="text-xs font-bold text-zinc-700 dark:text-zinc-300">{title}</h4>
       )}
 
-      <div className="flex items-center gap-4">
+      <div className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full">
         {/* Donut */}
         <div
           className="relative rounded-full transition-transform duration-300 shrink-0"
@@ -97,13 +97,10 @@ export const MiniDonutChart: React.FC<MiniDonutChartProps> = ({
             </div>
           </div>
 
-          {/* Hover segments (invisible overlay) */}
+          {/* Hover/Tap segments (invisible overlay) */}
           {segments.map((seg, i) => {
             const startAngle = segments.slice(0, i).reduce((sum, s) => sum + (s.value / total) * 360, 0);
             const segAngle = (seg.value / total) * 360;
-            const midAngle = ((startAngle + segAngle / 2) * Math.PI) / 180;
-            const tooltipX = Math.cos(midAngle) * (size / 2 - thickness / 2);
-            const tooltipY = Math.sin(midAngle) * (size / 2 - thickness / 2);
 
             return (
               <div
@@ -115,7 +112,10 @@ export const MiniDonutChart: React.FC<MiniDonutChartProps> = ({
                 }}
                 onMouseEnter={() => setHoveredIndex(i)}
                 onMouseLeave={() => setHoveredIndex(null)}
-                onClick={() => onSegmentClick?.(seg)}
+                onClick={() => {
+                  setHoveredIndex(prev => (prev === i ? null : i));
+                  onSegmentClick?.(seg);
+                }}
                 title={`${seg.label}: ${fmt(seg.value)} (${Math.round((seg.value / total) * 100)}%)`}
               />
             );
@@ -124,15 +124,18 @@ export const MiniDonutChart: React.FC<MiniDonutChartProps> = ({
 
         {/* Legend */}
         {showLegend && (
-          <div className="space-y-1.5 text-[11px] min-w-0">
+          <div className="space-y-1.5 text-[11px] min-w-0 w-full sm:w-auto">
             {segments.map((seg, i) => {
               const pct = Math.round((seg.value / total) * 100);
               const isHovered = hoveredIndex === i;
               return (
                 <div
                   key={seg.id || i}
-                  className={`flex items-center gap-1.5 transition-all duration-150 ${onSegmentClick ? 'cursor-pointer hover:opacity-100' : ''} ${isHovered ? 'opacity-100 scale-105' : 'opacity-80'}`}
-                  onClick={() => onSegmentClick?.(seg)}
+                  className={`flex items-center gap-1.5 transition-all duration-150 cursor-pointer ${isHovered ? 'opacity-100 scale-105' : 'opacity-80'}`}
+                  onClick={() => {
+                    setHoveredIndex(prev => (prev === i ? null : i));
+                    onSegmentClick?.(seg);
+                  }}
                   onMouseEnter={() => setHoveredIndex(i)}
                   onMouseLeave={() => setHoveredIndex(null)}
                 >

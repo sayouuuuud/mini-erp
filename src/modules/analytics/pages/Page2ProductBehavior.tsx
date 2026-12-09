@@ -134,13 +134,13 @@ export const Page2ProductBehavior: React.FC<Page2ProductBehaviorProps> = ({
           </div>
 
           {/* Form controls */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="font-bold text-zinc-500">اللعبة:</span>
+          <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+            <div className="flex items-center gap-1.5 text-xs w-full sm:w-auto">
+              <span className="font-bold text-zinc-500 shrink-0">اللعبة:</span>
               <select
                 value={selectedGame}
                 onChange={e => setSelectedGame(e.target.value)}
-                className="p-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-bold"
+                className="p-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-bold flex-1 sm:flex-initial min-w-0"
               >
                 {gamesList.map(g => (
                   <option key={g.id} value={g.name}>{g.name}</option>
@@ -148,12 +148,12 @@ export const Page2ProductBehavior: React.FC<Page2ProductBehaviorProps> = ({
               </select>
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="font-bold text-zinc-500">المنتج:</span>
+            <div className="flex items-center gap-1.5 text-xs w-full sm:w-auto">
+              <span className="font-bold text-zinc-500 shrink-0">المنتج:</span>
               <select
                 value={selectedProduct}
                 onChange={e => setSelectedProduct(e.target.value)}
-                className="p-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-bold min-w-[140px]"
+                className="p-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-bold flex-1 sm:flex-initial sm:min-w-[140px] min-w-0"
               >
                 {availableProducts.map(p => (
                   <option key={p} value={p}>{p}</option>
@@ -162,8 +162,9 @@ export const Page2ProductBehavior: React.FC<Page2ProductBehaviorProps> = ({
             </div>
 
             <button
+              type="button"
               onClick={handleRunAnalysis}
-              className="px-5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-black text-xs shadow-xs transition-all flex items-center gap-1.5"
+              className="w-full sm:w-auto justify-center px-5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-black text-xs shadow-xs transition-all flex items-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>تحليل</span>
@@ -174,9 +175,9 @@ export const Page2ProductBehavior: React.FC<Page2ProductBehaviorProps> = ({
 
       {/* Product Header Badge */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-gray-50 dark:bg-zinc-800/40 border border-gray-200 dark:border-[#27272A]">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-xs font-bold text-zinc-400">تحليل منتج:</span>
-          <span className="text-sm font-black text-orange-500 font-mono">
+          <span className="text-sm font-black text-orange-500 font-mono break-words">
             {activeAnalysisProduct.product} ({activeAnalysisProduct.game})
           </span>
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 font-bold">
@@ -184,7 +185,7 @@ export const Page2ProductBehavior: React.FC<Page2ProductBehaviorProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-4 text-xs font-mono">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-mono">
           <div>
             <span className="text-zinc-400 ml-1">إجمالي التذاكر:</span>
             <span className="font-black text-zinc-900 dark:text-zinc-100">{totalMonthTickets} تذكرة</span>
@@ -292,11 +293,11 @@ export const Page2ProductBehavior: React.FC<Page2ProductBehaviorProps> = ({
               className="p-4 border-r-4 transition-all hover:scale-[1.01]"
               style={{ borderRightColor: rec.color || '#f97316' }}
             >
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <span className="text-xs font-black" style={{ color: rec.color || '#f97316' }}>
                   {rec.title}
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-gray-100 dark:bg-zinc-800 font-bold">
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-gray-100 dark:bg-zinc-800 font-bold shrink-0">
                   {rec.type === 'peak' ? 'ذروة نشاط' : rec.type === 'dip' ? 'فترة هبوط' : 'حركة السعر'}
                 </span>
               </div>

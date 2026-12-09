@@ -122,21 +122,22 @@ export const CustomersSectionCard: React.FC<CustomersSectionCardProps> = ({
   };
 
   return (
-    <Card className="p-5 bg-white dark:bg-[#18181B] border border-orange-500/20 space-y-5">
+    <Card className="p-4 sm:p-5 bg-white dark:bg-[#18181B] border border-orange-500/20 space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-100 dark:border-zinc-800 pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2.5 rounded-2xl bg-orange-500/10 text-orange-500 border border-orange-500/30">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 dark:border-zinc-800 pb-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-2.5 rounded-2xl bg-orange-500/10 text-orange-500 border border-orange-500/30 shrink-0">
             <Ticket className="w-5 h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">أداء قسم الزبائن والشحن المباشر</h3>
-            <span className="text-[10px] text-zinc-400">بيانات حصرية وتفصيلية لمبيعات التذاكر والزبائن</span>
+            <span className="text-[10px] text-zinc-400 block">بيانات حصرية وتفصيلية لمبيعات التذاكر والزبائن</span>
           </div>
         </div>
         <button
+          type="button"
           onClick={() => openTab({ id: 'customers', title: 'الزبائن', section: 'customers', iconType: 'customers' })}
-          className="text-xs font-bold text-orange-500 hover:text-orange-400 cursor-pointer flex items-center gap-0.5"
+          className="text-xs font-bold text-orange-500 hover:text-orange-400 cursor-pointer flex items-center gap-0.5 shrink-0 whitespace-nowrap"
         >
           فتح قسم الزبائن <ChevronLeft className="w-3 h-3" />
         </button>

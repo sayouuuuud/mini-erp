@@ -1364,7 +1364,8 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
                         {isExpanded && (
                           <div className="p-2 bg-white dark:bg-[#18181B] border-t border-gray-100 dark:border-[#27272A]">
                             {wb.numbersBreakdown.length > 0 ? (
-                              <table className="w-full text-right text-[11px]">
+                              <div className="w-full overflow-x-auto" role="region" aria-label="جدول قابل للتمرير أفقيًا" tabIndex={0}>
+                              <table className="w-full min-w-[480px] text-right text-[11px]">
                                 <thead>
                                   <tr className="text-zinc-400 border-b border-gray-100 dark:border-zinc-800 pb-1">
                                     <th className="py-1 px-2">رقم الخط</th>
@@ -1411,6 +1412,7 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
                                   })}
                                 </tbody>
                               </table>
+                              </div>
                             ) : (
                               <p className="text-[11px] text-zinc-400 py-1.5 text-center font-sans">
                                 {hideInactiveLines
@@ -2759,7 +2761,7 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
                       </div>
                       <div className="p-4 border border-emerald-500/30 rounded-xl space-y-2 text-xs">
                         <p>إجمالي النقد الموزع: <strong>{formatCurrency(shiftPreview.plan?.destinationTotal||0)}</strong></p>
-                        <table className="w-full text-right"><thead><tr><th className="p-2">مصدر النقد</th><th>المبلغ المخصوم</th><th>المتبقي بعد التصفية</th></tr></thead><tbody>{Object.entries(shiftPreview.plan?.sources||{}).map(([id,amount])=>{const w=wallets.find(w=>w.id===id);return <tr key={id}><td className="p-2">{w?.name||db.getFinancialTreasuries().find(t=>t.id===id)?.name}</td><td>{formatCurrency(amount)}</td><td>{formatCurrency((w?.balance||0)-amount)}</td></tr>;})}</tbody></table>
+                        <div className="w-full overflow-x-auto" role="region" aria-label="جدول قابل للتمرير أفقيًا" tabIndex={0}><table className="w-full min-w-[420px] text-right"><thead><tr><th className="p-2">مصدر النقد</th><th>المبلغ المخصوم</th><th>المتبقي بعد التصفية</th></tr></thead><tbody>{Object.entries(shiftPreview.plan?.sources||{}).map(([id,amount])=>{const w=wallets.find(w=>w.id===id);return <tr key={id}><td className="p-2">{w?.name||db.getFinancialTreasuries().find(t=>t.id===id)?.name}</td><td>{formatCurrency(amount)}</td><td>{formatCurrency((w?.balance||0)-amount)}</td></tr>;})}</tbody></table></div>
                         <p>محافظ الاستقبال تصبح صفرًا؛ الخزن المنفصلة تحتفظ بمخصصاتها ويمكن التحويل منها للرئيسية لاحقًا.</p>
                         {(shiftPreview.plan?.previousProfit||0)>0&&<p>سبق تحويل ربح {formatCurrency(shiftPreview.plan!.previousProfit)}؛ تم استبعاده من التوزيع الجديد.</p>}
                       </div>

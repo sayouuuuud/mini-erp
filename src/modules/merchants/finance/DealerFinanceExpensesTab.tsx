@@ -327,7 +327,8 @@ export const DealerFinanceExpensesTab: React.FC = () => {
 
       {/* Expenses Table */}
       <div className="border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-xs">
-        <table className="w-full text-xs text-right">
+        <div className="w-full overflow-x-auto" role="region" aria-label="جدول قابل للتمرير أفقيًا" tabIndex={0}>
+        <table className="w-full min-w-[640px] text-xs text-right">
           <thead className="bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 font-bold border-b border-zinc-200 dark:border-zinc-800">
             <tr>
               <th className="p-3">رقم السند</th>
@@ -407,6 +408,7 @@ export const DealerFinanceExpensesTab: React.FC = () => {
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* ========================================================================= */}
@@ -452,7 +454,7 @@ export const DealerFinanceExpensesTab: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
                 <label className="text-xs font-bold block mb-1">التصنيف:</label>
                 <select

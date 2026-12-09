@@ -251,7 +251,8 @@ export const MerchantInvoiceModal: React.FC<MerchantInvoiceModalProps> = ({
           </div>
 
           <div className="border border-gray-200 dark:border-[#27272A] rounded-2xl overflow-hidden">
-            <table className="w-full text-right text-xs">
+            <div className="w-full overflow-x-auto" role="region" aria-label="جدول قابل للتمرير أفقيًا" tabIndex={0}>
+            <table className="w-full min-w-[640px] text-right text-xs">
               <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 font-bold border-b border-gray-200 dark:border-[#27272A]">
                 <tr>
                   <th className="p-2.5">اسم المنتج / الخدمة</th>
@@ -318,6 +319,7 @@ export const MerchantInvoiceModal: React.FC<MerchantInvoiceModalProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
 

@@ -98,20 +98,20 @@ export const FinanceSettlements: React.FC<FinanceSettlementsProps> = ({
             سجل إغلاق وجرد الورديات ({filteredSettlements.length})
           </h3>
 
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <input
               type="text"
               placeholder="بحث في الورديات..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="text-xs font-bold rounded-xl bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 pr-7 text-zinc-900 dark:text-zinc-100 outline-none w-52"
+              className="text-xs font-bold rounded-xl bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 pr-7 text-zinc-900 dark:text-zinc-100 outline-none w-full sm:w-52"
             />
             <Search className="w-3.5 h-3.5 text-zinc-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-          <table className="w-full text-xs text-right">
+        <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+          <table className="w-full min-w-[780px] text-xs text-right">
             <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
               <tr>
                 <th className="p-3">رقم الوردية</th>

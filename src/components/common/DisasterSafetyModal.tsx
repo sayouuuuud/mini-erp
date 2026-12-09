@@ -75,13 +75,13 @@ export const DisasterSafetyModal: React.FC<DisasterSafetyModalProps> = ({
 
         {/* Action Details Grid */}
         <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-2">
-          <div className="flex items-center justify-between pb-2 border-b border-gray-200 dark:border-[#27272A]">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-gray-200 dark:border-[#27272A]">
             <span className="text-zinc-400 font-bold">العنصر المستهدف:</span>
-            <span className="font-black text-zinc-900 dark:text-zinc-100 text-xs font-mono">{itemTitle}</span>
+            <span className="font-black text-zinc-900 dark:text-zinc-100 text-xs font-mono break-all">{itemTitle}</span>
           </div>
 
           {details.map((d, i) => (
-            <div key={i} className="flex items-center justify-between text-[11px]">
+            <div key={i} className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
               <span className="text-zinc-500">{d.label}:</span>
               <span className={`font-bold font-mono ${d.color || 'text-zinc-900 dark:text-zinc-100'}`}>{d.value}</span>
             </div>
@@ -114,7 +114,7 @@ export const DisasterSafetyModal: React.FC<DisasterSafetyModalProps> = ({
             type="checkbox"
             checked={confirmed}
             onChange={e => setConfirmed(e.target.checked)}
-            className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer"
+            className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer shrink-0"
           />
           <span className="text-[11px] font-bold text-zinc-700 dark:text-zinc-300">
             أقر بأنني راجعت البيانات وأتحمل مسؤولية تنفيذ هذا الإجراء
@@ -122,7 +122,7 @@ export const DisasterSafetyModal: React.FC<DisasterSafetyModalProps> = ({
         </label>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-200 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-200 dark:border-[#27272A]">
           <Button variant="secondary" onClick={onClose}>
             إلغاء وتراجع
           </Button>
@@ -138,7 +138,7 @@ export const DisasterSafetyModal: React.FC<DisasterSafetyModalProps> = ({
                 : 'bg-orange-600 hover:bg-orange-700'
             }`}
           >
-            <CheckCircle2 className="w-4 h-4" />
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>تأكيد وتنفيذ نهائي</span>
           </button>
         </div>

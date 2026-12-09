@@ -78,11 +78,11 @@ export const Page7ShiftsAnalytics: React.FC<Page7ShiftsAnalyticsProps> = ({
   return (
     <div className="space-y-6 animate-fade-in text-right">
       {/* 7.0 بطاقات المؤشرات العامة للورديات */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
         <Card className="p-4 space-y-1 bg-gradient-to-br from-blue-500/5 to-transparent border-blue-500/20">
           <div className="flex items-center justify-between text-zinc-400 text-xs">
             <span>إجمالي الورديات المنفذة</span>
-            <Clock className="w-4 h-4 text-blue-500" />
+            <Clock className="w-4 h-4 text-blue-500 shrink-0" />
           </div>
           <p className="text-xl font-black font-mono text-zinc-900 dark:text-zinc-100">
             {totalShiftsCount} وردية
@@ -95,7 +95,7 @@ export const Page7ShiftsAnalytics: React.FC<Page7ShiftsAnalyticsProps> = ({
         <Card className="p-4 space-y-1 bg-gradient-to-br from-emerald-500/5 to-transparent border-emerald-500/20">
           <div className="flex items-center justify-between text-zinc-400 text-xs">
             <span>إجمالي مبيعات الورديات</span>
-            <TrendingUp className="w-4 h-4 text-emerald-500" />
+            <TrendingUp className="w-4 h-4 text-emerald-500 shrink-0" />
           </div>
           <p className="text-xl font-black font-mono text-emerald-500">
             {formatCurrency(totalRevenue)}
@@ -108,7 +108,7 @@ export const Page7ShiftsAnalytics: React.FC<Page7ShiftsAnalyticsProps> = ({
         <Card className="p-4 space-y-1 bg-gradient-to-br from-purple-500/5 to-transparent border-purple-500/20">
           <div className="flex items-center justify-between text-zinc-400 text-xs">
             <span>متوسط إيراد الوردية</span>
-            <Activity className="w-4 h-4 text-purple-500" />
+            <Activity className="w-4 h-4 text-purple-500 shrink-0" />
           </div>
           <p className="text-xl font-black font-mono text-purple-500">
             {formatCurrency(averageShiftRevenue)}
@@ -126,9 +126,9 @@ export const Page7ShiftsAnalytics: React.FC<Page7ShiftsAnalyticsProps> = ({
           <div className="flex items-center justify-between text-zinc-400 text-xs">
             <span>إجمالي الفروقات النقدية</span>
             {totalCashVariance < 0 ? (
-              <AlertTriangle className="w-4 h-4 text-rose-500" />
+              <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
             )}
           </div>
           <p className={`text-xl font-black font-mono ${
@@ -165,16 +165,16 @@ export const Page7ShiftsAnalytics: React.FC<Page7ShiftsAnalyticsProps> = ({
 
       {/* 7.2 جدول تسويات الورديات التفصيلي */}
       <Card className="overflow-hidden p-0 border border-gray-200 dark:border-zinc-800">
-        <div className="p-4 border-b border-gray-100 dark:border-zinc-800 font-black text-xs bg-gray-50/50 dark:bg-zinc-800/30 flex items-center justify-between">
+        <div className="p-4 border-b border-gray-100 dark:border-zinc-800 font-black text-xs bg-gray-50/50 dark:bg-zinc-800/30 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-orange-500" />
+            <Clock className="w-4 h-4 text-orange-500 shrink-0" />
             <span>سجل الورديات والتسويات مع تقييم الانضباط النقدي</span>
           </div>
           <span className="text-[11px] text-zinc-400">إجمالي {shiftsList.length} وردية</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full min-w-[760px] text-right text-xs">
             <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-zinc-800">
               <tr>
                 <th className="p-3">رقم الوردية</th>
@@ -198,28 +198,28 @@ export const Page7ShiftsAnalytics: React.FC<Page7ShiftsAnalyticsProps> = ({
               ) : (
                 shiftsList.map((s, idx) => (
                   <tr key={idx} className="hover:bg-gray-50/60 dark:hover:bg-zinc-800/30 transition-colors">
-                    <td className="p-3 font-mono font-bold text-zinc-900 dark:text-zinc-100">
+                    <td className="p-3 font-mono font-bold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                       {s.shiftNumber}
                     </td>
-                    <td className="p-3 font-bold text-zinc-900 dark:text-zinc-100">
+                    <td className="p-3 font-bold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                       {s.employeeName}
                     </td>
-                    <td className="p-3 text-zinc-500">
+                    <td className="p-3 text-zinc-500 whitespace-nowrap">
                       {s.department}
                     </td>
                     <td className="p-3 text-center font-mono font-bold text-orange-500">
                       {s.ticketsCount}
                     </td>
-                    <td className="p-3 font-mono font-bold text-zinc-900 dark:text-zinc-100">
+                    <td className="p-3 font-mono font-bold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                       {formatCurrency(s.revenue)}
                     </td>
-                    <td className="p-3 font-mono text-zinc-600 dark:text-zinc-400">
+                    <td className="p-3 font-mono text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
                       {formatCurrency(s.expectedCash)}
                     </td>
-                    <td className="p-3 font-mono font-bold text-zinc-800 dark:text-zinc-200">
+                    <td className="p-3 font-mono font-bold text-zinc-800 dark:text-zinc-200 whitespace-nowrap">
                       {formatCurrency(s.actualCash)}
                     </td>
-                    <td className="p-3 text-center font-mono font-bold">
+                    <td className="p-3 text-center font-mono font-bold whitespace-nowrap">
                       <span className={`px-2 py-0.5 rounded-full text-[11px] ${
                         s.difference === 0
                           ? 'bg-emerald-500/10 text-emerald-600'
@@ -230,7 +230,7 @@ export const Page7ShiftsAnalytics: React.FC<Page7ShiftsAnalyticsProps> = ({
                         {s.difference >= 0 ? `+${formatCurrency(s.difference)}` : formatCurrency(s.difference)}
                       </span>
                     </td>
-                    <td className="p-3 text-center">
+                    <td className="p-3 text-center whitespace-nowrap">
                       {getGradeBadge(s.performanceGrade)}
                     </td>
                   </tr>

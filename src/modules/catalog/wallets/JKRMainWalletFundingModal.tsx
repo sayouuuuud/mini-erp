@@ -286,7 +286,7 @@ export const JKRMainWalletFundingModal: React.FC<JKRMainWalletFundingModalProps>
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-right text-xs">
         {/* Wallet Balance Header */}
-        <div className="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-between font-mono">
+        <div className="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex flex-wrap items-center justify-between gap-2 font-mono">
           <div>
             <span className="text-[10px] text-zinc-400 block">رصيد المحفظة الحالي:</span>
             <strong className="text-base font-black text-blue-500">
@@ -323,7 +323,7 @@ export const JKRMainWalletFundingModal: React.FC<JKRMainWalletFundingModalProps>
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1">
+            <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
               <label className="block font-bold text-zinc-800 dark:text-zinc-200">
                 سعر شراء الدولار (EGP/USD) *
               </label>
@@ -355,7 +355,7 @@ export const JKRMainWalletFundingModal: React.FC<JKRMainWalletFundingModalProps>
         </div>
 
         {/* Calculated Total EGP Box */}
-        <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex items-center justify-between font-mono">
+        <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-2 font-mono">
           <div className="flex items-center gap-2 text-zinc-500">
             <Layers className="w-4 h-4 text-blue-500" />
             <span className="font-bold">إجمالي تكلفة الـ Lot المحسوبة بالجنيه:</span>
@@ -425,7 +425,7 @@ export const JKRMainWalletFundingModal: React.FC<JKRMainWalletFundingModalProps>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] font-mono text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] font-mono text-xs">
               <div>
                 <span className="text-[11px] text-zinc-400 block">رصيد الدولار المتاح بالخزنة:</span>
                 <strong className={`text-sm font-black ${(source === 'main_vault_usd' ? mainVaultSummary.balanceUSD : dealerVaultSummary.balanceUSD) >= numAmountUSD ? 'text-emerald-500' : 'text-rose-500'}`}>
@@ -467,7 +467,7 @@ export const JKRMainWalletFundingModal: React.FC<JKRMainWalletFundingModalProps>
                 </div>
               </div>
             </div>
-            <div className="flex items-center justify-between p-3 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] font-mono">
               <span className="text-xs text-zinc-500">الرصيد المتاح بالجنيه:</span>
               <strong className={`text-sm font-black ${!isVaultEgpInsufficient ? 'text-emerald-500' : 'text-rose-500'}`}>
                 {formatCurrency(source === 'main_vault' ? mainVaultSummary.balanceEGP : dealerVaultSummary.balanceEGP)}
@@ -499,7 +499,7 @@ export const JKRMainWalletFundingModal: React.FC<JKRMainWalletFundingModalProps>
         {source === 'operating_wallet' && (
           <div className="space-y-3 bg-gray-50/70 dark:bg-[#141417] p-3 rounded-2xl border border-gray-200 dark:border-[#27272A]">
             <div>
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
                 <label className="block font-bold text-zinc-800 dark:text-zinc-200">
                   محفظة التشغيل للخصم منها (المصدر) *
                 </label>
@@ -524,7 +524,7 @@ export const JKRMainWalletFundingModal: React.FC<JKRMainWalletFundingModalProps>
 
             {/* Sub-number / Phone line selection inside the wallet */}
             <div>
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
                 <label className="block font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
                   <Smartphone className="w-3.5 h-3.5 text-emerald-500" />
                   رقم / خط المحفظة المسحوب منه (الخطوط المسجلة) *
@@ -607,7 +607,7 @@ export const JKRMainWalletFundingModal: React.FC<JKRMainWalletFundingModalProps>
         </div>
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
           <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={isSubmitting}>
             إلغاء
           </Button>

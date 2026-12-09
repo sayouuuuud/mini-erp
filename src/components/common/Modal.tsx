@@ -139,23 +139,24 @@ export const Modal: React.FC<ModalProps> = ({
         className={`relative w-full ${maxWidthMap[maxWidth]} bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-2xl overflow-hidden z-10 animate-scale-up my-auto max-h-[90vh] sm:max-h-[88vh] flex flex-col select-text`}
       >
         {/* Fixed Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100 dark:border-[#27272A] bg-gray-50/80 dark:bg-[#141417] shrink-0">
-          <div>
-            <h3 className="text-sm font-bold text-gray-900 dark:text-zinc-100">{title}</h3>
-            {subtitle && <p className="text-xs text-zinc-500 mt-0.5">{subtitle}</p>}
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-gray-100 dark:border-[#27272A] bg-gray-50/80 dark:bg-[#141417] shrink-0">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-bold text-gray-900 dark:text-zinc-100 break-words">{title}</h3>
+            {subtitle && <p className="text-xs text-zinc-500 mt-0.5 break-words">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={handleRequestClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-gray-200 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-gray-200 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
             title="إغلاق (Esc)"
+            aria-label="إغلاق"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Scrollable Content Body */}
-        <div ref={contentRef} className="p-5 overflow-y-auto flex-1 overscroll-contain">
+        <div ref={contentRef} className="p-3.5 sm:p-5 overflow-y-auto flex-1 overscroll-contain">
           {children}
         </div>
 

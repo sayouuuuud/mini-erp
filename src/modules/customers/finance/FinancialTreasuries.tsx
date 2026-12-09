@@ -44,7 +44,7 @@ export function FinancialTreasuries({revision,onChanged}:{revision:number;onChan
           <Input label="ملاحظة التحويل" value={notes} onChange={e=>setNotes(e.target.value)}/>
           <Button type="submit" disabled={saving||!Number.isFinite(Number(amount))||Number(amount)<=0}>{saving?'جارٍ حفظ التحويل...':'تأكيد التحويل للرئيسية'}</Button>
         </form>}
-        <h4 className="font-bold text-sm">سجل الخزنة</h4><table className="w-full text-right text-xs"><thead><tr><th>التاريخ</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td className="p-2">{formatDateTime(r.createdAt)}</td><td>{r.description}</td><td>{['deposit','transfer_in'].includes(r.type)?'+':'−'}{formatCurrency(r.amount)}</td></tr>)}</tbody></table>
+        <h4 className="font-bold text-sm">سجل الخزنة</h4><div className="overflow-x-auto w-full"><table className="w-full text-right text-xs"><thead><tr><th>التاريخ</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td className="p-2 whitespace-nowrap">{formatDateTime(r.createdAt)}</td><td className="p-2">{r.description}</td><td className="p-2 whitespace-nowrap">{['deposit','transfer_in'].includes(r.type)?'+':'−'}{formatCurrency(r.amount)}</td></tr>)}</tbody></table></div>
       </div>}
     </Modal>
   </section>;

@@ -202,7 +202,7 @@ export const CustomersDashboard: React.FC<CustomersDashboardProps> = ({
               <Users className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-base font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+              <h2 className="text-base font-black text-zinc-900 dark:text-zinc-100 flex flex-wrap items-center gap-2">
                 <span>لوحة تحكم وتحليلات الزبائن (Customers Executive Dashboard)</span>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-500 text-white">
                   {stats.total} مسجل
@@ -245,12 +245,12 @@ export const CustomersDashboard: React.FC<CustomersDashboardProps> = ({
       {/* Expired Balances Alert Card */}
       {expiredCustomers.length > 0 && (
         <div className="p-4 rounded-3xl bg-linear-to-r from-rose-500/15 via-amber-500/10 to-transparent border border-rose-500/30 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="p-2.5 rounded-2xl bg-rose-500 text-white shadow-md shadow-rose-500/30 shrink-0">
               <Clock className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-black text-rose-600 dark:text-rose-400 text-sm">
                   ⚠️ تنبيه: توجد أرصدة كاش باك / إحالة تجاوزت مدة الصلاحية
                 </span>
@@ -473,9 +473,9 @@ export const CustomersDashboard: React.FC<CustomersDashboardProps> = ({
 
       {/* Top 8 Spenders Bar List */}
       <div className="p-5 rounded-3xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3 shadow-xs">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-black text-sm text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-            <Crown className="w-4 h-4 text-amber-500" />
+            <Crown className="w-4 h-4 text-amber-500 shrink-0" />
             <span>كبار العملاء (أعلى إنفاق تراكمي)</span>
           </h3>
           <span className="text-xs text-zinc-400 font-mono font-bold">Top 8 Spenders</span>
@@ -486,20 +486,20 @@ export const CustomersDashboard: React.FC<CustomersDashboardProps> = ({
             <div
               key={cust.id}
               onClick={() => onSelectCustomer?.(cust)}
-              className="p-3 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-100 dark:border-zinc-800 hover:border-orange-500/50 cursor-pointer transition-all flex items-center justify-between"
+              className="p-3 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-100 dark:border-zinc-800 hover:border-orange-500/50 cursor-pointer transition-all flex items-center justify-between gap-2"
             >
-              <div className="flex items-center gap-2.5">
-                <span className="w-6 h-6 rounded-full bg-orange-500/10 text-orange-500 font-black font-mono text-xs flex items-center justify-center">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <span className="w-6 h-6 rounded-full bg-orange-500/10 text-orange-500 font-black font-mono text-xs flex items-center justify-center shrink-0">
                   #{i + 1}
                 </span>
-                <div>
-                  <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 block truncate max-w-[110px]">
+                <div className="min-w-0">
+                  <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 block truncate">
                     {cust.name}
                   </span>
                   <span className="text-[10px] text-zinc-400 font-mono">{cust.phone}</span>
                 </div>
               </div>
-              <div className="text-left font-mono">
+              <div className="text-left font-mono shrink-0">
                 <span className="font-black text-xs text-orange-500 block">{formatCurrency(cust.totalSpent)}</span>
                 <span className="text-[9px] text-zinc-400">{cust.totalOrders} طلب</span>
               </div>
@@ -509,7 +509,7 @@ export const CustomersDashboard: React.FC<CustomersDashboardProps> = ({
       </div>
 
       {/* Department Grand Summary Footer */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-4 rounded-2xl bg-orange-500/5 border border-orange-500/20">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 p-4 rounded-2xl bg-orange-500/5 border border-orange-500/20">
         <ProgressMetric label="إجمالي مبيعات القسم" value={formatCurrency(metrics.customerRevenue || stats.totalLifetimeSpendingEGP)} percentage={100} color="#f97316" subtitle="مبيعات الشحن" size="sm" />
         <ProgressMetric label="صافي أرباح القسم" value={formatCurrency(metrics.customerProfit)} percentage={metrics.customerRevenue ? Math.round(((metrics.customerProfit || 0) / (metrics.customerRevenue || 1)) * 100) : 18} color="#10b981" subtitle="هامش الربح" size="sm" />
         <ProgressMetric label="تكلفة البضاعة المشحونة" value={formatCurrency(metrics.customerCost)} percentage={metrics.customerRevenue ? Math.round(((metrics.customerCost || 0) / (metrics.customerRevenue || 1)) * 100) : 82} color="#3b82f6" subtitle="تكلفة المنتجات" size="sm" />

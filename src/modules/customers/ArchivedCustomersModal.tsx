@@ -39,18 +39,18 @@ export const ArchivedCustomersModal: React.FC<ArchivedCustomersModalProps> = ({
             {archivedCustomers.map(cust => (
               <div
                 key={cust.id}
-                className="p-4 flex items-center justify-between bg-white dark:bg-[#191919] hover:bg-gray-50 dark:hover:bg-[#202020] transition-colors"
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#191919] hover:bg-gray-50 dark:hover:bg-[#202020] transition-colors"
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-zinc-800 text-zinc-300 flex items-center justify-center font-bold text-sm">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-zinc-800 text-zinc-300 flex items-center justify-center font-bold text-sm shrink-0">
                     {cust.name[0]}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h4 className="text-sm font-bold text-gray-900 dark:text-zinc-100">{cust.name}</h4>
                       <Badge variant="default" size="sm">مؤرشف</Badge>
                     </div>
-                    <p className="text-xs text-zinc-400 mt-0.5">
+                    <p className="text-xs text-zinc-400 mt-0.5 break-words">
                       {cust.phone} • الرصيد: {formatCurrency(cust.balance)} • تاريخ الأرشفة: {formatDateTime(cust.updatedAt)}
                     </p>
                   </div>
@@ -61,6 +61,7 @@ export const ArchivedCustomersModal: React.FC<ArchivedCustomersModalProps> = ({
                   size="sm"
                   icon={<RotateCcw className="w-3.5 h-3.5 text-emerald-500" />}
                   onClick={() => onRestore(cust.id)}
+                  className="shrink-0 self-start sm:self-auto"
                 >
                   استعادة للحسابات النشطة
                 </Button>

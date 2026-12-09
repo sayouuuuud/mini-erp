@@ -142,53 +142,59 @@ export const SmartKpiCard: React.FC<SmartKpiCardProps> = ({
       {/* Top Header: Title, Category Icon, Pin Indicator, Quick Control Menu */}
       <div>
         <div className="flex items-start justify-between gap-2 mb-2">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className={`p-2 rounded-xl shrink-0 ${styles.iconBg}`}>
               {getIcon(data.iconName)}
             </div>
-            <div>
-              <h3 className="text-xs font-bold text-zinc-700 dark:text-zinc-300 group-hover:text-orange-500 transition-colors flex items-center gap-1.5">
-                <span>{config.title}</span>
+            <div className="min-w-0">
+              <h3 className="text-xs font-bold text-zinc-700 dark:text-zinc-300 group-hover:text-orange-500 transition-colors flex items-center gap-1.5 flex-wrap">
+                <span className="break-words">{config.title}</span>
                 {config.isPinned && (
                   <Pin className="w-3 h-3 text-orange-500 fill-orange-500 transform rotate-45 shrink-0" />
                 )}
               </h3>
               {data.subtitle && (
-                <p className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">{data.subtitle}</p>
+                <p className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">{data.subtitle}</p>
               )}
             </div>
           </div>
 
           {/* Card Quick Action Tools */}
           <div
-            className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white/95 dark:bg-[#18181B]/95 p-1 rounded-xl border border-gray-200 dark:border-[#27272A] shadow-sm"
+            className="flex items-center gap-1 shrink-0 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity bg-white/95 dark:bg-[#18181B]/95 p-1 rounded-xl border border-gray-200 dark:border-[#27272A] shadow-sm"
             onClick={e => e.stopPropagation()}
           >
             <button
+              type="button"
               onClick={() => onTogglePin(config.id)}
-              className={`p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-orange-500 hover:bg-gray-100 dark:hover:bg-zinc-800 ${
+              className={`p-1.5 lg:p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-orange-500 hover:bg-gray-100 dark:hover:bg-zinc-800 ${
                 config.isPinned ? 'text-orange-500' : ''
               }`}
               title={config.isPinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى'}
+              aria-label={config.isPinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى'}
             >
               <Pin className="w-3.5 h-3.5" />
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 const nextSize: KpiSize = config.size === '1x' ? '2x' : config.size === '2x' ? '3x' : '1x';
                 onChangeSize(config.id, nextSize);
               }}
-              className="p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-orange-500 hover:bg-gray-100 dark:hover:bg-zinc-800"
+              className="p-1.5 lg:p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-orange-500 hover:bg-gray-100 dark:hover:bg-zinc-800"
               title="تغيير العرض (1x / 2x / 3x)"
+              aria-label="تغيير العرض (1x / 2x / 3x)"
             >
               {config.size === '1x' ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
             </button>
 
             <button
+              type="button"
               onClick={() => onHide(config.id)}
-              className="p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-rose-500 hover:bg-gray-100 dark:hover:bg-zinc-800"
+              className="p-1.5 lg:p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-rose-500 hover:bg-gray-100 dark:hover:bg-zinc-800"
               title="إخفاء البطاقة"
+              aria-label="إخفاء البطاقة"
             >
               <EyeOff className="w-3.5 h-3.5" />
             </button>
@@ -197,18 +203,18 @@ export const SmartKpiCard: React.FC<SmartKpiCardProps> = ({
 
         {/* Current Metric Value */}
         <div className="my-2">
-          <span className={`text-2xl lg:text-3xl font-black font-mono tracking-tight ${styles.textVal}`}>
+          <span className={`text-2xl lg:text-3xl font-black font-mono tracking-tight break-words ${styles.textVal}`}>
             {data.value}
           </span>
         </div>
       </div>
 
       {/* Footer: Trend Percentage, Comparison Period, and Sync Status */}
-      <div className="pt-2 border-t border-gray-100 dark:border-[#27272A] flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
-        <div className="flex items-center gap-1.5 font-semibold">
+      <div className="pt-2 border-t border-gray-100 dark:border-[#27272A] flex items-center justify-between gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+        <div className="flex items-center gap-1.5 font-semibold min-w-0">
           {data.changePercentage !== 0 && (
             <span
-              className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-mono text-[10px] ${
+              className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-mono text-[10px] shrink-0 ${
                 data.changeType === 'increase'
                   ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                   : 'bg-rose-500/10 text-rose-700 dark:text-rose-400'
@@ -225,7 +231,7 @@ export const SmartKpiCard: React.FC<SmartKpiCardProps> = ({
           <span className="truncate text-zinc-600 dark:text-zinc-400">{data.comparisonPeriodText}</span>
         </div>
 
-        <div className="flex items-center gap-1 text-[10px] text-zinc-400 dark:text-zinc-500 font-mono">
+        <div className="flex items-center gap-1 text-[10px] text-zinc-400 dark:text-zinc-500 font-mono shrink-0">
           <Clock className="w-2.5 h-2.5" />
           <span>{data.lastUpdated}</span>
         </div>

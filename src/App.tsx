@@ -107,6 +107,7 @@ const MainApp: React.FC = () => {
   const [isHydrated, setIsHydrated] = useState(() => supabaseStorage.isStorageHydrated());
   const [showSplash, setShowSplash] = useState(() => !supabaseStorage.isStorageHydrated());
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -138,8 +139,8 @@ const MainApp: React.FC = () => {
   const [openNewExpenseTrigger, setOpenNewExpenseTrigger] = useState(false);
   const [openVaultDepositTrigger, setOpenVaultDepositTrigger] = useState(false);
 
-  if(isRestoring) return <div dir="rtl" role="status" className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center">جارٍ استعادة الجلسة وتحميل بياناتك…</div>;
-  if(restoreError) return <div dir="rtl" role="alert" className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col gap-4 items-center justify-center"><p>{restoreError}</p><button onClick={retryRestore} className="bg-orange-500 rounded-xl px-5 py-3">إعادة المحاولة</button></div>;
+  if(isRestoring) return <div dir="rtl" role="status" className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center px-4 text-center">جارٍ استعادة الجلسة وتحميل بياناتك…</div>;
+  if(restoreError) return <div dir="rtl" role="alert" className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col gap-4 items-center justify-center px-4 text-center"><p>{restoreError}</p><button onClick={retryRestore} className="bg-orange-500 rounded-xl px-5 py-3">إعادة المحاولة</button></div>;
   // If splash screen is still running
   if (showSplash) {
     return <SplashScreen isReady={isHydrated || !isAuthenticated} onComplete={() => setShowSplash(false)} />;
@@ -274,12 +275,17 @@ const MainApp: React.FC = () => {
         }}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
 
       {/* Main Content Workspace */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Header */}
-        <Header activeSection={currentSection} />
+        <Header
+          activeSection={currentSection}
+          onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
+        />
 
         {/* Chrome/VS Code Style Multi-Tabs Bar */}
         <TabsBar />

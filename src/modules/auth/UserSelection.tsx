@@ -84,17 +84,19 @@ export const UserSelection: React.FC<UserSelectionProps> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#080808] text-zinc-900 dark:text-zinc-100 flex items-center justify-center p-4 selection:bg-orange-500 relative overflow-hidden transition-colors duration-200" dir="rtl">
+    <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#080808] text-zinc-900 dark:text-zinc-100 flex items-center justify-center p-4 pt-16 sm:pt-4 selection:bg-orange-500 relative overflow-hidden transition-colors duration-200" dir="rtl">
       {/* Background Ambience Glow */}
       <div className="absolute -top-40 -right-40 w-96 h-96 bg-orange-600/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-amber-600/10 rounded-full blur-3xl pointer-events-none" />
 
       {/* Top Left Theme Switcher Button */}
-      <div className="absolute top-5 left-5 z-20">
+      <div className="absolute top-3 left-3 sm:top-5 sm:left-5 z-20">
         <button
+          type="button"
           onClick={toggleTheme}
-          className="p-2.5 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-md text-zinc-700 dark:text-zinc-200 hover:border-orange-500 transition-all flex items-center gap-2 text-xs font-bold"
+          className="px-2.5 py-2 sm:p-2.5 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-md text-zinc-700 dark:text-zinc-200 hover:border-orange-500 transition-all flex items-center gap-2 text-xs font-bold cursor-pointer"
           title="تبديل الوضع الليلي / النهاري"
+          aria-label="تبديل الوضع الليلي أو النهاري"
         >
           {theme === 'dark' ? (
             <>
@@ -121,7 +123,7 @@ export const UserSelection: React.FC<UserSelectionProps> = ({ onSuccess }) => {
 
         {/* Step 1: User Type Selection (المدير / الموظف) */}
         {step === 'select' && (
-          <div className="p-6 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xl space-y-4">
+          <div className="p-5 sm:p-6 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xl space-y-4">
             <h2 className="text-center font-bold text-sm text-zinc-800 dark:text-zinc-200 mb-1">
               اختر نوع الحساب للمتابعة
             </h2>
@@ -129,49 +131,51 @@ export const UserSelection: React.FC<UserSelectionProps> = ({ onSuccess }) => {
             <div className="grid grid-cols-1 gap-3.5">
               {/* Admin Button */}
               <button
+                type="button"
                 onClick={() => {
                   setStep('admin');
                   setAdminError('');
                   setAdminPassword('');
                 }}
-                className="flex items-center justify-between p-4 rounded-xl border border-gray-200 dark:border-[#27272A] bg-gray-50/70 dark:bg-[#202023] hover:border-orange-500 dark:hover:border-orange-500 hover:bg-orange-500/5 dark:hover:bg-[#27272C] transition-all group cursor-pointer text-right"
+                className="flex items-center justify-between gap-2 p-4 rounded-xl border border-gray-200 dark:border-[#27272A] bg-gray-50/70 dark:bg-[#202023] hover:border-orange-500 dark:hover:border-orange-500 hover:bg-orange-500/5 dark:hover:bg-[#27272C] transition-all group cursor-pointer text-right"
               >
-                <div className="flex items-center gap-3.5">
-                  <div className="w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 text-2xl font-bold group-hover:scale-105 transition-transform">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 shrink-0 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 text-2xl font-bold group-hover:scale-105 transition-transform">
                     👑
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="font-bold text-sm text-zinc-900 dark:text-white group-hover:text-orange-500 transition-colors">
                       المدير العام
                     </h3>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">دخول كامل لكافة أقسام وإعدادات النظام</p>
                   </div>
                 </div>
-                <ArrowRight className="w-5 h-5 text-zinc-400 group-hover:text-orange-500 transform rotate-180 transition-all" />
+                <ArrowRight className="w-5 h-5 shrink-0 text-zinc-400 group-hover:text-orange-500 transform rotate-180 transition-all" />
               </button>
 
               {/* Employee Button */}
               <button
+                type="button"
                 onClick={() => {
                   setStep('employee_dept');
                   setEmpError('');
                   setEmpUsername('');
                   setEmpPassword('');
                 }}
-                className="flex items-center justify-between p-4 rounded-xl border border-gray-200 dark:border-[#27272A] bg-gray-50/70 dark:bg-[#202023] hover:border-orange-500 dark:hover:border-orange-500 hover:bg-orange-500/5 dark:hover:bg-[#27272C] transition-all group cursor-pointer text-right"
+                className="flex items-center justify-between gap-2 p-4 rounded-xl border border-gray-200 dark:border-[#27272A] bg-gray-50/70 dark:bg-[#202023] hover:border-orange-500 dark:hover:border-orange-500 hover:bg-orange-500/5 dark:hover:bg-[#27272C] transition-all group cursor-pointer text-right"
               >
-                <div className="flex items-center gap-3.5">
-                  <div className="w-12 h-12 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-500 text-2xl font-bold group-hover:scale-105 transition-transform">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 shrink-0 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-500 text-2xl font-bold group-hover:scale-105 transition-transform">
                     👨💼
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="font-bold text-sm text-zinc-900 dark:text-white group-hover:text-orange-500 transition-colors">
                       الموظف
                     </h3>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">دخول مخصص حسب القسم والصلاحيات</p>
                   </div>
                 </div>
-                <ArrowRight className="w-5 h-5 text-zinc-400 group-hover:text-orange-500 transform rotate-180 transition-all" />
+                <ArrowRight className="w-5 h-5 shrink-0 text-zinc-400 group-hover:text-orange-500 transform rotate-180 transition-all" />
               </button>
             </div>
           </div>
@@ -179,15 +183,16 @@ export const UserSelection: React.FC<UserSelectionProps> = ({ onSuccess }) => {
 
         {/* Step 2A: Admin Password Form */}
         {step === 'admin' && (
-          <div className="p-6 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xl space-y-4 animate-fade-in">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#27272A] pb-3 mb-2">
+          <div className="p-5 sm:p-6 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xl space-y-4 animate-fade-in">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 dark:border-[#27272A] pb-3 mb-2">
               <div className="flex items-center gap-2">
                 <Crown className="w-5 h-5 text-amber-500" />
                 <h3 className="font-bold text-sm text-zinc-900 dark:text-white">تسجيل دخول المدير</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setStep('select')}
-                className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-orange-500 flex items-center gap-1 font-semibold"
+                className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-orange-500 flex items-center gap-1 font-semibold cursor-pointer"
               >
                 تغيير <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -214,15 +219,16 @@ export const UserSelection: React.FC<UserSelectionProps> = ({ onSuccess }) => {
 
         {/* Step 2B: Employee Department Selection */}
         {step === 'employee_dept' && (
-          <div className="p-6 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xl space-y-4 animate-fade-in">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#27272A] pb-3 mb-2">
+          <div className="p-5 sm:p-6 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xl space-y-4 animate-fade-in">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 dark:border-[#27272A] pb-3 mb-2">
               <div className="flex items-center gap-2">
                 <Briefcase className="w-5 h-5 text-blue-500" />
                 <h3 className="font-bold text-sm text-zinc-900 dark:text-white">اختر القسم المخصص لك</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setStep('select')}
-                className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-orange-500 flex items-center gap-1 font-semibold"
+                className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-orange-500 flex items-center gap-1 font-semibold cursor-pointer"
               >
                 رجوع <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -234,6 +240,7 @@ export const UserSelection: React.FC<UserSelectionProps> = ({ onSuccess }) => {
                 return (
                   <button
                     key={dept.id}
+                    type="button"
                     disabled={!dept.isAvailable}
                     onClick={() => {
                       if (dept.isAvailable) {
@@ -272,10 +279,10 @@ export const UserSelection: React.FC<UserSelectionProps> = ({ onSuccess }) => {
 
         {/* Step 2C: Employee Credentials Login */}
         {step === 'employee_login' && selectedDept && (
-          <div className="p-6 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xl space-y-4 animate-fade-in">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#27272A] pb-3 mb-2">
+          <div className="p-5 sm:p-6 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xl space-y-4 animate-fade-in">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 dark:border-[#27272A] pb-3 mb-2">
               <div>
-                <h3 className="font-bold text-sm text-zinc-900 dark:text-white flex items-center gap-2">
+                <h3 className="font-bold text-sm text-zinc-900 dark:text-white flex items-center gap-2 flex-wrap">
                   <span>تسجيل دخول الموظف</span>
                   <span className="text-xs text-orange-600 dark:text-orange-400 bg-orange-500/10 px-2 py-0.5 rounded-md border border-orange-500/30">
                     {departments.find(d => d.id === selectedDept)?.name}
@@ -283,8 +290,9 @@ export const UserSelection: React.FC<UserSelectionProps> = ({ onSuccess }) => {
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setStep('employee_dept')}
-                className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-orange-500 flex items-center gap-1 font-semibold"
+                className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-orange-500 flex items-center gap-1 font-semibold cursor-pointer"
               >
                 تغيير القسم <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -315,7 +323,9 @@ export const UserSelection: React.FC<UserSelectionProps> = ({ onSuccess }) => {
                 </p>
               )}
 
-
+              <Button type="submit" variant="primary" size="lg" className="w-full">
+                دخول النظام
+              </Button>
             </form>
           </div>
         )}

@@ -69,10 +69,10 @@ export const CustomerShippingModule: React.FC<CustomerShippingModuleProps> = ({
     <div className="space-y-4 animate-fade-in text-right">
       {/* Top Header Breadcrumb & Sub-Navigation Bar */}
       <div className="p-2.5 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xs">
-        <div className="flex items-center justify-between px-2 pb-2 mb-2 border-b border-gray-100 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-2 mb-2 border-b border-gray-100 dark:border-[#27272A]">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-xl bg-orange-500/10 text-orange-500 font-black text-xs flex items-center gap-1.5">
-              <ShoppingBag className="w-4 h-4" />
+              <ShoppingBag className="w-4 h-4 shrink-0" />
               <span>قسم الزبائن وشحن الألعاب (Customer Shipping Module)</span>
             </div>
           </div>

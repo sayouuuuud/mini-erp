@@ -157,9 +157,9 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
           <Card className="p-3.5 relative overflow-hidden border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 to-transparent">
             <div className="flex items-center justify-between text-zinc-400 mb-1">
               <span className="text-[11px] font-bold">صافي الأرباح</span>
-              <TrendingUp className="w-4 h-4 text-emerald-500" />
+              <TrendingUp className="w-4 h-4 text-emerald-500 shrink-0" />
             </div>
-            <div className="text-lg font-black text-emerald-500">
+            <div className="text-base sm:text-lg font-black text-emerald-500">
               {formatCurrency(metrics.netProfit, 'EGP')}
             </div>
             <div className="text-[10px] text-zinc-400 mt-1 flex items-center gap-1">
@@ -171,9 +171,9 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
           <Card className="p-3.5 relative overflow-hidden border-blue-500/30 bg-gradient-to-br from-blue-500/10 to-transparent">
             <div className="flex items-center justify-between text-zinc-400 mb-1">
               <span className="text-[11px] font-bold">الإيرادات المجمعة</span>
-              <DollarSign className="w-4 h-4 text-blue-500" />
+              <DollarSign className="w-4 h-4 text-blue-500 shrink-0" />
             </div>
-            <div className="text-lg font-black text-blue-500">
+            <div className="text-base sm:text-lg font-black text-blue-500">
               {formatCurrency(metrics.totalRevenue, 'EGP')}
             </div>
             <div className="text-[10px] text-zinc-400 mt-1">
@@ -185,9 +185,9 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
           <Card className="p-3.5 relative overflow-hidden border-amber-500/30 bg-gradient-to-br from-amber-500/10 to-transparent">
             <div className="flex items-center justify-between text-zinc-400 mb-1">
               <span className="text-[11px] font-bold">رصيد الخزينة</span>
-              <Wallet className="w-4 h-4 text-amber-500" />
+              <Wallet className="w-4 h-4 text-amber-500 shrink-0" />
             </div>
-            <div className="text-lg font-black text-amber-500">
+            <div className="text-base sm:text-lg font-black text-amber-500">
               {formatCurrency(metrics.vaultBalance, 'EGP')}
             </div>
             <div className="text-[10px] text-zinc-400 mt-1">نقدية جاهزة بالصندوق</div>
@@ -197,9 +197,9 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
           <Card className="p-3.5 relative overflow-hidden border-cyan-500/30 bg-gradient-to-br from-cyan-500/10 to-transparent">
             <div className="flex items-center justify-between text-zinc-400 mb-1">
               <span className="text-[11px] font-bold">أرصدة المحافظ والبنوك</span>
-              <CreditCard className="w-4 h-4 text-cyan-500" />
+              <CreditCard className="w-4 h-4 text-cyan-500 shrink-0" />
             </div>
-            <div className="text-lg font-black text-cyan-500">
+            <div className="text-base sm:text-lg font-black text-cyan-500">
               {formatCurrency(metrics.totalWalletsBalance || 0, 'EGP')}
             </div>
             <div className="text-[10px] text-zinc-400 mt-1">فودافون كاش، إنستاباي، بنوك</div>
@@ -209,9 +209,9 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
           <Card className="p-3.5 relative overflow-hidden border-rose-500/30 bg-gradient-to-br from-rose-500/10 to-transparent">
             <div className="flex items-center justify-between text-zinc-400 mb-1">
               <span className="text-[11px] font-bold">المصروفات التشغيلية</span>
-              <Receipt className="w-4 h-4 text-rose-500" />
+              <Receipt className="w-4 h-4 text-rose-500 shrink-0" />
             </div>
-            <div className="text-lg font-black text-rose-500">
+            <div className="text-base sm:text-lg font-black text-rose-500">
               {formatCurrency(metrics.monthlyExpenses, 'EGP')}
             </div>
             <div className="text-[10px] text-zinc-400 mt-1">إيجارات، مرتبات، خدمات</div>
@@ -221,7 +221,7 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
           <Card className="p-3.5 relative overflow-hidden border-purple-500/30 bg-gradient-to-br from-purple-500/10 to-transparent">
             <div className="flex items-center justify-between text-zinc-400 mb-1">
               <span className="text-[11px] font-bold">الديون (لنا / علينا)</span>
-              <Scale className="w-4 h-4 text-purple-500" />
+              <Scale className="w-4 h-4 text-purple-500 shrink-0" />
             </div>
             <div className="text-sm font-black text-emerald-400">
               لنا: {formatCurrency(metrics.totalDebtsReceivable, 'EGP')}
@@ -238,7 +238,7 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {metrics.departmentBreakdowns.map(dept => (
             <Card key={dept.departmentId} className="p-3.5 relative overflow-hidden border-gray-200 dark:border-[#27272A]">
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between flex-wrap gap-1 mb-2">
                 <span className="text-xs font-black text-zinc-900 dark:text-zinc-100">{dept.departmentName}</span>
                 <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${dept.badge}`}>
                   {dept.transactionsCount} عملية
@@ -290,7 +290,7 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-orange-500" />
+              <Layers className="w-4 h-4 text-orange-500 shrink-0" />
               سجل المعاملات المالي الموحد (دفتر الأستاذ العام)
             </h3>
             <span className="text-xs text-zinc-400">
@@ -312,8 +312,8 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
         </div>
 
         {/* Table */}
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-[#27272A]">
-          <table className="w-full text-xs text-right">
+        <div className="overflow-x-auto w-full rounded-xl border border-gray-200 dark:border-[#27272A]">
+          <table className="w-full min-w-[780px] text-xs text-right">
             <thead className="bg-gray-50 dark:bg-[#18181B] text-zinc-400 font-bold border-b border-gray-200 dark:border-[#27272A]">
               <tr>
                 <th className="p-3">التاريخ والوقت</th>
@@ -439,7 +439,7 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between pt-2 text-xs">
+          <div className="flex items-center justify-between flex-wrap gap-2 pt-2 text-xs">
             <span className="text-zinc-400">
               صفحة {currentPage} من {totalPages}
             </span>
@@ -478,15 +478,15 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
         >
           <div className="space-y-4 text-xs text-right">
             <div className="p-4 rounded-xl bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-2.5">
-              <div className="flex justify-between py-1 border-b border-gray-200 dark:border-[#27272A]/50">
+              <div className="flex justify-between gap-2 py-1 border-b border-gray-200 dark:border-[#27272A]/50">
                 <span className="text-zinc-400">القسم:</span>
                 <strong className="text-zinc-900 dark:text-zinc-100 font-bold">{selectedTx.departmentNameArabic}</strong>
               </div>
-              <div className="flex justify-between py-1 border-b border-gray-200 dark:border-[#27272A]/50">
+              <div className="flex justify-between gap-2 py-1 border-b border-gray-200 dark:border-[#27272A]/50">
                 <span className="text-zinc-400">نوع العملية:</span>
                 <strong className="text-zinc-900 dark:text-zinc-100 font-bold">{selectedTx.typeLabelArabic}</strong>
               </div>
-              <div className="flex justify-between py-1 border-b border-gray-200 dark:border-[#27272A]/50">
+              <div className="flex justify-between gap-2 py-1 border-b border-gray-200 dark:border-[#27272A]/50">
                 <span className="text-zinc-400">المبلغ:</span>
                 <strong className="text-emerald-500 font-black text-sm">
                   {formatCurrency(selectedTx.amount, selectedTx.currency)}

@@ -167,16 +167,16 @@ export const CustomerFinanceModule: React.FC = () => {
   const dueSalariesCount = unpaidSlips.length;
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 text-right max-w-7xl mx-auto animate-fade-in" dir="rtl">
+    <div className="p-3 sm:p-6 space-y-6 text-right max-w-7xl mx-auto animate-fade-in" dir="rtl">
       {/* Top Banner & Header */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-2 border-b border-zinc-200 dark:border-zinc-800">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/20">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/20 shrink-0">
             <Landmark className="w-6 h-6" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-black text-zinc-900 dark:text-white tracking-tight">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white tracking-tight">
                 المالية (قسم الزبائن)
               </h1>
               <Badge variant="success" size="sm">النظام المحاسبي الدقيق 100%</Badge>
@@ -204,9 +204,9 @@ export const CustomerFinanceModule: React.FC = () => {
       {/* 📊 [ لوحة مؤشرات كاملة 15 KPI ] TOP EXECUTIVE DASHBOARD */}
       {/* ============================================================= */}
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-black text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
-            <TrendingUp className="w-4 h-4 text-emerald-500" />
+            <TrendingUp className="w-4 h-4 text-emerald-500 shrink-0" />
             المؤشرات المالية الحيوية (15 مؤشر مباشر ولحظي)
           </h3>
           <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
@@ -340,69 +340,69 @@ export const CustomerFinanceModule: React.FC = () => {
       {/* ============================================================= */}
       {/* 🧭 [ شريط التبويبات الأربعة الرئيسية ] 4 CORE TABS */}
       {/* ============================================================= */}
-      <div className="flex items-center gap-2 p-1.5 bg-zinc-100 dark:bg-zinc-900/80 rounded-2xl border border-zinc-200 dark:border-zinc-800">
+      <div className="flex items-center gap-2 p-1.5 bg-zinc-100 dark:bg-zinc-900/80 rounded-2xl border border-zinc-200 dark:border-zinc-800 overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() => setActiveTab('vaults')}
-          className={`flex-1 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap lg:flex-1 lg:whitespace-normal py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
             activeTab === 'vaults'
               ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
           }`}
         >
-          <Landmark className="w-4 h-4" />
+          <Landmark className="w-4 h-4 shrink-0" />
           <span>الخزائن المالية (الرئيسية ومحافظ النظام)</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('employees')}
-          className={`flex-1 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap lg:flex-1 lg:whitespace-normal py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
             activeTab === 'employees'
               ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
           }`}
         >
-          <Users className="w-4 h-4" />
+          <Users className="w-4 h-4 shrink-0" />
           <span>الموظفون (شؤون الموظفين والرواتب)</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('expenses')}
-          className={`flex-1 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap lg:flex-1 lg:whitespace-normal py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
             activeTab === 'expenses'
               ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
           }`}
         >
-          <Receipt className="w-4 h-4" />
+          <Receipt className="w-4 h-4 shrink-0" />
           <span>المصروفات (الخصم المباشر من الخزنة)</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('debts')}
-          className={`flex-1 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap lg:flex-1 lg:whitespace-normal py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
             activeTab === 'debts'
               ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
           }`}
         >
-          <Scale className="w-4 h-4" />
+          <Scale className="w-4 h-4 shrink-0" />
           <span>الديون (علينا، لنا، ديون المعدات)</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('withdrawals')}
-          className={`flex-1 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+          className={`shrink-0 whitespace-nowrap lg:flex-1 lg:whitespace-normal py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
             activeTab === 'withdrawals'
               ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
           }`}
         >
-          <Receipt className="w-4 h-4" />
+          <Receipt className="w-4 h-4 shrink-0" />
           <span>سحب الأرصدة (تذاكر سحب الزبائن)</span>
         </button>
       </div>

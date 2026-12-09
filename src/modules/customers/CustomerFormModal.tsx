@@ -588,12 +588,12 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
 
         {/* Regular Customer Referral Rate Indicator (1% Lifetime Fixed) */}
         {!isSimplified && (!formData.profileType || formData.profileType === 'regular') && (
-          <div className="p-3.5 rounded-2xl bg-orange-500/5 dark:bg-orange-500/10 border border-orange-500/20 flex items-center justify-between text-xs animate-fade-in">
-            <div className="flex items-center gap-2.5">
+          <div className="p-3.5 rounded-2xl bg-orange-500/5 dark:bg-orange-500/10 border border-orange-500/20 flex flex-wrap items-center justify-between gap-2 text-xs animate-fade-in">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="w-8 h-8 rounded-xl bg-orange-500/15 flex items-center justify-center text-orange-500 shrink-0">
                 <Share2 className="w-4 h-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
                   عمولة الإحالة للعميل العادي: <span className="text-orange-500 font-mono font-black">1% ثابتة مدى الحياة</span>
                 </span>
@@ -700,9 +700,9 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
         {/* Referred By Code Linkage Block */}
         {!isSimplified && (
           <div className="p-3.5 rounded-2xl bg-purple-500/5 dark:bg-purple-500/10 border border-purple-500/20 space-y-2 text-xs animate-fade-in">
-            <div className="flex items-center justify-between">
-              <label className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-purple-500" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="font-bold text-zinc-900 dark:text-zinc-100 flex flex-wrap items-center gap-1.5">
+                <Users className="w-4 h-4 text-purple-500 shrink-0" />
                 <span>كود الإحالة للمُحيل (Referred By Code)</span>
                 <span className="text-[10px] text-zinc-400 font-normal">(اختياري — إذا سجل العميل عبر شريك أو مشهور)</span>
               </label>
@@ -740,21 +740,21 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
         {/* Custom Cashback Rate Block (Default 1.0%, Owner can customize with no restrictions) */}
         {!isSimplified && (
           <div className="p-3.5 rounded-2xl bg-emerald-500/5 dark:bg-emerald-500/10 border border-emerald-500/20 space-y-2 text-xs animate-fade-in">
-            <div className="flex items-center justify-between">
-              <label className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                <Gift className="w-4 h-4 text-emerald-500" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="font-bold text-zinc-900 dark:text-zinc-100 flex flex-wrap items-center gap-1.5">
+                <Gift className="w-4 h-4 text-emerald-500 shrink-0" />
                 <span>نسبة الكاش باك الخاصة بالعميل (Cashback Rate %)</span>
                 <span className="text-[10px] text-zinc-400 font-normal">
                   {isOwner ? '(صلاحية المدير — الافتراضي 1.0%)' : '(الافتراضي 1.0%)'}
                 </span>
               </label>
-              <span className="font-mono text-emerald-500 font-bold bg-emerald-500/15 px-2 py-0.5 rounded-md">
+              <span className="font-mono text-emerald-500 font-bold bg-emerald-500/15 px-2 py-0.5 rounded-md shrink-0">
                 {formData.cashbackRate ?? 1.0}%
               </span>
             </div>
 
             {isOwner ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                 <input
                   type="number"
                   step="0.1"
@@ -764,13 +764,13 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
                   onChange={e => handleFieldChange('cashbackRate', parseFloat(e.target.value) || 0)}
                   className="w-full rounded-xl bg-white dark:bg-[#18181B] border border-emerald-500/40 p-2 text-zinc-900 dark:text-zinc-100 font-mono font-bold text-sm outline-none focus:border-emerald-500"
                 />
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
                   {[0.5, 1.0, 2.0, 3.0, 5.0].map(rate => (
                     <button
                       key={rate}
                       type="button"
                       onClick={() => handleFieldChange('cashbackRate', rate)}
-                      className={`px-2 py-1.5 rounded-lg text-xs font-bold font-mono transition-all cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold font-mono transition-all cursor-pointer ${
                         (formData.cashbackRate ?? 1.0) === rate
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'bg-gray-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-emerald-500/10 hover:text-emerald-500'
@@ -795,15 +795,15 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
         {/* Referral Code Block (Manager-only, hidden in simplified mode) */}
         {!isSimplified && (isOwner ? (
           <div className="p-3.5 rounded-2xl bg-orange-500/5 dark:bg-orange-500/10 border border-orange-500/20 space-y-2 text-xs animate-fade-in">
-            <div className="flex items-center justify-between">
-              <label className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                <Share2 className="w-4 h-4 text-orange-500" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="font-bold text-zinc-900 dark:text-zinc-100 flex flex-wrap items-center gap-1.5">
+                <Share2 className="w-4 h-4 text-orange-500 shrink-0" />
                 <span>كود الإحالة (Referral Code)</span>
                 <span className="text-[10px] text-zinc-400 font-normal">(يدوي أو تلقائي — صلاحية المدير)</span>
               </label>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <div className="relative flex-1">
                 <input
                   type="text"
@@ -847,7 +847,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
                   });
                   showToast('info', 'تم التوليد', `كود الإحالة الجديد: ${newUniqueCode}`);
                 }}
-                className="px-3.5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer shrink-0"
+                className="px-3.5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer shrink-0"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>🎲 إنشاء تلقائي</span>
@@ -876,9 +876,9 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
         {/* Customer Wallets Balance Management (Primary, Cashback, Referral) */}
         {isOwner && (
           <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] space-y-3 text-xs animate-fade-in">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                <Wallet className="w-4 h-4 text-blue-500" />
+                <Wallet className="w-4 h-4 text-blue-500 shrink-0" />
                 <span>إدارة المحافظ الثلاث للعميل (صلاحية الإدارة للمدير المالك)</span>
               </span>
               <span className="text-[10px] text-zinc-400 font-mono">الرصيد الابتدائي والمحافظ</span>
@@ -969,7 +969,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
           />
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A]">
           <Button type="button" variant="outline" onClick={onClose}>إلغاء</Button>
           <Button type="submit" variant="primary">
             {customerToEdit ? 'حفظ التعديلات' : 'إنشاء البروفايل'}

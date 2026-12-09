@@ -239,8 +239,8 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
               <div className="p-3 border-b border-gray-100 dark:border-[#27272A] font-bold text-xs bg-emerald-50/20 dark:bg-emerald-950/10">
                 جدول الحملات الأكثر ربحية (Top ROI)
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full min-w-[460px] text-right text-xs">
                   <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
                     <tr>
                       <th className="p-2">الحملة</th>
@@ -261,6 +261,7 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
                         <td className="p-2 font-mono font-black text-emerald-600">+{c.roi}%</td>
                         <td className="p-2 text-center">
                           <button
+                            type="button"
                             onClick={() => setSelectedCampaign(c)}
                             className="p-1 px-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 hover:text-white font-bold text-[11px] transition-all"
                           >
@@ -290,8 +291,8 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
               <div className="p-3 border-b border-gray-100 dark:border-[#27272A] font-bold text-xs bg-red-50/20 dark:bg-red-950/10">
                 جدول الحملات الأقل كفاءة (Low ROI)
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full min-w-[460px] text-right text-xs">
                   <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
                     <tr>
                       <th className="p-2">الحملة</th>
@@ -312,6 +313,7 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
                         <td className="p-2 font-mono font-bold text-red-500">{c.roi}%</td>
                         <td className="p-2 text-center">
                           <button
+                            type="button"
                             onClick={() => setSelectedCampaign(c)}
                             className="p-1 px-2 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-600 hover:text-white font-bold text-[11px] transition-all"
                           >
@@ -333,7 +335,7 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
         {/* 7.3 تحليل المنصات */}
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <Share2 className="w-4 h-4 text-blue-500" />
+            <Share2 className="w-4 h-4 text-blue-500 shrink-0" />
             <h4 className="text-xs font-black text-zinc-900 dark:text-zinc-100">
               7.3 مقارنة المنصات الإعلانية وتوزيع المصاريف
             </h4>
@@ -366,7 +368,7 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
               <div className="space-y-2 text-xs">
                 {platformExpensesDistribution.map((p, i) => (
                   <div key={i} className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full" style={{ backgroundColor: p.color }} />
+                    <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
                     <span className="font-bold text-zinc-700 dark:text-zinc-300">{p.platformLabel}:</span>
                     <span className="font-mono text-zinc-500">{p.percentage}% ({formatCurrency(p.amount)})</span>
                   </div>
@@ -379,7 +381,7 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
         {/* 7.4 تحليل الأنواع */}
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-purple-500" />
+            <Layers className="w-4 h-4 text-purple-500 shrink-0" />
             <h4 className="text-xs font-black text-zinc-900 dark:text-zinc-100">
               7.4 مقارنة أنواع الحملات (إعلانات / مسابقات / عروض)
             </h4>
@@ -398,49 +400,51 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
             <div className="p-3 border-b border-gray-100 dark:border-[#27272A] font-bold text-xs bg-purple-50/20 dark:bg-purple-950/10">
               جدول أداء الأنواع التسويقية
             </div>
-            <table className="w-full text-right text-xs">
-              <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
-                <tr>
-                  <th className="p-2.5">النوع</th>
-                  <th className="p-2.5">مصاريف</th>
-                  <th className="p-2.5">إيراد</th>
-                  <th className="p-2.5">ربح</th>
-                  <th className="p-2.5">ROI %</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-[#27272A]">
-                {typeComparison.map((t, idx) => (
-                  <tr key={idx} className="hover:bg-gray-50/50 dark:hover:bg-zinc-800/20">
-                    <td className="p-2.5 font-bold text-zinc-900 dark:text-zinc-100">{t.typeLabel}</td>
-                    <td className="p-2.5 font-mono">{formatCurrency(t.expenses)}</td>
-                    <td className="p-2.5 font-mono text-blue-500">{formatCurrency(t.revenue)}</td>
-                    <td className="p-2.5 font-mono font-bold text-emerald-500">{formatCurrency(t.netProfit)}</td>
-                    <td className="p-2.5 font-mono font-black text-purple-600">+{t.roi}%</td>
+            <div className="overflow-x-auto w-full">
+              <table className="w-full min-w-[460px] text-right text-xs">
+                <thead className="bg-gray-50 dark:bg-[#141417] text-zinc-500 border-b border-gray-200 dark:border-[#27272A]">
+                  <tr>
+                    <th className="p-2.5">النوع</th>
+                    <th className="p-2.5">مصاريف</th>
+                    <th className="p-2.5">إيراد</th>
+                    <th className="p-2.5">ربح</th>
+                    <th className="p-2.5">ROI %</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-[#27272A]">
+                  {typeComparison.map((t, idx) => (
+                    <tr key={idx} className="hover:bg-gray-50/50 dark:hover:bg-zinc-800/20">
+                      <td className="p-2.5 font-bold text-zinc-900 dark:text-zinc-100">{t.typeLabel}</td>
+                      <td className="p-2.5 font-mono">{formatCurrency(t.expenses)}</td>
+                      <td className="p-2.5 font-mono text-blue-500">{formatCurrency(t.revenue)}</td>
+                      <td className="p-2.5 font-mono font-bold text-emerald-500">{formatCurrency(t.netProfit)}</td>
+                      <td className="p-2.5 font-mono font-black text-purple-600">+{t.roi}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
         </div>
       </div>
 
       {/* 7.5 تفاصيل كل حملة (Modal) */}
       {selectedCampaign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in text-right">
-          <div className="bg-white dark:bg-[#18181B] rounded-2xl border border-gray-200 dark:border-[#27272A] w-full max-w-lg p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#27272A] pb-3">
-              <div className="flex items-center gap-2">
-                <Megaphone className="w-5 h-5 text-orange-500" />
-                <h4 className="text-sm font-black text-zinc-900 dark:text-zinc-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-fade-in text-right">
+          <div className="bg-white dark:bg-[#18181B] rounded-2xl border border-gray-200 dark:border-[#27272A] w-full max-w-lg max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-gray-100 dark:border-[#27272A] pb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Megaphone className="w-5 h-5 text-orange-500 shrink-0" />
+                <h4 className="text-sm font-black text-zinc-900 dark:text-zinc-100 truncate">
                   تفاصيل حملة: {selectedCampaign.campaignName}
                 </h4>
               </div>
-              <button onClick={() => setSelectedCampaign(null)} className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-400">
+              <button type="button" onClick={() => setSelectedCampaign(null)} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-400 shrink-0" aria-label="إغلاق">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
               <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-zinc-800/50">
                 <span className="text-zinc-400 block text-[11px]">مصاريف الحملة:</span>
                 <span className="font-black font-mono text-zinc-900 dark:text-zinc-100">{formatCurrency(selectedCampaign.amount)}</span>
@@ -484,8 +488,9 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-end pt-2 border-t border-gray-100 dark:border-[#27272A]">
+            <div className="flex flex-wrap items-center justify-end pt-2 border-t border-gray-100 dark:border-[#27272A]">
               <button
+                type="button"
                 onClick={() => setSelectedCampaign(null)}
                 className="px-4 py-2 rounded-xl bg-gray-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-bold text-xs"
               >
@@ -498,16 +503,16 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
 
       {/* Modal: تسجيل حملة جديدة */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in text-right">
-          <div className="bg-white dark:bg-[#18181B] rounded-2xl border border-gray-200 dark:border-[#27272A] w-full max-w-md p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#27272A] pb-3">
-              <div className="flex items-center gap-2">
-                <Plus className="w-5 h-5 text-orange-500" />
-                <h4 className="text-sm font-black text-zinc-900 dark:text-zinc-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-fade-in text-right">
+          <div className="bg-white dark:bg-[#18181B] rounded-2xl border border-gray-200 dark:border-[#27272A] w-full max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-gray-100 dark:border-[#27272A] pb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Plus className="w-5 h-5 text-orange-500 shrink-0" />
+                <h4 className="text-sm font-black text-zinc-900 dark:text-zinc-100 truncate">
                   تسجيل حملة تسويقية جديدة
                 </h4>
               </div>
-              <button onClick={() => setIsAddModalOpen(false)} className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-400">
+              <button type="button" onClick={() => setIsAddModalOpen(false)} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-400 shrink-0" aria-label="إغلاق">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -524,7 +529,7 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="block font-bold text-zinc-600 dark:text-zinc-300 mb-1">نوع الحملة:</label>
                   <select
@@ -555,7 +560,7 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="block font-bold text-zinc-600 dark:text-zinc-300 mb-1">مبلغ المصاريف (جنيه):</label>
                   <input
@@ -588,14 +593,16 @@ export const Page5MarketingROI: React.FC<Page5MarketingROIProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
               <button
+                type="button"
                 onClick={() => setIsAddModalOpen(false)}
                 className="px-4 py-2 rounded-xl bg-gray-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-bold text-xs"
               >
                 إلغاء
               </button>
               <button
+                type="button"
                 onClick={handleCreateCampaignSubmit}
                 className="px-5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-black text-xs shadow-xs"
               >

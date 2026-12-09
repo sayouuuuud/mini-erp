@@ -73,12 +73,12 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
       <div className="space-y-4 text-right select-text">
         {/* 1. Header Banner: Employee Overview */}
         <div className="p-4 rounded-2xl bg-gradient-to-r from-zinc-100 to-zinc-50 dark:from-zinc-800/80 dark:to-zinc-900 border border-zinc-200 dark:border-zinc-700/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-black text-lg border border-emerald-500/20">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-12 h-12 shrink-0 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-black text-lg border border-emerald-500/20">
               <User className="w-6 h-6" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center flex-wrap gap-2">
                 <h3 className="text-base font-black text-zinc-900 dark:text-white">
                   {employee.fullName}
                 </h3>
@@ -86,8 +86,8 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
                   {employee.employeeCode}
                 </Badge>
               </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 flex items-center gap-1.5 font-medium">
-                <Briefcase className="w-3.5 h-3.5 text-zinc-400" />
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 flex items-center flex-wrap gap-1.5 font-medium">
+                <Briefcase className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                 <span>{employee.jobTitle || 'موظف'}</span>
                 <span>•</span>
                 <span>{employee.department || 'قسم الزبائن'}</span>
@@ -95,7 +95,7 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-zinc-800 px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-left sm:text-right w-full sm:w-auto">
+          <div className="bg-white dark:bg-zinc-800 px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-left sm:text-right w-full sm:w-auto shrink-0">
             <span className="text-[11px] text-zinc-500 block font-medium">مسير شهر:</span>
             <span className="text-sm font-black text-blue-600 dark:text-blue-400 font-mono">
               {salarySlip.month}
@@ -192,7 +192,7 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
           {/* Deductions Breakdown */}
           <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between flex-wrap gap-1 mb-2">
               <span className="font-black text-rose-600 dark:text-rose-400 flex items-center gap-1">
                 <TrendingDown className="w-3.5 h-3.5" />
                 <span>الخصومات الإضافية والجزاءات:</span>
@@ -211,15 +211,15 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
                 {deductionsList.map((d, idx) => (
                   <div
                     key={idx}
-                    className="p-1.5 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/60 flex items-center justify-between text-[11px]"
+                    className="p-1.5 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/60 flex items-center justify-between gap-2 text-[11px]"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <span className="font-bold text-zinc-800 dark:text-zinc-200 block">
                         {d.reason}
                       </span>
                       {d.date && <span className="text-[10px] text-zinc-400 font-mono">{d.date}</span>}
                     </div>
-                    <span className="font-mono font-black text-rose-600 dark:text-rose-400">
+                    <span className="font-mono font-black text-rose-600 dark:text-rose-400 shrink-0">
                       -{formatCurrency(d.amount)}
                     </span>
                   </div>
@@ -233,7 +233,7 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
 
           {/* Incentives / Bonuses Breakdown */}
           <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between flex-wrap gap-1 mb-2">
               <span className="font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                 <Gift className="w-3.5 h-3.5" />
                 <span>المكافآت والحوافز الفعلية:</span>
@@ -252,15 +252,15 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
                 {bonusesList.map((b, idx) => (
                   <div
                     key={idx}
-                    className="p-1.5 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/60 flex items-center justify-between text-[11px]"
+                    className="p-1.5 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/60 flex items-center justify-between gap-2 text-[11px]"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <span className="font-bold text-zinc-800 dark:text-zinc-200 block">
                         {b.reason}
                       </span>
                       {b.date && <span className="text-[10px] text-zinc-400 font-mono">{b.date}</span>}
                     </div>
-                    <span className="font-mono font-black text-emerald-600 dark:text-emerald-400">
+                    <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 shrink-0">
                       +{formatCurrency(b.amount)}
                     </span>
                   </div>
@@ -281,35 +281,35 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
           </h4>
 
           <div className="space-y-1 font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
-            <div className="flex justify-between py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
+            <div className="flex justify-between gap-2 py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
               <span>الراتب الشهري الأساسي</span>
-              <span>{formatCurrency(baseSalary)}</span>
+              <span className="shrink-0">{formatCurrency(baseSalary)}</span>
             </div>
-            <div className="flex justify-between py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
+            <div className="flex justify-between gap-2 py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
               <span>÷ عدد أيام الشهر المعتمدة</span>
-              <span>{totalMonthDays} يوم</span>
+              <span className="shrink-0">{totalMonthDays} يوم</span>
             </div>
-            <div className="flex justify-between py-0.5 border-b border-zinc-200 dark:border-zinc-700/60 text-blue-600 dark:text-blue-400 font-bold">
+            <div className="flex justify-between gap-2 py-0.5 border-b border-zinc-200 dark:border-zinc-700/60 text-blue-600 dark:text-blue-400 font-bold">
               <span>= قيمة اليوم الواحد</span>
-              <span>{formatCurrency(dailyRate)}</span>
+              <span className="shrink-0">{formatCurrency(dailyRate)}</span>
             </div>
-            <div className="flex justify-between py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
+            <div className="flex justify-between gap-2 py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
               <span>× الأيام المستحقة (حضور + إجازات مدفوعة)</span>
-              <span>{eligibleDays} يوم</span>
+              <span className="shrink-0">{eligibleDays} يوم</span>
             </div>
-            <div className="flex justify-between py-0.5 border-b border-zinc-200 dark:border-zinc-700/60 text-emerald-600 dark:text-emerald-400 font-bold">
+            <div className="flex justify-between gap-2 py-0.5 border-b border-zinc-200 dark:border-zinc-700/60 text-emerald-600 dark:text-emerald-400 font-bold">
               <span>= الأجر المستحق عن أيام العمل</span>
-              <span>{formatCurrency(earnedBaseSalary)}</span>
+              <span className="shrink-0">{formatCurrency(earnedBaseSalary)}</span>
             </div>
-            <div className="flex justify-between py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
+            <div className="flex justify-between gap-2 py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
               <span>+ إجمالي الحوافز والمكافآت المسجلة</span>
-              <span className="text-emerald-600">+{formatCurrency(bonuses)}</span>
+              <span className="text-emerald-600 shrink-0">+{formatCurrency(bonuses)}</span>
             </div>
-            <div className="flex justify-between py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
+            <div className="flex justify-between gap-2 py-0.5 border-b border-zinc-200 dark:border-zinc-700/60">
               <span>- إجمالي الخصومات والجزاءات المسجلة</span>
-              <span className="text-rose-600">-{formatCurrency(deductions)}</span>
+              <span className="text-rose-600 shrink-0">-{formatCurrency(deductions)}</span>
             </div>
-            <div className="flex justify-between pt-1.5 text-sm font-black text-zinc-900 dark:text-white">
+            <div className="flex justify-between flex-wrap gap-2 pt-1.5 text-sm font-black text-zinc-900 dark:text-white">
               <span>صافي المستحق النهائي للصرف</span>
               <span className="text-emerald-600 dark:text-emerald-400 text-base">
                 {formatCurrency(netSalary)}
@@ -319,7 +319,7 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
         </div>
 
         {/* 6. Vault Payment Notice */}
-        <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 flex items-center justify-between text-xs">
+        <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 flex items-center justify-between flex-wrap gap-2 text-xs">
           <div className="flex items-center gap-2">
             <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
             <span className="text-blue-900 dark:text-blue-200 font-medium">
@@ -332,7 +332,7 @@ export const SalaryReviewModal: React.FC<SalaryReviewModalProps> = ({
         </div>
 
         {/* 7. Action Buttons */}
-        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+        <div className="flex items-center justify-end flex-wrap gap-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
           <Button
             type="button"
             variant="ghost"

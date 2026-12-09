@@ -108,8 +108,8 @@ export const CustomerInspectorModal: React.FC<CustomerInspectorModalProps> = ({
     >
       <div className="space-y-4 text-right text-xs">
         {/* Live Search Bar with Form & Direct Button */}
-        <form onSubmit={handleManualSearch} className="p-3 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex items-center gap-2">
-          <div className="relative flex-1">
+        <form onSubmit={handleManualSearch} className="p-3 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <div className="relative flex-1 min-w-0 w-full sm:w-auto">
             <Input
               placeholder="ادخل رقم الهاتف، أو الـ Player ID، أو كود العميل... (بحث فوري أثناء الكتابة)"
               value={inputValue}
@@ -133,6 +133,7 @@ export const CustomerInspectorModal: React.FC<CustomerInspectorModalProps> = ({
             variant="primary"
             size="md"
             icon={<Search className="w-4 h-4" />}
+            className="shrink-0 w-full sm:w-auto"
           >
             بحث
           </Button>
@@ -143,25 +144,25 @@ export const CustomerInspectorModal: React.FC<CustomerInspectorModalProps> = ({
           <div className="space-y-4 animate-fade-in">
             {/* Anti-Fraud & First Shipment Eligibility Status Banner */}
             <div
-              className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 font-bold text-xs ${
+              className={`p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 font-bold text-xs ${
                 searchResults.hasPriorInteraction
                   ? 'bg-rose-500/10 border-rose-500/30 text-rose-500'
                   : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
               }`}
             >
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 {searchResults.hasPriorInteraction ? (
                   <Ban className="w-5 h-5 text-rose-500 shrink-0" />
                 ) : (
                   <ShieldCheck className="w-5 h-5 text-emerald-500 shrink-0" />
                 )}
-                <div>
+                <div className="min-w-0 flex-1">
                   <span className="block font-black text-sm">
                     {searchResults.hasPriorInteraction
                       ? '⚠️ العميل مسجل ولديه تعاملات وطلبات سابقة'
                       : '✓ عميل جديد تماماً — مؤهل لخصم أول شحنة (First Order)'}
                   </span>
-                  <span className="text-[11px] opacity-90">
+                  <span className="text-[11px] opacity-90 block">
                     {searchResults.hasPriorInteraction
                       ? 'لا يمكن فتح تذكرة أول شحنة مخفضة لهذا العميل لوجود تطابق في سجلات النظام.'
                       : 'لم يتم العثور على أي رقم هاتف أو Player ID مطابق في سجل التذاكر السابق.'}
@@ -169,7 +170,7 @@ export const CustomerInspectorModal: React.FC<CustomerInspectorModalProps> = ({
                 </div>
               </div>
 
-              <Badge variant={searchResults.hasPriorInteraction ? 'danger' : 'success'} size="md">
+              <Badge variant={searchResults.hasPriorInteraction ? 'danger' : 'success'} size="md" className="shrink-0 self-start sm:self-auto">
                 {searchResults.hasPriorInteraction ? 'غير مؤهل لأول شحنة' : 'مؤهل لأول شحنة'}
               </Badge>
             </div>
@@ -188,14 +189,14 @@ export const CustomerInspectorModal: React.FC<CustomerInspectorModalProps> = ({
                       key={cust.id}
                       className="p-3.5 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xs space-y-2.5"
                     >
-                      <div className="flex items-start justify-between">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <strong className="text-sm font-black text-zinc-900 dark:text-zinc-100 block">
                             {cust.name}
                           </strong>
                           <span className="text-zinc-400 font-mono text-[11px]">{cust.phone}</span>
                         </div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {cust.isFrozen && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/15 text-rose-500 border border-rose-500/30">
                               🔒 مجمد
@@ -213,7 +214,7 @@ export const CustomerInspectorModal: React.FC<CustomerInspectorModalProps> = ({
                         </div>
                       )}
 
-                      <div className="grid grid-cols-3 gap-2 text-center text-[10px] font-mono">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-[10px] font-mono">
                         <div className="p-1.5 rounded-lg bg-gray-50 dark:bg-[#141417]">
                           <span className="text-zinc-400 block">إجمالي الشحن</span>
                           <strong className="text-emerald-500 font-bold">{formatCurrency(cust.totalSpent)}</strong>
@@ -256,8 +257,8 @@ export const CustomerInspectorModal: React.FC<CustomerInspectorModalProps> = ({
                   <span>تذاكر الشحن السابقة المطابقة ({searchResults.matchedTickets.length})</span>
                 </h4>
 
-                <div className="overflow-x-auto border border-gray-200 dark:border-[#27272A] rounded-xl max-h-48">
-                  <table className="w-full text-right text-xs border-collapse">
+                <div className="overflow-x-auto w-full border border-gray-200 dark:border-[#27272A] rounded-xl max-h-48">
+                  <table className="w-full text-right text-xs border-collapse min-w-[540px]">
                     <thead>
                       <tr className="bg-gray-50 dark:bg-[#141417] text-zinc-500 font-bold border-b border-gray-200 dark:border-[#27272A]">
                         <th className="py-2 px-3">رقم التذكرة</th>

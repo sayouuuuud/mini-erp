@@ -147,11 +147,11 @@ export function SupplierComparison({ version }: { version: number }) {
           setQuery(search);
           setRefresh((value) => value + 1);
         }}
-        className="flex gap-2"
+        className="flex flex-wrap gap-2"
       >
         <input
           aria-label="بحث في المنتجات الموحدة"
-          className="flex-1 border rounded p-2 bg-transparent min-w-0"
+          className="flex-1 border rounded p-2 bg-transparent min-w-[180px]"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -232,8 +232,8 @@ export function SupplierComparison({ version }: { version: number }) {
               بيانات المطابقة غير مكتملة. يمكن ربط هذا العرض يدويًا.
             </p>
           )}
-          <div className="overflow-x-auto">
-            <table className="w-full text-right">
+          <div className="overflow-x-auto w-full">
+            <table className="w-full min-w-[540px] text-right">
               <thead>
                 <tr>
                   <th scope="col">المنصة والعرض</th>
@@ -291,7 +291,7 @@ export function SupplierComparison({ version }: { version: number }) {
       {!!total && (
         <nav
           aria-label="صفحات مقارنة العروض"
-          className="flex gap-3 items-center"
+          className="flex flex-wrap gap-3 items-center"
         >
           <Button
             size="sm"

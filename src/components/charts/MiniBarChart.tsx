@@ -65,8 +65,11 @@ export const MiniBarChart: React.FC<MiniBarChartProps> = ({
           return (
             <div
               key={item.id || i}
-              className={`group transition-all duration-200 ${onBarClick ? 'cursor-pointer' : ''} ${isHovered ? 'scale-[1.01]' : ''}`}
-              onClick={() => onBarClick?.(item)}
+              className={`group transition-all duration-200 cursor-pointer ${isHovered ? 'scale-[1.01]' : ''}`}
+              onClick={() => {
+                setHoveredIndex(prev => (prev === i ? null : i));
+                onBarClick?.(item);
+              }}
               onMouseEnter={() => setHoveredIndex(i)}
               onMouseLeave={() => setHoveredIndex(null)}
             >
@@ -115,8 +118,11 @@ export const MiniBarChart: React.FC<MiniBarChartProps> = ({
           return (
             <div
               key={item.id || i}
-              className={`flex-1 flex flex-col items-center justify-end h-full transition-all duration-200 ${onBarClick ? 'cursor-pointer' : ''}`}
-              onClick={() => onBarClick?.(item)}
+              className="flex-1 min-w-0 flex flex-col items-center justify-end h-full transition-all duration-200 cursor-pointer"
+              onClick={() => {
+                setHoveredIndex(prev => (prev === i ? null : i));
+                onBarClick?.(item);
+              }}
               onMouseEnter={() => setHoveredIndex(i)}
               onMouseLeave={() => setHoveredIndex(null)}
             >

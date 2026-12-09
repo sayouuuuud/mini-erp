@@ -183,8 +183,8 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownProps> = ({
 
         {/* Search & Internal Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A]">
-          <div className="flex items-center gap-2 flex-1 min-w-[240px]">
-            <div className="relative flex-1">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-1 w-full sm:w-auto sm:min-w-[240px]">
+            <div className="relative flex-1 min-w-[180px]">
               <input
                 type="text"
                 placeholder="بحث في العمليات (الاسم، الهاتف، كود المرجع، اللعبة، الباقة)..."
@@ -198,7 +198,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownProps> = ({
             <select
               value={selectedDeptFilter}
               onChange={e => setSelectedDeptFilter(e.target.value)}
-              className="text-xs font-bold rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 text-zinc-900 dark:text-zinc-100 outline-none"
+              className="w-full sm:w-auto text-xs font-bold rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 text-zinc-900 dark:text-zinc-100 outline-none"
             >
               <option value="all">كل الأقسام</option>
               <option value="customers">الزبائن</option>
@@ -214,7 +214,7 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownProps> = ({
             size="sm"
             onClick={handleExportCSV}
             icon={<Download className="w-3.5 h-3.5" />}
-            className="text-xs"
+            className="text-xs w-full sm:w-auto"
           >
             تصدير CSV
           </Button>
@@ -222,8 +222,8 @@ export const KpiDrillDownModal: React.FC<KpiDrillDownProps> = ({
 
         {/* Transactions Table */}
         <div className="rounded-2xl border border-gray-200 dark:border-[#27272A] overflow-hidden">
-          <div className="max-h-[420px] overflow-y-auto divide-y divide-gray-100 dark:divide-[#27272A]">
-            <table className="w-full text-right text-xs">
+          <div className="max-h-[420px] overflow-y-auto overflow-x-auto w-full divide-y divide-gray-100 dark:divide-[#27272A]">
+            <table className="w-full min-w-[680px] text-right text-xs">
               <thead className="bg-gray-100 dark:bg-[#18181B] text-zinc-400 sticky top-0 z-10 text-[11px] font-bold">
                 <tr>
                   <th className="p-3">التاريخ والوقت</th>

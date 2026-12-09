@@ -114,16 +114,16 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
       {/* Drawer Container */}
       <div className="relative w-full max-w-2xl bg-white dark:bg-[#121215] border-r border-gray-200 dark:border-[#27272A] shadow-2xl flex flex-col h-full overflow-hidden text-right text-xs">
         {/* Drawer Header */}
-        <div className="px-5 py-4 border-b border-gray-200 dark:border-[#27272A] flex items-center justify-between bg-gray-50/50 dark:bg-[#18181B]/50">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-pink-500/10 text-pink-500 dark:text-pink-400">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-2 bg-gray-50/50 dark:bg-[#18181B]/50">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-pink-500/10 text-pink-500 dark:text-pink-400 shrink-0">
               <Filter className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-black text-zinc-900 dark:text-zinc-100">فلاتر بروفايلات العملاء المتقدمة</h2>
                 {activeCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-pink-500 text-white">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-pink-500 text-white shrink-0">
                     {activeCount} مفعل
                   </span>
                 )}
@@ -131,7 +131,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
               <p className="text-[11px] text-zinc-400">بحث مركب وشامل مع إمكانية دمج كافة المعايير وحفظ الفلاتر</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {activeCount > 0 && (
               <button
                 type="button"
@@ -145,6 +145,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
             <button
               type="button"
               onClick={onClose}
+              aria-label="إغلاق الفلاتر"
               className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-gray-100 dark:hover:bg-[#27272A] transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -153,11 +154,11 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
         </div>
 
         {/* Section Tabs */}
-        <div className="flex items-center border-b border-gray-200 dark:border-[#27272A] bg-gray-50 dark:bg-[#141417] overflow-x-auto px-2 py-1 gap-1">
+        <div className="flex items-center border-b border-gray-200 dark:border-[#27272A] bg-gray-50 dark:bg-[#141417] overflow-x-auto no-scrollbar px-2 py-1 gap-1">
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
-            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'profile'
                 ? 'bg-white dark:bg-[#1E1E22] text-pink-500 shadow-xs'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -169,7 +170,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
           <button
             type="button"
             onClick={() => setActiveTab('financial')}
-            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'financial'
                 ? 'bg-white dark:bg-[#1E1E22] text-pink-500 shadow-xs'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -181,7 +182,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
-            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'orders'
                 ? 'bg-white dark:bg-[#1E1E22] text-pink-500 shadow-xs'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -193,7 +194,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
           <button
             type="button"
             onClick={() => setActiveTab('dates')}
-            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'dates'
                 ? 'bg-white dark:bg-[#1E1E22] text-pink-500 shadow-xs'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -205,7 +206,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
           <button
             type="button"
             onClick={() => setActiveTab('referrals')}
-            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'referrals'
                 ? 'bg-white dark:bg-[#1E1E22] text-pink-500 shadow-xs'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -217,7 +218,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
           <button
             type="button"
             onClick={() => setActiveTab('presets')}
-            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+            className={`px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'presets'
                 ? 'bg-white dark:bg-[#1E1E22] text-amber-500 shadow-xs'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -229,7 +230,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
         </div>
 
         {/* Drawer Body — Form Content */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-6">
           {/* TAB 1: Profile & Status */}
           {activeTab === 'profile' && (
             <div className="space-y-4">
@@ -293,7 +294,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
               {/* Verification Status */}
               <div className="space-y-1.5 pt-2 border-t border-gray-200 dark:border-[#27272A]">
                 <label className="font-bold text-zinc-700 dark:text-zinc-300 block">حالة التحقق والتوثيق:</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
                     { val: 'all', label: 'الكل' },
                     { val: 'verified', label: 'موثق 🛡️' },
@@ -365,7 +366,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
             <div className="space-y-4">
               {/* Account Balance (رصيد الحساب) */}
               <div className="p-3 bg-gray-50 dark:bg-[#18181B] rounded-xl border border-gray-200 dark:border-[#27272A] space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-zinc-800 dark:text-zinc-200">💰 رصيد الحساب (Account Balance):</span>
                   <select
                     value={localCriteria.accountBalanceCondition}
@@ -397,21 +398,21 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                   />
                 )}
                 {localCriteria.accountBalanceCondition === 'between' && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       type="number"
                       placeholder="من..."
                       value={localCriteria.accountBalanceMin ?? ''}
                       onChange={e => handleUpdate('accountBalanceMin', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
-                    <span className="text-zinc-400 font-bold">إلى</span>
+                    <span className="text-zinc-400 font-bold text-center">إلى</span>
                     <input
                       type="number"
                       placeholder="إلى..."
                       value={localCriteria.accountBalanceMax ?? ''}
                       onChange={e => handleUpdate('accountBalanceMax', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
                   </div>
                 )}
@@ -419,7 +420,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
 
               {/* Cashback Balance (رصيد الكاش باك) */}
               <div className="p-3 bg-gray-50 dark:bg-[#18181B] rounded-xl border border-gray-200 dark:border-[#27272A] space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-zinc-800 dark:text-zinc-200">🎁 رصيد الكاش باك (Cashback Balance):</span>
                   <select
                     value={localCriteria.cashbackBalanceCondition}
@@ -451,21 +452,21 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                   />
                 )}
                 {localCriteria.cashbackBalanceCondition === 'between' && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       type="number"
                       placeholder="من..."
                       value={localCriteria.cashbackBalanceMin ?? ''}
                       onChange={e => handleUpdate('cashbackBalanceMin', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
-                    <span className="text-zinc-400 font-bold">إلى</span>
+                    <span className="text-zinc-400 font-bold text-center">إلى</span>
                     <input
                       type="number"
                       placeholder="إلى..."
                       value={localCriteria.cashbackBalanceMax ?? ''}
                       onChange={e => handleUpdate('cashbackBalanceMax', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
                   </div>
                 )}
@@ -473,7 +474,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
 
               {/* Referral Balance (رصيد الإحالة) */}
               <div className="p-3 bg-gray-50 dark:bg-[#18181B] rounded-xl border border-gray-200 dark:border-[#27272A] space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-zinc-800 dark:text-zinc-200">👥 رصيد محفظة الإحالة (Referral Balance):</span>
                   <select
                     value={localCriteria.referralBalanceCondition}
@@ -505,21 +506,21 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                   />
                 )}
                 {localCriteria.referralBalanceCondition === 'between' && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       type="number"
                       placeholder="من..."
                       value={localCriteria.referralBalanceMin ?? ''}
                       onChange={e => handleUpdate('referralBalanceMin', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
-                    <span className="text-zinc-400 font-bold">إلى</span>
+                    <span className="text-zinc-400 font-bold text-center">إلى</span>
                     <input
                       type="number"
                       placeholder="إلى..."
                       value={localCriteria.referralBalanceMax ?? ''}
                       onChange={e => handleUpdate('referralBalanceMax', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
                   </div>
                 )}
@@ -527,7 +528,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
 
               {/* Total Spent (إجمالي الإنفاق) */}
               <div className="p-3 bg-gray-50 dark:bg-[#18181B] rounded-xl border border-gray-200 dark:border-[#27272A] space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-zinc-800 dark:text-zinc-200">💳 إجمالي الإنفاق (Total Spending):</span>
                   <select
                     value={localCriteria.totalSpentCondition}
@@ -559,21 +560,21 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                   />
                 )}
                 {localCriteria.totalSpentCondition === 'between' && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       type="number"
                       placeholder="من..."
                       value={localCriteria.totalSpentMin ?? ''}
                       onChange={e => handleUpdate('totalSpentMin', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
-                    <span className="text-zinc-400 font-bold">إلى</span>
+                    <span className="text-zinc-400 font-bold text-center">إلى</span>
                     <input
                       type="number"
                       placeholder="إلى..."
                       value={localCriteria.totalSpentMax ?? ''}
                       onChange={e => handleUpdate('totalSpentMax', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
                   </div>
                 )}
@@ -631,7 +632,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
             <div className="space-y-4">
               {/* Orders Count */}
               <div className="p-3 bg-gray-50 dark:bg-[#18181B] rounded-xl border border-gray-200 dark:border-[#27272A] space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-zinc-800 dark:text-zinc-200">📦 فلترة حسب عدد الطلبات:</span>
                   <select
                     value={localCriteria.ordersCountCondition}
@@ -664,21 +665,21 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                   />
                 )}
                 {localCriteria.ordersCountCondition === 'between' && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       type="number"
                       placeholder="من..."
                       value={localCriteria.ordersCountMin ?? ''}
                       onChange={e => handleUpdate('ordersCountMin', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
-                    <span className="text-zinc-400 font-bold">إلى</span>
+                    <span className="text-zinc-400 font-bold text-center">إلى</span>
                     <input
                       type="number"
                       placeholder="إلى..."
                       value={localCriteria.ordersCountMax ?? ''}
                       onChange={e => handleUpdate('ordersCountMax', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
                   </div>
                 )}
@@ -771,7 +772,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
 
               {/* Last Purchase Value */}
               <div className="p-3 bg-gray-50 dark:bg-[#18181B] rounded-xl border border-gray-200 dark:border-[#27272A] space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-zinc-800 dark:text-zinc-200">قيمة آخر عملية شراء:</span>
                   <select
                     value={localCriteria.lastOrderValueCondition}
@@ -803,21 +804,21 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                   />
                 )}
                 {localCriteria.lastOrderValueCondition === 'between' && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
                       type="number"
                       placeholder="من..."
                       value={localCriteria.lastOrderValueMin ?? ''}
                       onChange={e => handleUpdate('lastOrderValueMin', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
-                    <span className="text-zinc-400 font-bold">إلى</span>
+                    <span className="text-zinc-400 font-bold text-center">إلى</span>
                     <input
                       type="number"
                       placeholder="إلى..."
                       value={localCriteria.lastOrderValueMax ?? ''}
                       onChange={e => handleUpdate('lastOrderValueMax', e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-white dark:bg-[#222227] border border-gray-300 dark:border-[#33333A] rounded-lg px-3 py-1.5 text-xs"
                     />
                   </div>
                 )}
@@ -857,19 +858,19 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                   ))}
                 </div>
                 {localCriteria.createdAtPreset === 'custom' && (
-                  <div className="flex items-center gap-2 pt-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2">
                     <input
                       type="date"
                       value={localCriteria.createdAtStart ?? ''}
                       onChange={e => handleUpdate('createdAtStart', e.target.value)}
-                      className="w-1/2 bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl px-3 py-1.5 text-xs"
                     />
-                    <span className="text-zinc-400 font-bold">إلى</span>
+                    <span className="text-zinc-400 font-bold text-center">إلى</span>
                     <input
                       type="date"
                       value={localCriteria.createdAtEnd ?? ''}
                       onChange={e => handleUpdate('createdAtEnd', e.target.value)}
-                      className="w-1/2 bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl px-3 py-1.5 text-xs"
                     />
                   </div>
                 )}
@@ -901,19 +902,19 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                   ))}
                 </div>
                 {localCriteria.lastActivityPreset === 'custom' && (
-                  <div className="flex items-center gap-2 pt-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2">
                     <input
                       type="date"
                       value={localCriteria.lastActivityStart ?? ''}
                       onChange={e => handleUpdate('lastActivityStart', e.target.value)}
-                      className="w-1/2 bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl px-3 py-1.5 text-xs"
                     />
-                    <span className="text-zinc-400 font-bold">إلى</span>
+                    <span className="text-zinc-400 font-bold text-center">إلى</span>
                     <input
                       type="date"
                       value={localCriteria.lastActivityEnd ?? ''}
                       onChange={e => handleUpdate('lastActivityEnd', e.target.value)}
-                      className="w-1/2 bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl px-3 py-1.5 text-xs"
+                      className="w-full sm:w-1/2 bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-xl px-3 py-1.5 text-xs"
                     />
                   </div>
                 )}
@@ -944,7 +945,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                     }`}
                   >
                     <span>{item.label}</span>
-                    {localCriteria.referralStatus === item.val && <CheckCircle2 className="w-4 h-4 text-pink-500" />}
+                    {localCriteria.referralStatus === item.val && <CheckCircle2 className="w-4 h-4 text-pink-500 shrink-0" />}
                   </button>
                 ))}
               </div>
@@ -957,7 +958,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
               {/* Save current config */}
               <div className="p-3 bg-amber-500/5 dark:bg-amber-500/10 border border-amber-500/20 rounded-2xl space-y-2">
                 <span className="font-bold text-amber-600 dark:text-amber-400 block">حفظ معايير الفلتر الحالية باسم:</span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     type="text"
                     placeholder="مثال: كبار العملاء، عملاء VIP، غير نشطين..."
@@ -969,7 +970,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                     type="button"
                     onClick={handleSaveCurrentPreset}
                     disabled={!newPresetName.trim()}
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0"
                   >
                     <Save className="w-4 h-4" />
                     <span>حفظ الفلتر</span>
@@ -992,14 +993,14 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                       <div
                         key={preset.id}
                         onClick={() => handleApplyPreset(preset)}
-                        className="p-3 bg-gray-50 dark:bg-[#18181B] hover:bg-gray-100 dark:hover:bg-[#202025] border border-gray-200 dark:border-[#27272A] rounded-xl flex items-center justify-between transition-all cursor-pointer group"
+                        className="p-3 bg-gray-50 dark:bg-[#18181B] hover:bg-gray-100 dark:hover:bg-[#202025] border border-gray-200 dark:border-[#27272A] rounded-xl flex items-center justify-between gap-2 transition-all cursor-pointer group"
                       >
-                        <div className="flex items-center gap-2.5">
-                          <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 shrink-0">
                             <Bookmark className="w-4 h-4" />
                           </div>
-                          <div>
-                            <p className="font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-amber-500 transition-colors">
+                          <div className="min-w-0">
+                            <p className="font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-amber-500 transition-colors truncate">
                               {preset.name}
                             </p>
                             <p className="text-[10px] text-zinc-400">
@@ -1007,7 +1008,7 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
                             onClick={(e) => handleDeletePreset(preset.id, e)}
@@ -1027,26 +1028,26 @@ export const AdvancedCustomerFilterDrawer: React.FC<AdvancedCustomerFilterDrawer
         </div>
 
         {/* Drawer Footer Actions */}
-        <div className="p-4 border-t border-gray-200 dark:border-[#27272A] bg-gray-50/80 dark:bg-[#18181B]/80 flex items-center justify-between gap-3">
+        <div className="p-3.5 sm:p-4 border-t border-gray-200 dark:border-[#27272A] bg-gray-50/80 dark:bg-[#18181B]/80 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={handleReset}
-            className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-[#27272A] text-zinc-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-[#222227] font-bold text-xs transition-colors cursor-pointer"
+            className="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-gray-200 dark:border-[#27272A] text-zinc-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-[#222227] font-bold text-xs transition-colors cursor-pointer"
           >
             مسح كافة الفلاتر
           </button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-[#27272A] text-zinc-500 font-bold text-xs hover:bg-gray-100 dark:hover:bg-[#222227] transition-colors cursor-pointer"
+              className="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-gray-200 dark:border-[#27272A] text-zinc-500 font-bold text-xs hover:bg-gray-100 dark:hover:bg-[#222227] transition-colors cursor-pointer"
             >
               إلغاء
             </button>
             <button
               type="button"
               onClick={handleApply}
-              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-bold text-xs shadow-md shadow-pink-500/20 active:scale-95 transition-all cursor-pointer"
+              className="px-4 sm:px-6 py-2 sm:py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-bold text-xs shadow-md shadow-pink-500/20 active:scale-95 transition-all cursor-pointer"
             >
               تطبيق الفلاتر ({activeCount})
             </button>

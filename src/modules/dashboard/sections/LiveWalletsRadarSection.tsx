@@ -49,15 +49,15 @@ export const LiveWalletsRadarSection: React.FC<LiveWalletsRadarSectionProps> = (
   };
 
   return (
-    <Card className="p-5 bg-white dark:bg-[#18181B] border border-cyan-500/20 space-y-4 text-right transition-all">
+    <Card className="p-4 sm:p-5 bg-white dark:bg-[#18181B] border border-cyan-500/20 space-y-4 text-right transition-all">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 dark:border-[#27272A] pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2.5 rounded-2xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-2.5 rounded-2xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 shrink-0">
             <Wallet className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">
                 رادار المحافظ والحسابات البنكية اللحظي
               </h3>
@@ -77,7 +77,7 @@ export const LiveWalletsRadarSection: React.FC<LiveWalletsRadarSectionProps> = (
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {onOpenDepositVoucher && (
             <Button
               variant="outline"
@@ -105,7 +105,7 @@ export const LiveWalletsRadarSection: React.FC<LiveWalletsRadarSectionProps> = (
           <button
             type="button"
             onClick={handleOpenWallets}
-            className="text-xs font-bold text-cyan-500 hover:text-cyan-400 flex items-center gap-1 cursor-pointer transition-colors p-1"
+            className="text-xs font-bold text-cyan-500 hover:text-cyan-400 flex items-center gap-1 cursor-pointer transition-colors p-1 shrink-0 whitespace-nowrap"
           >
             <span>فتح قسم المحافظ</span>
             <ChevronLeft className="w-3.5 h-3.5" />

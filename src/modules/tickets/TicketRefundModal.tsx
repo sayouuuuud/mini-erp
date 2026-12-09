@@ -192,7 +192,7 @@ export const TicketRefundModal: React.FC<TicketRefundModalProps> = ({
             <span className="text-sm font-black">تحذير مالي: فحص رصيد الاسترداد وقواعد العكس المحاسبي</span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 bg-rose-950/20 p-2.5 rounded-xl border border-rose-500/20 text-center font-mono">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-rose-950/20 p-2.5 rounded-xl border border-rose-500/20 text-center font-mono">
             <div className="p-1.5 rounded-lg bg-zinc-900/40">
               <span className="text-[10px] text-zinc-400 block font-sans">المدفوع أصلاً</span>
               <strong className="text-zinc-200 text-xs">{formatCurrency(originalTotalPaid)}</strong>
@@ -226,7 +226,7 @@ export const TicketRefundModal: React.FC<TicketRefundModalProps> = ({
 
         {/* Refund Amount Input & Quick Presets */}
         <div>
-          <label className="font-bold text-zinc-700 dark:text-zinc-300 flex items-center justify-between mb-1.5">
+          <label className="font-bold text-zinc-700 dark:text-zinc-300 flex flex-wrap items-center justify-between gap-1 mb-1.5">
             <span className="flex items-center gap-1.5">
               <DollarSign className="w-4 h-4 text-emerald-500" />
               <span>قيمة المبلغ المراد استرداده (ج.م) *</span>
@@ -236,7 +236,7 @@ export const TicketRefundModal: React.FC<TicketRefundModalProps> = ({
             </span>
           </label>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
             <input
               type="number"
               step="0.01"
@@ -245,7 +245,7 @@ export const TicketRefundModal: React.FC<TicketRefundModalProps> = ({
               value={refundAmountInput}
               onChange={e => setRefundAmountInput(e.target.value)}
               disabled={maxRefundable <= 0}
-              className="flex-1 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] p-2.5 text-zinc-900 dark:text-zinc-100 font-bold outline-none focus:border-rose-500 font-mono text-sm"
+              className="flex-1 min-w-0 w-full sm:w-auto rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] p-2.5 text-zinc-900 dark:text-zinc-100 font-bold outline-none focus:border-rose-500 font-mono text-sm"
               placeholder={`الحد الأقصى ${maxRefundable}`}
             />
             <button
@@ -271,7 +271,7 @@ export const TicketRefundModal: React.FC<TicketRefundModalProps> = ({
 
         {/* Operating Wallet Selection */}
         <div>
-          <div className="flex items-center justify-between mb-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
             <label className="font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
               <Wallet className="w-4 h-4 text-orange-500" />
               <span>محفظة التشغيل التي سيتم رد المبلغ منها *</span>
@@ -308,16 +308,16 @@ export const TicketRefundModal: React.FC<TicketRefundModalProps> = ({
 
               {/* Selected Wallet Details & Balance Check */}
               {selectedWallet && (
-                <div className={`p-2.5 rounded-xl border flex items-center justify-between text-xs font-mono ${
+                <div className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs font-mono ${
                   isBalanceSufficient
                     ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
                     : 'bg-rose-500/10 border-rose-500/30 text-rose-500'
                 }`}>
                   <div className="flex items-center gap-2 font-sans font-bold">
                     {isBalanceSufficient ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                     ) : (
-                      <AlertCircle className="w-4 h-4 text-rose-500" />
+                      <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
                     )}
                     <span>
                       رصيد {selectedWallet.name}: {formatCurrency(selectedWallet.balance)}
@@ -334,7 +334,7 @@ export const TicketRefundModal: React.FC<TicketRefundModalProps> = ({
               {/* Number / Line selector if wallet has lines */}
               {selectedWallet?.numbers && selectedWallet.numbers.length > 0 && (
                 <div className="p-3 rounded-xl bg-gray-50/80 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
                     <label className="font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5 text-xs">
                       <Phone className="w-3.5 h-3.5 text-orange-500" />
                       <span>رقم / خط الإرسال الذي سيتم التحويل منه *</span>
@@ -381,12 +381,12 @@ export const TicketRefundModal: React.FC<TicketRefundModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-[#27272A]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
           <div className="text-[11px] text-zinc-400 font-mono">
             المبلغ المطلوب استرداده: <strong className="text-zinc-100">{formatCurrency(refundAmount)}</strong>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
               إلغاء
             </Button>

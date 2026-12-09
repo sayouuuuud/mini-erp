@@ -261,8 +261,8 @@ export const PrintInvoiceModal: React.FC<PrintInvoiceModalProps> = ({
     >
       <div className="space-y-4 text-right">
         {/* Paper Format Selector & Print Actions */}
-        <div className="flex items-center justify-between p-2.5 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] text-xs">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] text-xs">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-zinc-500">مقاس الطباعة:</span>
             <button
               type="button"
@@ -328,10 +328,10 @@ export const PrintInvoiceModal: React.FC<PrintInvoiceModalProps> = ({
         </div>
 
         {/* Printable Document Area */}
-        <div className="flex justify-center p-4 bg-gray-200/50 dark:bg-black/50 rounded-2xl overflow-x-auto">
+        <div className="w-full p-2.5 sm:p-4 bg-gray-200/50 dark:bg-black/50 rounded-2xl overflow-x-auto">
           <div
             id="printable-receipt"
-            className={`bg-white text-black p-6 shadow-xl rounded-xl border border-gray-200 font-sans text-xs ${
+            className={`mx-auto bg-white text-black p-4 sm:p-6 shadow-xl rounded-xl border border-gray-200 font-sans text-xs ${
               paperFormat === 'thermal_80mm' ? 'w-[360px]' : 'w-[680px]'
             }`}
             dir="rtl"
@@ -460,7 +460,7 @@ export const PrintInvoiceModal: React.FC<PrintInvoiceModalProps> = ({
             </div>
 
             {/* Products Table */}
-            <div className="py-3 border-b-2 border-dashed border-gray-400">
+            <div className={`py-3 border-b-2 border-dashed border-gray-400 w-full ${paperFormat === 'thermal_80mm' ? 'overflow-x-auto' : ''}`}>
               <table className="w-full text-right text-xs">
                 <thead>
                   <tr className="border-b border-gray-300 font-bold text-gray-600">

@@ -98,9 +98,9 @@ export const UnifiedAnalyticsFilterBar: React.FC<UnifiedAnalyticsFilterBarProps>
     <div className="p-3.5 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xs space-y-3 text-right">
       {/* Top Header info */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100 dark:border-[#27272A]">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <div className="p-2 rounded-xl bg-orange-500/10 text-orange-500 font-bold flex items-center gap-1.5">
-            <Filter className="w-4 h-4" />
+            <Filter className="w-4 h-4 shrink-0" />
             <span className="text-xs font-black">الفلتر الموحد للتحليلات (Unified Filter)</span>
           </div>
           <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -109,7 +109,7 @@ export const UnifiedAnalyticsFilterBar: React.FC<UnifiedAnalyticsFilterBarProps>
         </div>
 
         {filteredCount !== undefined && totalCount !== undefined && (
-          <div className="flex items-center gap-2 text-xs font-mono font-bold bg-gray-50 dark:bg-zinc-800/60 px-2.5 py-1 rounded-xl">
+          <div className="flex items-center gap-2 text-xs font-mono font-bold bg-gray-50 dark:bg-zinc-800/60 px-2.5 py-1 rounded-xl shrink-0">
             <span className="text-zinc-400">البيانات المطابقة:</span>
             <span className="text-orange-500">{filteredCount.toLocaleString('ar-EG')}</span>
             <span className="text-zinc-400">من {totalCount.toLocaleString('ar-EG')}</span>
@@ -242,29 +242,29 @@ export const UnifiedAnalyticsFilterBar: React.FC<UnifiedAnalyticsFilterBarProps>
       {isCustomDateOpen && (
         <div className="p-3 rounded-xl bg-orange-50/50 dark:bg-orange-500/5 border border-orange-200 dark:border-orange-500/20 flex flex-wrap items-center gap-3 animate-fade-in text-xs">
           <span className="font-bold text-orange-600 dark:text-orange-400">نطاق مخصص:</span>
-          <div className="flex items-center gap-2">
-            <span className="text-zinc-500">من:</span>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <span className="text-zinc-500 shrink-0">من:</span>
             <input
               type="date"
               value={localFilters.startDate}
               onChange={e => setLocalFilters(prev => ({ ...prev, startDate: e.target.value }))}
-              className="p-1.5 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-mono font-bold"
+              className="flex-1 sm:flex-initial p-1.5 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-mono font-bold"
             />
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-zinc-500">إلى:</span>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <span className="text-zinc-500 shrink-0">إلى:</span>
             <input
               type="date"
               value={localFilters.endDate}
               onChange={e => setLocalFilters(prev => ({ ...prev, endDate: e.target.value }))}
-              className="p-1.5 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-mono font-bold"
+              className="flex-1 sm:flex-initial p-1.5 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-mono font-bold"
             />
           </div>
         </div>
       )}
 
       {/* Actions & Buttons */}
-      <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-[#27272A]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
         {/* Active badges */}
         <div className="flex flex-wrap items-center gap-1.5">
           {localFilters.customerType !== 'all' && (
@@ -295,8 +295,9 @@ export const UnifiedAnalyticsFilterBar: React.FC<UnifiedAnalyticsFilterBarProps>
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
           <button
+            type="button"
             onClick={handleReset}
             className="px-3 py-1.5 rounded-xl border border-gray-200 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-bold text-xs transition-all flex items-center gap-1.5"
           >
@@ -305,6 +306,7 @@ export const UnifiedAnalyticsFilterBar: React.FC<UnifiedAnalyticsFilterBarProps>
           </button>
 
           <button
+            type="button"
             onClick={handleApply}
             className="px-4 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-black text-xs shadow-sm transition-all flex items-center gap-1.5"
           >

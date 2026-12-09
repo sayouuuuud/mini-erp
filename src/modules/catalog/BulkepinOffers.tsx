@@ -54,8 +54,8 @@ export function BulkepinOffers({ product, kind }: { product: SupplierProduct; ki
       {data && <p role="status" className="text-zinc-500">آخر تحديث ناجح {new Date(data.fetchedAt).toLocaleTimeString('ar-EG')}</p>}
       {loading && !data && <p role="status">جارٍ تحميل الباقات والأسعار…</p>}
       {data && data.offers.length === 0 && <p role="status">لا توجد باقات متاحة لهذا المنتج حاليًا.</p>}
-      {!!data?.offers.length && <div className="overflow-x-auto">
-        <table className="w-full text-right">
+      {!!data?.offers.length && <div className="overflow-x-auto w-full">
+        <table className="w-full min-w-[460px] text-right">
           <caption className="sr-only">باقات {product.name} وتكلفتها بالدولار</caption>
           <thead><tr className="border-b border-zinc-200 dark:border-zinc-700"><th className="py-3 px-2">الباقة</th><th className="py-3 px-2">تكلفة USD</th><th className="py-3 px-2">التفاصيل</th></tr></thead>
           <tbody>{data.offers.map((offer, index) => {

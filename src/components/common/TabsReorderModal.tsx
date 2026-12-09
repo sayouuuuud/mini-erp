@@ -117,7 +117,7 @@ export const TabsReorderModal: React.FC<TabsReorderModalProps> = ({ isOpen, onCl
           <label className="block text-xs font-bold text-zinc-500 mb-1.5">
             اختر القسم المراد إعادة ترتيب تبويباته:
           </label>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {Object.entries(containersConfig).map(([key, config]) => {
               const Icon = config.icon;
               const isSelected = activeContainer === key;
@@ -152,7 +152,7 @@ export const TabsReorderModal: React.FC<TabsReorderModalProps> = ({ isOpen, onCl
 
         {/* Current Items Reordering List */}
         <div className="border border-zinc-200 dark:border-zinc-800 rounded-2xl bg-zinc-50/50 dark:bg-zinc-900/50 p-3 space-y-2 max-h-[380px] overflow-y-auto">
-          <div className="flex items-center justify-between text-xs text-zinc-500 pb-1 border-b border-zinc-200 dark:border-zinc-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 pb-1 border-b border-zinc-200 dark:border-zinc-800">
             <span className="font-bold">
               الترتيب الحالي للتبويبات ({currentItems.length} عنصر):
             </span>
@@ -182,24 +182,24 @@ export const TabsReorderModal: React.FC<TabsReorderModalProps> = ({ isOpen, onCl
                   direction="vertical"
                 >
                   <div
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/60 shadow-2xs transition-all hover:border-orange-500/40 group select-none"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/60 shadow-2xs transition-all hover:border-orange-500/40 group select-none"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <div className="text-zinc-400 hover:text-orange-500 cursor-grab active:cursor-grabbing p-1 rounded transition-colors" title="اسحب لإعادة الترتيب">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className="text-zinc-400 hover:text-orange-500 cursor-grab active:cursor-grabbing p-1 rounded transition-colors shrink-0" title="اسحب لإعادة الترتيب">
                         <GripVertical className="w-4 h-4" />
                       </div>
-                      <span className="w-5 h-5 rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-500 flex items-center justify-center font-mono text-[11px] font-bold">
+                      <span className="w-5 h-5 shrink-0 rounded-md bg-zinc-100 dark:bg-zinc-700/60 text-zinc-500 flex items-center justify-center font-mono text-[11px] font-bold">
                         {index + 1}
                       </span>
-                      <div className="p-1.5 rounded-lg bg-orange-500/10 text-orange-500">
+                      <div className="p-1.5 shrink-0 rounded-lg bg-orange-500/10 text-orange-500">
                         <Icon className="w-4 h-4" />
                       </div>
-                      <span className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
+                      <span className="font-bold text-xs text-zinc-800 dark:text-zinc-100 truncate">
                         {item.label}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         disabled={isFirst}
@@ -236,7 +236,7 @@ export const TabsReorderModal: React.FC<TabsReorderModalProps> = ({ isOpen, onCl
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between pt-2 border-t border-zinc-200 dark:border-zinc-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
           <button
             type="button"
             onClick={resetAllOrders}

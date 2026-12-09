@@ -499,7 +499,7 @@ export const ProductReportsTab: React.FC<ProductReportsTabProps> = ({ games }) =
             </h3>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Export & Action Buttons */}
             <Button
               variant="outline"
@@ -537,7 +537,7 @@ export const ProductReportsTab: React.FC<ProductReportsTabProps> = ({ games }) =
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
           {/* Date Mode Toggle & Inputs */}
           <div className="lg:col-span-2 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-zinc-500">
               <span>تصفية التاريخ:</span>
               <div className="flex items-center gap-1">
                 <button
@@ -662,7 +662,7 @@ export const ProductReportsTab: React.FC<ProductReportsTabProps> = ({ games }) =
 
         {/* Search Keyword & Sorting Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <div className="relative flex-1 max-w-sm">
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:max-w-sm">
             <Input
               placeholder="بحث بالاسم داخل النتائج..."
               value={searchKeyword}
@@ -680,9 +680,9 @@ export const ProductReportsTab: React.FC<ProductReportsTabProps> = ({ games }) =
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <span className="text-zinc-500 font-bold">ترتيب حسب:</span>
-            <div className="flex items-center p-1 rounded-xl bg-gray-100 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A]">
+            <div className="flex flex-wrap items-center p-1 rounded-xl bg-gray-100 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A]">
               <button
                 type="button"
                 onClick={() => setSortBy('sales')}
@@ -796,8 +796,8 @@ export const ProductReportsTab: React.FC<ProductReportsTabProps> = ({ games }) =
 
       {/* 3. Aggregated Reports Table */}
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs border-collapse">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full min-w-[780px] text-right text-xs border-collapse">
             <thead>
               <tr className="bg-gray-50 dark:bg-[#141417] text-zinc-500 font-bold border-b border-gray-200 dark:border-[#27272A]">
                 <th className="py-3.5 px-4">#</th>

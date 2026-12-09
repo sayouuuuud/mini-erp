@@ -654,7 +654,8 @@ export const DealerFinanceEmployeeProfileModal: React.FC<DealerFinanceEmployeePr
                 </div>
               ) : (
                 <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
-                  <table className="w-full text-xs text-right">
+                  <div className="w-full overflow-x-auto" role="region" aria-label="جدول قابل للتمرير أفقيًا" tabIndex={0}>
+                  <table className="w-full min-w-[640px] text-xs text-right">
                     <thead className="bg-zinc-50 dark:bg-zinc-900/80 text-zinc-500 font-bold border-b border-zinc-200 dark:border-zinc-800">
                       <tr>
                         <th className="p-2.5">الشهر</th>
@@ -707,6 +708,7 @@ export const DealerFinanceEmployeeProfileModal: React.FC<DealerFinanceEmployeePr
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
             </div>

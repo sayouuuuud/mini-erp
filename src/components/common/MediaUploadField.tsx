@@ -121,12 +121,12 @@ export const MediaUploadField: React.FC<MediaUploadFieldProps> = ({
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-gray-200 dark:border-[#222228]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-gray-200 dark:border-[#222228]">
             <span className="text-[11px] font-mono text-zinc-400">
               {isVideo ? '🎬 فيديو محلي مُحمّل' : '🖼️ صورة محلية مُحمّلة'}
             </span>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => imageInputRef.current?.click()}
@@ -177,7 +177,7 @@ export const MediaUploadField: React.FC<MediaUploadFieldProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center justify-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             <button
               type="button"
               onClick={() => imageInputRef.current?.click()}

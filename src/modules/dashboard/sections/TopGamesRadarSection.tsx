@@ -72,15 +72,15 @@ export const TopGamesRadarSection: React.FC<TopGamesRadarSectionProps> = ({
   };
 
   return (
-    <Card className="p-5 bg-white dark:bg-[#18181B] border border-emerald-500/20 space-y-4 text-right transition-all">
+    <Card className="p-4 sm:p-5 bg-white dark:bg-[#18181B] border border-emerald-500/20 space-y-4 text-right transition-all">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 dark:border-[#27272A] pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2.5 rounded-2xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-2.5 rounded-2xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 shrink-0">
             <Gamepad2 className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-black text-zinc-900 dark:text-zinc-100">
                 رادار الألعاب والخدمات الأكثر طلباً وإيراداً
               </h3>
@@ -98,7 +98,7 @@ export const TopGamesRadarSection: React.FC<TopGamesRadarSectionProps> = ({
         <button
           type="button"
           onClick={() => openTab({ id: 'tickets', title: 'تذاكر الشحن', section: 'tickets', iconType: 'tickets' })}
-          className="text-xs font-bold text-emerald-500 hover:text-emerald-400 flex items-center gap-1 cursor-pointer transition-colors p-1"
+          className="text-xs font-bold text-emerald-500 hover:text-emerald-400 flex items-center gap-1 cursor-pointer transition-colors p-1 shrink-0 whitespace-nowrap"
         >
           <span>عرض كافة التذاكر</span>
           <ChevronLeft className="w-3.5 h-3.5" />
@@ -117,17 +117,17 @@ export const TopGamesRadarSection: React.FC<TopGamesRadarSectionProps> = ({
               className="p-3.5 rounded-2xl bg-gray-50/50 dark:bg-zinc-900/40 border border-gray-100 dark:border-[#27272A] hover:border-emerald-500/40 cursor-pointer transition-all group hover:scale-[1.01]"
               title={`انقر لتصفية التذاكر بحسب ${item.name}`}
             >
-              <div className="flex items-start justify-between mb-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-black flex items-center justify-center font-mono">
+              <div className="flex flex-wrap items-start justify-between gap-2 mb-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-black flex items-center justify-center font-mono shrink-0">
                     #{idx + 1}
                   </span>
-                  <h4 className="font-black text-xs text-zinc-900 dark:text-zinc-100 group-hover:text-emerald-400 transition-colors">
+                  <h4 className="font-black text-xs text-zinc-900 dark:text-zinc-100 group-hover:text-emerald-400 transition-colors truncate">
                     {item.name}
                   </h4>
                 </div>
 
-                <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${badgeStyle}`}>
+                <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border shrink-0 ${badgeStyle}`}>
                   {item.sharePercentage}% من السوق
                 </span>
               </div>
@@ -140,16 +140,16 @@ export const TopGamesRadarSection: React.FC<TopGamesRadarSectionProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center text-xs pt-2 border-t border-gray-100/60 dark:border-zinc-800/60">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-xs pt-2 border-t border-gray-100/60 dark:border-zinc-800/60">
+                <div className="flex sm:block items-center justify-between px-1 sm:px-0">
                   <span className="text-[10px] text-zinc-400 block font-medium">الطلبات:</span>
                   <strong className="font-mono text-zinc-800 dark:text-zinc-200 font-bold">{item.count}</strong>
                 </div>
-                <div>
+                <div className="flex sm:block items-center justify-between px-1 sm:px-0">
                   <span className="text-[10px] text-zinc-400 block font-medium">الإيراد:</span>
                   <strong className="font-mono text-emerald-500 font-bold">{formatCurrency(item.revenue)}</strong>
                 </div>
-                <div>
+                <div className="flex sm:block items-center justify-between px-1 sm:px-0">
                   <span className="text-[10px] text-zinc-400 block font-medium">الربح:</span>
                   <strong className="font-mono text-amber-400 font-bold">{formatCurrency(item.profit)}</strong>
                 </div>
