@@ -47,8 +47,9 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: "custom",
     label: "منصة مخصصة",
-    badge: "متقدم",
-    subtitle: "أي رابط GET JSON مخصص مع إعدادات الحقول والصفحات.",
+    badge: "تعرّف تلقائي ذكي",
+    subtitle:
+      "أي رابط GET JSON مخصص — يتعرّف تلقائيًا على أسماء الحقول (اللعبة، السعر، الصورة، الوصف).",
     defaultEndpoint: "",
     authType: "bearer",
     headerName: "X-API-Key",
@@ -160,10 +161,24 @@ export type BrowseState = {
   offerTotal: number;
 };
 
+export type DiscoveredField = {
+  path: string;
+  sample: string;
+};
+
+export type DiscoveredContainer = {
+  path: string;
+  rowCount: number;
+  hasCore: boolean;
+};
+
 export type PreviewResponse = {
   count: number;
   products: PreviewProduct[];
   mapping?: SourceMapping;
+  skippedCount?: number;
+  availableFields?: DiscoveredField[];
+  availableContainers?: DiscoveredContainer[];
   sampled?: boolean;
   adapter?: string;
   browse?: BrowseState;

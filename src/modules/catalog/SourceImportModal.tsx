@@ -687,6 +687,11 @@ export function SourceImportModal({
                       اللعبة محددة بالكامل
                     </span>
                   )}
+                  {preview.skippedCount && preview.skippedCount > 0 ? (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-medium text-[11px]">
+                      تم تخطي {preview.skippedCount} منتج ناقص البيانات
+                    </span>
+                  ) : null}
                   {browse && browse.offerTotal > 0 && (
                     <span className="text-zinc-500 font-normal">
                       ({browse.offerOffset + 1}–
@@ -823,11 +828,20 @@ export function SourceImportModal({
                                   <p className="font-bold text-zinc-900 dark:text-zinc-100">
                                     {product.name}
                                   </p>
-                                  {product.region && (
-                                    <span className="text-[11px] text-zinc-500">
-                                      المنطقة: {product.region}
-                                    </span>
+                                  {product.description && (
+                                    <p className="text-[11px] text-zinc-500 truncate max-w-[340px]">
+                                      {product.description}
+                                    </p>
                                   )}
+                                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                                    {product.game &&
+                                      product.game !== product.name && (
+                                        <span>اللعبة: {product.game}</span>
+                                      )}
+                                    {product.region && (
+                                      <span>المنطقة: {product.region}</span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             </td>

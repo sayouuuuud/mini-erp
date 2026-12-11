@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Globe, KeyRound, Layers, Sparkles } from "lucide-react";
+import {
+  CheckCircle2,
+  Globe,
+  KeyRound,
+  Layers,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
 import { Modal } from "../../components/common/Modal";
 import { Button } from "../../components/common/Button";
 import { sourceRequest } from "../../services/catalog/sourceApi";
@@ -7,11 +14,82 @@ import {
   PROVIDER_PRESETS,
   createEmptyDraft,
   detectProviderFromUrl,
+  type DiscoveredContainer,
+  type DiscoveredField,
+  type PreviewProduct,
+  type PreviewResponse,
   type ProviderId,
   type SavedSource,
   type SourceDraft,
+  type SourceMapping,
   type SourceStatus,
 } from "./sourceTypes";
+
+const MAPPING_FIELD_LABELS: {
+  key: keyof SourceMapping;
+  label: string;
+  placeholder: string;
+  required?: boolean;
+}[] = [
+  {
+    key: "items",
+    label: "مسار القائمة في JSON",
+    placeholder: "مثال: games أو data.products (اتركه فارغًا للجذر)",
+  },
+  {
+    key: "id",
+    label: "رقم المنتج / المعرّف",
+    placeholder: "مثال: id أو game_id أو sku",
+    required: true,
+  },
+  {
+    key: "name",
+    label: "اسم اللعبة / المنتج",
+    placeholder: "مثال: name أو games أو item أو title",
+    required: true,
+  },
+  {
+    key: "price",
+    label: "السعر",
+    placeholder: "مثال: price أو cost_usd أو pricing.amount",
+    required: true,
+  },
+  {
+    key: "image",
+    label: "رابط الصورة",
+    placeholder: "مثال: image أو icon أو cover_img أو images.0",
+  },
+  {
+    key: "description",
+    label: "الوصف / التفاصيل",
+    placeholder: "مثال: description أو desc أو about",
+  },
+  {
+    key: "game",
+    label: "اسم اللعبة / التصنيف (اختياري)",
+    placeholder: "مثال: game_name أو category.name",
+  },
+  {
+    key: "stock",
+    label: "المخزون (اختياري)",
+    placeholder: "مثال: stock أو qty",
+  },
+  {
+    key: "available",
+    label: "حالة التوفر (اختياري)",
+    placeholder: "مثال: available أو status أو in_stock",
+  },
+  {
+    key: "region",
+    label: "المنطقة / الدولة (اختياري)",
+    placeholder: "مثال: region أو country",
+  },
+  {
+    key: "variant",
+    label: "الباقة / الفئة (اختياري)",
+    placeholder: "مثال: variant أو package",
+  },
+];
 
 interface SourceConfigModalProps {
   isOpen: boolean;
@@ -38,16 +116,30 @@ export function SourceConfigModal({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [discoveredFields, setDiscoveredFields] = useState<DiscoveredField[]>(
+    [],
+  );
+  const [discoveredContainers, setDiscoveredContainers] = useState<
+    DiscoveredContainer[]
+  >([]);
   const [savedNotice, setSavedNotice] = useState<{
     source: SavedSource;
     message: string;
     testedOk: boolean;
+    detectedMapping?: SourceMapping;
+    sampleProduct?: PreviewProduct;
+    detectedCount?: number;
+    skippedCount?: number;
   } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setError("");
     setSavedNotice(null);
+    setAdvancedOpen(false);
+    setDiscoveredFields([]);
+    setDiscoveredContainers([]);
     if (editingSource) {
       const provider =
         editingSource.provider || detectProviderFromUrl(editingSource.endpoint);
@@ -127,15 +219,29 @@ export function SourceConfigModal({
 
       // Immediately test connection so the user knows right away whether the key works.
       try {
-        await sourceRequest(
+        const previewData: PreviewResponse = await sourceRequest(
           `/${encodeURIComponent(savedSource.id)}/preview`,
           { method: "POST" },
         );
+        if (Array.isArray(previewData?.availableFields)) {
+          setDiscoveredFields(previewData.availableFields);
+        }
+        if (Array.isArray(previewData?.availableContainers)) {
+          setDiscoveredContainers(previewData.availableContainers);
+        }
+        const hasDetectedMapping =
+          !previewData?.adapter &&
+          previewData?.mapping &&
+          Object.keys(previewData.mapping).length > 0;
         setSavedNotice({
           source: savedSource,
           testedOk: true,
           message:
             "تم الحفظ والتحقق من الاتصال بنجاح! يمكنك الآن تصفح واختيار المنتجات للاستيراد.",
+          detectedMapping: hasDetectedMapping ? previewData.mapping : undefined,
+          sampleProduct: previewData?.products?.[0],
+          detectedCount: previewData?.count,
+          skippedCount: previewData?.skippedCount || 0,
         });
       } catch (cause) {
         setSavedNotice({
@@ -392,7 +498,13 @@ export function SourceConfigModal({
                   />
                 </label>
               </div>
-              <details className="pt-2">
+              <details
+                className="pt-2"
+                open={advancedOpen || !draft.autoDetect}
+                onToggle={(event) =>
+                  setAdvancedOpen((event.target as HTMLDetailsElement).open)
+                }
+              >
                 <summary className="text-xs font-bold cursor-pointer text-zinc-600 dark:text-zinc-300">
                   إعدادات متقدمة للروابط المخصصة (الصفحات وربط الحقول)
                 </summary>
@@ -453,38 +565,65 @@ export function SourceConfigModal({
                         setDraft({ ...draft, autoDetect: event.target.checked })
                       }
                     />
-                    تعرّف تلقائي على حقول JSON
+                    تعرّف تلقائي ذكي على حقول JSON (مُوصى به)
                   </label>
                   {!draft.autoDetect && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {Object.entries({
-                        items: "مسار القائمة",
-                        id: "رقم المنتج",
-                        name: "الاسم",
-                        price: "السعر",
-                      }).map(([key, label]) => (
-                        <label key={key} className="text-xs">
-                          {label}
-                          <input
-                            className={inputClass}
-                            dir="ltr"
-                            value={
-                              draft.mapping[
-                                key as keyof SourceDraft["mapping"]
-                              ] || ""
-                            }
-                            onChange={(event) =>
-                              setDraft({
-                                ...draft,
-                                mapping: {
-                                  ...draft.mapping,
-                                  [key]: event.target.value,
-                                },
-                              })
-                            }
+                    <div className="space-y-2.5">
+                      {discoveredFields.length > 0 && (
+                        <p className="text-[11px] text-zinc-500">
+                          اختر من قائمة الحقول المكتشفة من الـ API أو اكتب المسار يدويًا.
+                        </p>
+                      )}
+                      <datalist id="source-discovered-containers">
+                        {discoveredContainers.map((c) => (
+                          <option
+                            key={c.path || "__root__"}
+                            value={c.path}
+                            label={`${c.path || "(الجذر)"} — ${c.rowCount} عنصر`}
                           />
-                        </label>
-                      ))}
+                        ))}
+                      </datalist>
+                      <datalist id="source-discovered-fields">
+                        {discoveredFields.map((f) => (
+                          <option
+                            key={f.path}
+                            value={f.path}
+                            label={f.sample ? `${f.path} (${f.sample})` : f.path}
+                          />
+                        ))}
+                      </datalist>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {MAPPING_FIELD_LABELS.map((field) => (
+                          <label key={field.key} className="text-xs">
+                            <span>
+                              {field.label}
+                              {field.required && (
+                                <span className="text-red-500 mr-0.5">*</span>
+                              )}
+                            </span>
+                            <input
+                              className={inputClass}
+                              dir="ltr"
+                              list={
+                                field.key === "items"
+                                  ? "source-discovered-containers"
+                                  : "source-discovered-fields"
+                              }
+                              placeholder={field.placeholder}
+                              value={draft.mapping[field.key] || ""}
+                              onChange={(event) =>
+                                setDraft({
+                                  ...draft,
+                                  mapping: {
+                                    ...draft.mapping,
+                                    [field.key]: event.target.value,
+                                  },
+                                })
+                              }
+                            />
+                          </label>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -552,6 +691,74 @@ export function SourceConfigModal({
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               {savedNotice.message}
             </p>
+            {savedNotice.testedOk && savedNotice.detectedMapping && (
+              <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-emerald-200 dark:border-emerald-900 p-3 space-y-2.5 text-xs text-zinc-700 dark:text-zinc-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    نتيجة التعرّف التلقائي على حقول JSON
+                  </span>
+                  {typeof savedNotice.detectedCount === "number" && (
+                    <span className="text-[11px] text-zinc-500">
+                      تمت قراءة {savedNotice.detectedCount} منتج سليم
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {MAPPING_FIELD_LABELS.filter(
+                    (field) =>
+                      field.key === "items" ||
+                      Boolean(savedNotice.detectedMapping?.[field.key]),
+                  ).map((field) => {
+                    const value = savedNotice.detectedMapping?.[field.key];
+                    return (
+                      <span
+                        key={field.key}
+                        className="inline-flex items-center gap-1 rounded-md bg-zinc-100 dark:bg-zinc-800 px-2 py-1 text-[11px]"
+                      >
+                        <span className="text-zinc-500">{field.label}:</span>
+                        <code className="font-mono font-bold text-orange-600 dark:text-orange-400">
+                          {value || "(جذر JSON)"}
+                        </code>
+                      </span>
+                    );
+                  })}
+                </div>
+                {savedNotice.sampleProduct && (
+                  <div className="flex items-center gap-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-950/60 p-2 border border-zinc-200/70 dark:border-zinc-800">
+                    {savedNotice.sampleProduct.image &&
+                      /^https:\/\//i.test(savedNotice.sampleProduct.image) && (
+                        <img
+                          src={savedNotice.sampleProduct.image}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-lg object-cover shrink-0"
+                        />
+                      )}
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold truncate">
+                        {savedNotice.sampleProduct.name}
+                      </p>
+                      {savedNotice.sampleProduct.description && (
+                        <p className="text-[11px] text-zinc-500 truncate">
+                          {savedNotice.sampleProduct.description}
+                        </p>
+                      )}
+                    </div>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                      {savedNotice.sampleProduct.price}{" "}
+                      {savedNotice.sampleProduct.currency}
+                    </span>
+                  </div>
+                )}
+                {savedNotice.skippedCount && savedNotice.skippedCount > 0 ? (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-md px-2 py-1.5">
+                    تنبيه: تم تخطي {savedNotice.skippedCount} منتج ناقص البيانات
+                    تلقائيًا (بدون سعر أو اسم صالح) دون إيقاف السحب.
+                  </p>
+                ) : null}
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -561,6 +768,29 @@ export function SourceConfigModal({
                 <Layers className="w-4 h-4" />
                 فتح نافذة تصفح واستيراد المنتجات الآن
               </Button>
+              {savedNotice.testedOk &&
+                savedNotice.detectedMapping &&
+                draft.provider === "custom" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setDraft((prev) => ({
+                        ...prev,
+                        autoDetect: false,
+                        mapping: {
+                          ...prev.mapping,
+                          ...savedNotice.detectedMapping,
+                        },
+                      }));
+                      setAdvancedOpen(true);
+                    }}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    تعديل ربط الحقول يدويًا
+                  </Button>
+                )}
               <Button
                 type="button"
                 size="sm"

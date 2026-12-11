@@ -4,6 +4,23 @@ import { BlockList, isIP } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { isBulkepinEndpoint, readBulkepin } from "./bulkepin.mjs";
 import { isReloadlyEndpoint, readReloadly } from "./reloadly.mjs";
+import {
+  fieldAt,
+  detectMapping,
+  normalizeProducts,
+  normalizeProductsDetailed,
+  inspectPayload,
+  parsePriceValue,
+} from "./smart-mapper.mjs";
+
+export {
+  fieldAt,
+  detectMapping,
+  normalizeProducts,
+  normalizeProductsDetailed,
+  inspectPayload,
+  parsePriceValue,
+};
 
 export function detectProvider(endpoint) {
   if (isBulkepinEndpoint(endpoint)) return "bulkepin";
@@ -47,15 +64,6 @@ export function publicAddress(address) {
     : family === 6 &&
         globalV6.check(address, "ipv6") &&
         !blocked.check(address, "ipv6");
-}
-export function fieldAt(value, path) {
-  if (!path) return value;
-  return path
-    .split(".")
-    .reduce(
-      (item, key) => (item && Object.hasOwn(item, key) ? item[key] : undefined),
-      value,
-    );
 }
 export function validateSource(input) {
   const url = new URL(input.endpoint);
@@ -192,156 +200,6 @@ export function validateSource(input) {
     selectedIds: normalizedSelectedIds,
     pagination,
   };
-}
-export function detectMapping(payload) {
-  const containers = [
-    "",
-    "items",
-    "products",
-    "data",
-    "results",
-    "data.items",
-    "data.products",
-    "data.results",
-    "data.data",
-    "result.items",
-    "result.products",
-  ];
-  const candidates = containers.filter((path) =>
-    Array.isArray(fieldAt(payload, path)),
-  );
-  if (candidates.length !== 1)
-    throw new Error(
-      "لم أستطع تحديد قائمة منتجات واحدة. حدد مسار القائمة يدويًا، أو استخدم موائمًا خاصًا إذا كان الرد بصيغة غير قياسية.",
-    );
-  const rows = fieldAt(payload, candidates[0]);
-  if (!rows.length)
-    return { items: candidates[0], id: "id", name: "name", price: "price" };
-  const fields = {
-    id: ["id", "product_id", "productId", "sku", "code", "category_id"],
-    name: ["name", "title", "product_name", "productName"],
-    price: [
-      "price",
-      "price_usd",
-      "cost",
-      "amount",
-      "selling_price",
-      "sale_price",
-      "price.amount",
-      "pricing.price",
-    ],
-    description: [
-      "description",
-      "details",
-      "note",
-      "info",
-      "short_description",
-    ],
-    image: [
-      "image",
-      "image_url",
-      "imageUrl",
-      "imageurl",
-      "thumbnail",
-      "image.src",
-      "images.0.src",
-      "images.0.url",
-    ],
-    stock: ["stock", "quantity", "available_quantity", "stock_quantity"],
-    game: ["game", "game_name", "gameName", "category.name"],
-    variant: [
-      "variant",
-      "package",
-      "package_name",
-      "denomination",
-      "amount_label",
-    ],
-    region: ["region", "country", "region_code"],
-    serviceType: ["service_type", "serviceType", "delivery_type", "type"],
-    available: ["available", "in_stock", "is_active", "isActive"],
-  };
-  const mapping = { items: candidates[0] };
-  for (const [field, paths] of Object.entries(fields)) {
-    mapping[field] =
-      paths.find((path) =>
-        rows
-          .slice(0, 10)
-          .every(
-            (row) =>
-              fieldAt(row, path) !== undefined && fieldAt(row, path) !== null,
-          ),
-      ) || "";
-  }
-  if (!mapping.id || !mapping.name || !mapping.price)
-    throw new Error(
-      "لم أستطع تحديد رقم المنتج واسمه وسعره. راجع ربط الحقول أو اختر endpoint يحتوي على الأسعار، وإلا فالمصدر يحتاج موائمًا خاصًا.",
-    );
-  return mapping;
-}
-export function normalizeProducts(payload, source) {
-  const rows = fieldAt(payload, source.mapping.items);
-  if (!Array.isArray(rows))
-    throw new Error("مسار قائمة المنتجات لا يشير إلى مصفوفة JSON.");
-  return rows.map((row) => {
-    const id = fieldAt(row, source.mapping.id);
-    const name = fieldAt(row, source.mapping.name);
-    const rawPrice = fieldAt(row, source.mapping.price);
-    const price =
-      typeof rawPrice === "number" ||
-      (typeof rawPrice === "string" && rawPrice.trim() !== "")
-        ? Number(rawPrice)
-        : NaN;
-    if (
-      !["string", "number"].includes(typeof id) ||
-      String(id).trim() === "" ||
-      typeof name !== "string" ||
-      !name.trim() ||
-      !Number.isFinite(price) ||
-      price < 0
-    )
-      throw new Error(
-        "أحد المنتجات يحتوي على رقم أو اسم أو سعر غير صالح. راجع ربط الحقول.",
-      );
-    const product = {
-      externalId: String(id),
-      name,
-      price,
-      currency: source.currency,
-    };
-    for (const key of [
-      "description",
-      "image",
-      "stock",
-      "game",
-      "variant",
-      "region",
-      "serviceType",
-      "available",
-    ]) {
-      const value = source.mapping[key]
-        ? fieldAt(row, source.mapping[key])
-        : undefined;
-      if (
-        (key === "description" || key === "image") &&
-        typeof value === "string"
-      )
-        product[key] = value;
-      if (
-        ["game", "variant", "region", "serviceType"].includes(key) &&
-        ["string", "number"].includes(typeof value)
-      )
-        product[key] = String(value);
-      if (key === "available" && typeof value === "boolean")
-        product.available = value;
-      if (
-        key === "stock" &&
-        typeof value === "number" &&
-        Number.isFinite(value)
-      )
-        product[key] = value;
-    }
-    return product;
-  });
 }
 export function parseRetryAfter(value, now = Date.now()) {
   if (value === undefined || value === null) return 60;
@@ -582,20 +440,28 @@ async function readPage(source, key, resolver = lookup, signal, jsonReader) {
   );
   if (payload?.success === false || payload?.ok === false)
     throw new Error("المورد رجّع رسالة خطأ بدل قائمة المنتجات.");
-  const mapping = source.autoDetect ? detectMapping(payload) : source.mapping;
-  const products = normalizeProducts(payload, { ...source, mapping }).map(
-    (product) => {
-      if (product.image) {
-        try {
-          const image = new URL(product.image, source.endpoint);
-          product.image = image.protocol === "https:" ? image.href : undefined;
-        } catch {
-          product.image = undefined;
-        }
+  let mapping;
+  try {
+    mapping = source.autoDetect ? detectMapping(payload) : source.mapping;
+  } catch (error) {
+    const inspected = inspectPayload(payload, "", key);
+    if (error && typeof error === "object") {
+      error.availableContainers = inspected.availableContainers;
+    }
+    throw error;
+  }
+  const detailed = normalizeProductsDetailed(payload, { ...source, mapping });
+  const products = detailed.products.map((product) => {
+    if (product.image) {
+      try {
+        const image = new URL(product.image, source.endpoint);
+        product.image = image.protocol === "https:" ? image.href : undefined;
+      } catch {
+        product.image = undefined;
       }
-      return product;
-    },
-  );
+    }
+    return product;
+  });
   if (
     new Set(products.map((product) => product.externalId)).size !==
     products.length
@@ -605,6 +471,7 @@ async function readPage(source, key, resolver = lookup, signal, jsonReader) {
     );
   if (key && JSON.stringify(products).includes(key))
     throw new Error("رد المصدر يحتوي على بيانات اعتماد.");
+  const inspected = inspectPayload(payload, mapping.items, key);
   const total = ["total", "data.total", "meta.total", "pagination.total"]
     .map((path) => fieldAt(payload, path))
     .find((value) => Number.isSafeInteger(value) && value >= 0);
@@ -614,6 +481,9 @@ async function readPage(source, key, resolver = lookup, signal, jsonReader) {
       fetchedAt: new Date().toISOString(),
     })),
     mapping,
+    skippedCount: detailed.skippedCount,
+    availableFields: inspected.availableFields,
+    availableContainers: inspected.availableContainers,
     total,
     offsetPagination:
       Number.isSafeInteger(payload?.skip) &&
@@ -639,10 +509,12 @@ export async function collectSourcePages(
   const seen = new Set();
   let position = pagination.start;
   let mapping;
+  let skippedCount = 0;
   for (let page = 0; page < pagination.maxPages; page++) {
     signal?.throwIfAborted();
     const result = await pageReader(sourcePage(source, position), key);
     if (result.products.length || !mapping) mapping = result.mapping;
+    skippedCount += result.skippedCount || 0;
     for (const product of result.products) {
       if (seen.has(product.externalId))
         throw new Error(
@@ -653,10 +525,13 @@ export async function collectSourcePages(
     }
     if (
       !result.products.length ||
-      (result.total !== undefined && products.length >= result.total)
+      (result.total !== undefined && products.length + skippedCount >= result.total)
     )
-      return { products, mapping };
-    position += pagination.mode === "page" ? 1 : result.products.length;
+      return { products, mapping, skippedCount };
+    position +=
+      pagination.mode === "page"
+        ? 1
+        : result.products.length + (result.skippedCount || 0);
     if (page + 1 < pagination.maxPages) await wait(pagination.delayMs);
   }
   throw new Error(

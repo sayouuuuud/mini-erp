@@ -409,6 +409,9 @@ export function createApp({
             const {
               products,
               mapping,
+              skippedCount,
+              availableFields,
+              availableContainers,
               adapter,
               sampled,
               browse,
@@ -434,6 +437,9 @@ export function createApp({
               count: products.length,
               products,
               mapping,
+              skippedCount: skippedCount || 0,
+              availableFields,
+              availableContainers,
               adapter,
               sampled,
               browse,
@@ -442,7 +448,12 @@ export function createApp({
               needsPagination,
             });
           } catch (error) {
-            return send(502, { error: error.message });
+            return send(502, {
+              error: error.message,
+              ...(error?.availableContainers
+                ? { availableContainers: error.availableContainers }
+                : {}),
+            });
           }
         }
         return send(404, { error: "المسار غير موجود." });

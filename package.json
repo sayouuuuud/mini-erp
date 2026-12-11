@@ -22,7 +22,7 @@
     "test:ui": "node tests/test_fraud_ui.cjs && node tests/test_history_ui.cjs && node tests/test_profit_loss_modal.cjs",
     "start": "node server/index.mjs",
     "dev:server": "npm run build:server && node --env-file=.env.local server/index.mjs",
-    "test:sources": "npm run build:server && node --test tests/test_sources.mjs tests/test_supplier_comparison.mjs tests/test_supplier_product_edit.mjs tests/test_bulkepin_adapter.mjs tests/test_reloadly_and_import.mjs && node tests/test_sources_ui.cjs",
+    "test:sources": "npm run build:server && node --test tests/test_smart_mapper.mjs tests/test_sources.mjs tests/test_supplier_comparison.mjs tests/test_supplier_product_edit.mjs tests/test_bulkepin_adapter.mjs tests/test_reloadly_and_import.mjs && node tests/test_sources_ui.cjs",
     "build:server": "node tools/build-server-pricing.mjs"
   },
   "dependencies": {

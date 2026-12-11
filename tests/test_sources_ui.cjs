@@ -174,6 +174,46 @@ async function run() {
         ],
       };
     }
+    if (reqPath.startsWith('/src-new/preview') && method === 'POST') {
+      return {
+        count: 2,
+        skippedCount: 2,
+        mapping: {
+          items: 'games',
+          id: 'game_id',
+          name: 'game_title',
+          price: 'cost_usd',
+          image: 'cover_img',
+          description: 'about',
+          game: 'category_name',
+          stock: '',
+          variant: '',
+          region: '',
+          serviceType: '',
+          available: '',
+        },
+        availableFields: [
+          { path: 'game_id', sample: 'g-1' },
+          { path: 'game_title', sample: 'PUBG 60 UC' },
+          { path: 'cost_usd', sample: '$0.99' },
+          { path: 'cover_img', sample: 'https://cdn.example/pubg.png' },
+          { path: 'about', sample: 'Official instant top-up' },
+        ],
+        availableContainers: [{ path: 'games', rowCount: 4, hasCore: true }],
+        products: [
+          {
+            externalId: 'g-1',
+            name: 'PUBG 60 UC',
+            price: 0.99,
+            currency: 'USD',
+            image: 'https://cdn.example/pubg.png',
+            description: 'Official instant top-up',
+            game: 'PUBG Mobile',
+            available: true,
+          },
+        ],
+      };
+    }
     if (reqPath.startsWith('/src-1/preview') && method === 'POST') {
       const isPubg = reqPath.includes('pubg');
       return {
@@ -484,6 +524,58 @@ async function run() {
     });
     assert.ok(document.body.textContent.includes('Client ID'), 'shows Reloadly Client ID');
     assert.ok(document.body.textContent.includes('Client Secret'), 'shows Reloadly Client Secret');
+
+    // 4b. Switch to Custom platform preset, save & test, verify smart auto-detected mapping summary and manual override prefill
+    const customPresetBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.includes('منصة مخصصة'),
+    );
+    assert.ok(customPresetBtn, 'Custom preset card exists');
+    await act(async () => {
+      customPresetBtn.click();
+    });
+    const dialogInputs = [...document.querySelectorAll('[role="dialog"] input')];
+    const nameInput = dialogInputs.find((i) => i.placeholder.includes('Bulkepin'));
+    const urlInput = dialogInputs.find((i) => i.type === 'url');
+    const keyInput = dialogInputs.find((i) => i.type === 'password');
+    await act(async () => {
+      setInputValue(nameInput, 'Custom Games API');
+      setInputValue(urlInput, 'https://custom-games.example/api/games');
+      setInputValue(keyInput, 'custom-secret-key');
+    });
+    const submitBtn = [...document.querySelectorAll('[role="dialog"] button[type="submit"]')][0];
+    await act(async () => {
+      submitBtn.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const dialogText = document.querySelector('[role="dialog"]').textContent;
+    assert.ok(dialogText.includes('نتيجة التعرّف التلقائي'), 'shows smart auto-detect mapping summary');
+    assert.ok(dialogText.includes('games'), 'shows detected container path games');
+    assert.ok(dialogText.includes('game_title'), 'shows detected name field');
+    assert.ok(dialogText.includes('cover_img'), 'shows detected image field');
+    assert.ok(dialogText.includes('about'), 'shows detected description field');
+    assert.ok(dialogText.includes('تخطي 2'), 'shows skipped count notice');
+
+    const tweakBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.includes('تعديل ربط الحقول يدويًا'),
+    );
+    assert.ok(tweakBtn, 'manual tweak mapping button exists');
+    await act(async () => {
+      tweakBtn.click();
+    });
+    const allDialogInputsAfter = [...document.querySelectorAll('[role="dialog"] input')];
+    assert.ok(
+      allDialogInputsAfter.some((i) => i.value === 'cover_img'),
+      'prefills detected image path into manual mapping input',
+    );
+    assert.ok(
+      allDialogInputsAfter.some((i) => i.value === 'about'),
+      'prefills detected description path into manual mapping input',
+    );
+
     const cancelConfigBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
       (b) => b.textContent.trim() === 'إلغاء',
     );
