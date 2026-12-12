@@ -482,6 +482,9 @@ async function readPage(source, key, resolver = lookup, signal, jsonReader) {
     })),
     mapping,
     skippedCount: detailed.skippedCount,
+    totalRows: mapping.items?.includes("[].")
+      ? (fieldAt(payload, mapping.items.split("[].")[0])?.length ?? detailed.totalRows)
+      : detailed.totalRows,
     availableFields: inspected.availableFields,
     availableContainers: inspected.availableContainers,
     total,
@@ -510,11 +513,13 @@ export async function collectSourcePages(
   let position = pagination.start;
   let mapping;
   let skippedCount = 0;
+  let totalRows = 0;
   for (let page = 0; page < pagination.maxPages; page++) {
     signal?.throwIfAborted();
     const result = await pageReader(sourcePage(source, position), key);
     if (result.products.length || !mapping) mapping = result.mapping;
     skippedCount += result.skippedCount || 0;
+    totalRows += result.totalRows ?? result.products.length + (result.skippedCount || 0);
     for (const product of result.products) {
       if (seen.has(product.externalId))
         throw new Error(
@@ -525,13 +530,13 @@ export async function collectSourcePages(
     }
     if (
       !result.products.length ||
-      (result.total !== undefined && products.length + skippedCount >= result.total)
+      (result.total !== undefined && totalRows >= result.total)
     )
-      return { products, mapping, skippedCount };
+      return { products, mapping, skippedCount, totalRows };
     position +=
       pagination.mode === "page"
         ? 1
-        : result.products.length + (result.skippedCount || 0);
+        : (result.totalRows ?? result.products.length + (result.skippedCount || 0));
     if (page + 1 < pagination.maxPages) await wait(pagination.delayMs);
   }
   throw new Error(
@@ -620,7 +625,7 @@ export async function readSource(
   const pause = wait || ((ms) => delay(ms, undefined, { signal }));
   if (!source.pagination || source.pagination.mode === "none") {
     const first = await read(source, key);
-    if (first.total === undefined || first.total <= first.products.length)
+    if (first.total === undefined || first.total <= (first.totalRows ?? first.products.length + (first.skippedCount || 0)))
       return first;
     if (first.offsetPagination) {
       source = {
@@ -650,8 +655,8 @@ export async function readSource(
                   )
                 : null,
             next:
-              first.offsetPagination.skip + first.products.length < first.total
-                ? first.offsetPagination.skip + first.products.length
+              first.offsetPagination.skip + first.products.length + (first.skippedCount || 0) < first.total
+                ? first.offsetPagination.skip + first.products.length + (first.skippedCount || 0)
                 : null,
           },
         };
@@ -675,11 +680,11 @@ export async function readSource(
             (product.game || "").toLocaleLowerCase().includes(search),
         )
       : result.products;
-    const step = mode === "page" ? 1 : result.products.length;
+    const step = mode === "page" ? 1 : (result.totalRows ?? result.products.length + (result.skippedCount || 0));
     const processed =
       mode === "page"
-        ? (position - start) * pageSize + result.products.length
-        : position + result.products.length;
+        ? (position - start) * pageSize + (result.totalRows ?? result.products.length + (result.skippedCount || 0))
+        : position + (result.totalRows ?? result.products.length + (result.skippedCount || 0));
     return {
       ...result,
       products: filteredProducts,

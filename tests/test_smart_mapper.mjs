@@ -373,3 +373,80 @@ test("detectMapping handles root array with no id field (falls back to unique na
   assert.equal(products[0].available, false);
   assert.equal(products[1].available, true);
 });
+
+test("never treats a top-up quantity as a supplier price", () => {
+  assert.throws(() => detectMapping([{id:1,item:"PUBG",diamonds:500}]));
+});
+
+test("supports a single keyed product and fields appearing after sampling", () => {
+  const keyed = {games:{pubg:{name:"PUBG",price:5}}};
+  assert.equal(normalizeProducts(keyed,{mapping:detectMapping(keyed),currency:"USD"})[0].externalId,"pubg");
+  const rows=Array.from({length:31},(_,id)=>({id,name:"Game "+id,price:5}));
+  rows[30].image="https://example.org/cover.png";
+  assert.equal(normalizeProducts(rows,{mapping:detectMapping(rows),currency:"USD",autoDetect:true})[30].image,rows[30].image);
+});
+
+test("auto mapping handles alternate names per row without changing explicit mapping", () => {
+  const rows=[{id:1,item:"PUBG",price:5},{id:2,games:"Free Fire",price:6}];
+  assert.equal(normalizeProducts(rows,{mapping:detectMapping(rows),currency:"USD",autoDetect:true}).length,2);
+});
+
+test("explicit supplier currencies are preserved instead of relabelled", () => {
+  const rows=[{id:1,name:"PUBG",price:"12,50 €"}];
+  assert.equal(normalizeProducts(rows,{mapping:detectMapping(rows),currency:"USD"})[0].currency,"EUR");
+});
+
+test("skipped rows count toward total instead of implying missing pages", async () => {
+  const result=await readSource({endpoint:"https://example.org/products",autoDetect:true,currency:"USD"},"",undefined,{
+    jsonReader:async()=>({total:2,items:[{id:1,name:"PUBG",price:5},{id:2,name:"FF",price:null}]})
+  });
+  assert.equal(result.products.length,1);
+  assert.equal(result.skippedCount,1);
+});
+
+test("currency conflicts fail safely and explicit manual names remain authoritative", () => {
+  const rows=[{id:1,name:"PUBG",price:"5 EUR",currency:"USD"}];
+  assert.throws(()=>normalizeProducts(rows,{mapping:detectMapping(rows),currency:"USD"}),/عملة/);
+  const mixed=[{id:1,item:"PUBG",price:5},{id:2,games:"FF",price:6}];
+  const result=normalizeProductsDetailed(mixed,{mapping:detectMapping(mixed),autoDetect:false,currency:"USD"});
+  assert.equal(result.skippedCount,1);
+});
+
+test("worker refuses incomplete snapshots before applying any offers", async () => {
+  const {createSupplierWorker}=await import("../server/supplier-worker.mjs");
+  const source={id:"test",revision:1,syncEnabled:true,selectedIds:null};
+  let applied=0,failed=0;
+  const worker=createSupplierWorker({get:()=>source},{
+    success:()=>{applied++;},failure:()=>{failed++;}
+  },{reader:async()=>({products:[{externalId:"1",name:"PUBG",price:5}],skippedCount:1})});
+  await assert.rejects(()=>worker.sync("test"),/آخر لقطة سليمة/);
+  assert.equal(applied,0);
+  assert.equal(failed,1);
+});
+
+test("pagination advances over malformed entries without repeating products", async () => {
+  const {collectSourcePages}=await import("../server/connectors.mjs");
+  const positions=[];
+  const result=await collectSourcePages({
+    endpoint:"https://example.org/products",
+    pagination:{mode:"offset",parameter:"offset",sizeParameter:"limit",start:0,pageSize:2,maxPages:3,delayMs:0}
+  },"",async source=>{
+    const offset=Number(new URL(source.endpoint).searchParams.get("offset"));
+    positions.push(offset);
+    return offset===0 ? {products:[{externalId:"1"}],skippedCount:1,totalRows:2,total:3} :
+      {products:[{externalId:"3"}],skippedCount:0,totalRows:1,total:3};
+  },async()=>{});
+  assert.deepEqual(positions,[0,2]);
+  assert.equal(result.products.length,2);
+  assert.equal(result.totalRows,3);
+});
+
+test("plain unfamiliar decimal quantities cannot silently become prices", () => {
+  assert.throws(()=>detectMapping([{id:1,name:"PUBG",diamonds:12.5}]));
+});
+
+test("automatic detection resolves renamed product identifiers on different rows", () => {
+  const rows=[{id:"p1",item:"PUBG",price:5},{sku:"p2",games:"FF",price:6}];
+  const products=normalizeProducts(rows,{mapping:detectMapping(rows),autoDetect:true,currency:"USD"});
+  assert.deepEqual(products.map(p=>p.externalId),["p1","p2"]);
+});

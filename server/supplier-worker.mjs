@@ -27,9 +27,12 @@ export function createSupplierWorker(
     runningRevision.set(id, source.revision);
     const operation = (async () => {
       try {
-        const { products } = await reader(source, source.apiKey, undefined, {
+        const { products, skippedCount = 0 } = await reader(source, source.apiKey, undefined, {
           signal: controller.signal,
         });
+        if (skippedCount > 0) {
+          throw new Error(`لم تُحفظ المزامنة لأن المورد رجّع ${skippedCount} منتج ناقص أو غير صالح. راجع المعاينة وربط الحقول؛ تم الاحتفاظ بآخر لقطة سليمة.`);
+        }
         const selected = products.filter((product) =>
           matchesSelectedId(source.selectedIds, product),
         );

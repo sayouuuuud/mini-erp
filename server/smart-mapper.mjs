@@ -787,10 +787,8 @@ function scorePrice(p, flattened) {
   if (p.isParent && flattened) score -= 40;
   // Content-only fallback for unfamiliar field names (e.g. "mabla8")
   if (syn === 0) {
+    if (/(diamond|coin|point|quantity|amount_of|credit|balance|stock|count|quantity)/i.test(full)) return -1;
     if (p.priceCurrencyCount > 0) score += 25;
-    else if (p.decimalCount > 0 && p.coverage >= 0.5) score += 20;
-    else if (p.numberCount > 0 && p.coverage >= 0.8 && !ID_SYNONYMS.has(leaf))
-      score += 10;
     else return -1;
   }
   score -= (p.depth - 1) * 2;
@@ -817,7 +815,7 @@ function scoreId(p, flattened, used) {
   if (p.booleanCount > 0 || p.urlRatio > 0 || p.isoDateCount > 0) return -1;
   if (p.decimalCount > 0 || p.priceCurrencyCount > 0) return -1;
   if (p.stringCount > 0 && p.avgLen > 80) return -1;
-  if (p.coverage < 0.6) return -1;
+  if (p.coverage < 0.6 && synonymScore(ID_SYNONYMS, p.names) === 0) return -1;
   if (p.isMapKey) return 115;
   const syn = synonymScore(ID_SYNONYMS, p.names);
   let score = syn;
@@ -1188,7 +1186,7 @@ function discoverContainers(payload) {
 
     const entries = Object.entries(node).filter(([k]) => !UNSAFE_KEYS.has(k));
     // Check if this plain object itself is a keyed map of product objects
-    if (entries.length >= 2) {
+    if (entries.length >= 1) {
       const objValues = entries.filter(([, v]) => isPlainObject(v));
       const allValuesAreObjects = objValues.length === entries.length;
       if (allValuesAreObjects) {
@@ -1270,6 +1268,21 @@ export function detectMapping(payload) {
   return top.mapping;
 }
 
+function detectCurrency(row, price, fallback) {
+  const codes = new Set();
+  for (const value of [row.currency, row.currency_code, row.pricing?.currency]) {
+    if (typeof value === "string" && /^[A-Za-z]{3}$/.test(value.trim())) codes.add(value.trim().toUpperCase());
+  }
+  if (typeof price === "string") {
+    for (const code of price.match(/\b(?:USD|EGP|EUR|GBP|SAR|AED|TRY|INR|CAD|AUD)\b/gi) || []) codes.add(code.toUpperCase());
+    if (price.includes("€")) codes.add("EUR");
+    if (price.includes("£")) codes.add("GBP");
+    if (price.includes("ج.م")) codes.add("EGP");
+  }
+  if (codes.size > 1) throw new Error("عملة السعر تتعارض مع عملة المنتج. راجع بيانات المصدر.");
+  return [...codes][0] || fallback;
+}
+
 export function normalizeProductsDetailed(payload, source) {
   const extracted = extractRows(payload, source.mapping.items);
   if (!extracted) {
@@ -1298,6 +1311,7 @@ export function normalizeProductsDetailed(payload, source) {
   }
 
   const products = [];
+  const rowMappings = new Map();
   let skippedCount = 0;
 
   for (const row of rows) {
@@ -1305,9 +1319,27 @@ export function normalizeProductsDetailed(payload, source) {
       skippedCount++;
       continue;
     }
-    let id = fieldAt(row, source.mapping.id);
-    const rawName = fieldAt(row, source.mapping.name);
-    const rawPrice = fieldAt(row, source.mapping.price);
+    const mapping = { ...source.mapping };
+    if (source.autoDetect) {
+      // Resolve missing or renamed fields only when automatic detection is enabled.
+      const leaves = [];
+      collectLeafValues(row, "", 0, 5, leaves);
+      const signature = leaves.map(([path]) => path).sort().join("\0");
+      let local = rowMappings.get(signature);
+      if (!local) {
+        local = detectFieldsOnRows([row], { flattened }).mapping;
+        if (rowMappings.size < 100) rowMappings.set(signature, local);
+      }
+      for (const key of ["id", "name", "image", "description", "game", "variant", "region", "stock", "available"]) {
+        const current = fieldAt(row, mapping[key]);
+        if (!mapping[key] || current === undefined || current === null || current === "") {
+          if (local[key]) mapping[key] = local[key];
+        }
+      }
+    }
+    let id = fieldAt(row, mapping.id);
+    const rawName = fieldAt(row, mapping.name);
+    const rawPrice = fieldAt(row, mapping.price);
     const price = parsePriceValue(rawPrice);
     const name = typeof rawName === "string" ? rawName.trim() : "";
 
@@ -1339,7 +1371,7 @@ export function normalizeProductsDetailed(payload, source) {
       externalId,
       name,
       price,
-      currency: source.currency,
+      currency: detectCurrency(row, rawPrice, source.currency),
     };
 
     for (const key of [
@@ -1352,8 +1384,8 @@ export function normalizeProductsDetailed(payload, source) {
       "serviceType",
       "available",
     ]) {
-      const value = source.mapping[key]
-        ? fieldAt(row, source.mapping[key])
+      const value = mapping[key]
+        ? fieldAt(row, mapping[key])
         : undefined;
       if (value === undefined || value === null) continue;
       if (key === "description" && typeof value === "string" && value.trim()) {

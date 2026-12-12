@@ -754,7 +754,7 @@ export function SourceConfigModal({
                 {savedNotice.skippedCount && savedNotice.skippedCount > 0 ? (
                   <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-md px-2 py-1.5">
                     تنبيه: تم تخطي {savedNotice.skippedCount} منتج ناقص البيانات
-                    تلقائيًا (بدون سعر أو اسم صالح) دون إيقاف السحب.
+                    من المعاينة بسبب بيانات ناقصة. لن تُحفظ المزامنة حتى تصحيح البيانات للحفاظ على آخر لقطة سليمة.
                   </p>
                 ) : null}
               </div>
