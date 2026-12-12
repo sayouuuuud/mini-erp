@@ -1,3 +1,6 @@
+import { joinCatalogRelations } from "./catalog-relations.mjs";
+import { gameMedia } from "./catalog-media.mjs";
+
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const KNOWN_CONTAINERS = new Set([
@@ -158,15 +161,9 @@ const PRICE_SYNONYMS = new Map([
   ["discount_price", 90],
   ["base_price", 90],
   ["fixed_price", 90],
-  ["min_price", 86],
-  ["total_price", 88],
   ["list_price", 85],
-  ["rate", 80],
   ["usd", 86],
   ["egp", 82],
-  ["value", 70],
-  ["fee", 68],
-  ["face_value", 60],
 ]);
 
 const PRICE_DISQUALIFY = new Set([
@@ -221,6 +218,7 @@ const PRICE_DISQUALIFY = new Set([
   "min_quantity",
   "max_quantity",
   "version",
+  "min_price", "total_price", "face_value", "fee", "rate", "value",
 ]);
 
 const IMAGE_SYNONYMS = new Map([
@@ -553,22 +551,28 @@ export function extractRows(payload, itemsPath) {
     return { rows, flattened: false, objectMap: true };
   }
   if (itemsPath.includes("[].")) {
-    const idx = itemsPath.indexOf("[].");
-    const parentPath = itemsPath.slice(0, idx);
-    const childPath = itemsPath.slice(idx + 3);
-    const parents = fieldAt(payload, parentPath);
-    if (!Array.isArray(parents)) return null;
+    const [rootPath, ...childPaths] = itemsPath.split("[].");
+    const parents = fieldAt(payload, rootPath);
+    if (!Array.isArray(parents) || childPaths.length > 3) return null;
     const rows = [];
-    for (const parent of parents) {
-      if (!isPlainObject(parent)) continue;
-      const children = fieldAt(parent, childPath);
-      if (!Array.isArray(children)) continue;
-      for (const child of children) {
-        if (isPlainObject(child)) {
-          rows.push({ ...child, $parent: parent });
+    const paths = [rootPath, ...childPaths];
+    function visit(list, depth, parent, game) {
+      for (const row of list) {
+        if (!isPlainObject(row)) {
+          rows.push(null);
+          continue;
+        }
+        if (depth === childPaths.length) {
+          rows.push({ ...row, $parent: parent, $catalogGame: game });
+        } else {
+          const children = fieldAt(row, childPaths[depth]);
+          const gameContext = paths[depth].split(".").at(-1) === "games" ? row : game;
+          if (Array.isArray(children)) visit(children, depth + 1, row, gameContext);
+          else rows.push(null);
         }
       }
     }
+    visit(parents, 0);
     return { rows, flattened: true, objectMap: false };
   }
   const target = fieldAt(payload, itemsPath);
@@ -602,7 +606,7 @@ function collectLeafValues(
     return;
   }
   for (const key of Object.keys(obj)) {
-    if (UNSAFE_KEYS.has(key)) continue;
+    if (UNSAFE_KEYS.has(key) || key === "$catalogGame") continue;
     const val = obj[key];
     const nextPath = prefix ? `${prefix}.${key}` : key;
     if (key === "$parent") {
@@ -765,7 +769,7 @@ function profileRows(rows) {
 }
 
 function scorePrice(p, flattened) {
-  if (p.isMapKey) return -1;
+  if (p.isMapKey || (flattened && p.isParent)) return -1;
   if (p.booleanCount > 0 || p.urlRatio > 0 || p.isoDateCount > 0) return -1;
   if (p.priceValidCount === 0 || p.priceRatio < 0.6) return -1;
   const leaf = p.names.leaf;
@@ -1133,7 +1137,18 @@ function discoverContainers(payload) {
     if (isEmpty && path !== "" && !KNOWN_CONTAINERS.has(normalizeKeyName(path.split(".").at(-1)))) {
       return;
     }
-    const detected = detectFieldsOnRows(objectRows, { flattened });
+    const eligibleRows = objectRows.filter(row => !hasChildProducts(row));
+    const parts = path.split(".");
+    const listName = parts.pop();
+    const isParentList = !flattened && ["games", "categories"].includes(listName) &&
+      isPlainObject(fieldAt(payload, parts.join("."))) &&
+      ["products", "packages", "offers"].some(name => {
+        const list = fieldAt(payload, [...parts, name].join("."));
+        const key = listName === "games" ? "game_id" : "category_id";
+        return Array.isArray(list) && list.some(row => isPlainObject(row) && row[key] != null);
+      });
+    if (!isEmpty && (!eligibleRows.length || isParentList)) return;
+    const detected = detectFieldsOnRows(eligibleRows, { flattened });
     const hasCore =
       Boolean(detected.mapping.price) &&
       Boolean(detected.mapping.name) &&
@@ -1155,31 +1170,32 @@ function discoverContainers(payload) {
     });
   }
 
+  function scanNested(rows, parentPath, depth) {
+    if (depth === 3) return;
+    const samples = rows.filter(isPlainObject);
+    const indexes = new Set(Array.from({ length: Math.min(samples.length, 12) }, (_, index) =>
+      Math.floor(index * (samples.length - 1) / Math.max(1, Math.min(samples.length, 12) - 1))));
+    const keys = new Set();
+    for (const index of indexes) {
+      for (const [key, child] of Object.entries(samples[index])) {
+        if (!UNSAFE_KEYS.has(key) && /^[^.[\]{}]+$/.test(key) && Array.isArray(child) && child.some(isPlainObject))
+          keys.add(key);
+      }
+    }
+    for (const key of [...keys].slice(0, 12)) {
+      const path = `${parentPath}[].${key}`;
+      const extracted = extractRows(payload, path);
+      if (!extracted?.rows.length) continue;
+      addCandidate(path, extracted.rows, { flattened: true });
+      scanNested(extracted.rows, path, depth + 1);
+    }
+  }
+
   function scan(node, path, depth) {
     if (depth > 5 || node === null || node === undefined) return;
     if (Array.isArray(node)) {
       addCandidate(path, node);
-      // Check for nested game -> packages structures
-      const objectSample = node.filter(isPlainObject).slice(0, 10);
-      if (objectSample.length > 0) {
-        const childArrayKeys = new Set();
-        for (const parent of objectSample) {
-          for (const key of Object.keys(parent)) {
-            if (UNSAFE_KEYS.has(key)) continue;
-            const child = parent[key];
-            if (Array.isArray(child) && child.some(isPlainObject)) {
-              childArrayKeys.add(key);
-            }
-          }
-        }
-        for (const childKey of childArrayKeys) {
-          const flatPath = `${path}[].${childKey}`;
-          const extracted = extractRows(payload, flatPath);
-          if (extracted && extracted.rows.length > 0) {
-            addCandidate(flatPath, extracted.rows, { flattened: true });
-          }
-        }
-      }
+      scanNested(node, path, 0);
       return;
     }
     if (!isPlainObject(node)) return;
@@ -1189,7 +1205,7 @@ function discoverContainers(payload) {
     if (entries.length >= 1) {
       const objValues = entries.filter(([, v]) => isPlainObject(v));
       const allValuesAreObjects = objValues.length === entries.length;
-      if (allValuesAreObjects) {
+      if (allValuesAreObjects && objValues.every(([, v]) => !Object.values(v).some(Array.isArray))) {
         const sampleKeys = objValues
           .slice(0, 5)
           .map(([, v]) => Object.keys(v).sort().join(","));
@@ -1283,33 +1299,45 @@ function detectCurrency(row, price, fallback) {
   return [...codes][0] || fallback;
 }
 
+// Category totals and starting prices are not purchase costs.
+function hasChildProducts(row) {
+  const countKeys = ["variants_count", "variant_count", "packages_count", "package_count", "products_count", "children_count", "offers_count"];
+  const flagKeys = ["has_variants", "has_packages", "has_children", "has_products"];
+  const listKeys = ["variants", "packages", "products", "children", "offers", "denominations", "games", "sections", "categories"];
+  return countKeys.some(k => Number(row[k]) > 0) ||
+    flagKeys.some(k => row[k] === true || row[k] === 1 || row[k] === "true") ||
+    listKeys.some(k => Array.isArray(row[k]) && row[k].length > 0);
+}
+
 export function normalizeProductsDetailed(payload, source) {
   const extracted = extractRows(payload, source.mapping.items);
   if (!extracted) {
     throw new Error("مسار قائمة المنتجات لا يشير إلى مصفوفة JSON.");
   }
-  const { rows, flattened } = extracted;
+  const { flattened } = extracted;
+  const rows = joinCatalogRelations(payload, extracted.rows, source.relations, { extractRows, fieldAt });
   if (!rows.length) {
     return { products: [], skippedCount: 0, totalRows: 0 };
   }
 
-  // For flattened nested arrays, check if raw child IDs collide across parents
-  let needsCompositeId = false;
-  if (flattened && source.mapping.id && !source.mapping.id.startsWith("$parent.")) {
-    const rawIds = new Set();
-    for (const row of rows) {
-      const rawId = fieldAt(row, source.mapping.id);
-      if (rawId !== undefined && rawId !== null) {
-        const key = String(rawId).trim();
-        if (rawIds.has(key)) {
-          needsCompositeId = true;
-          break;
-        }
-        rawIds.add(key);
+  let gameById = null;
+  if (source.autoDetect && !flattened && !source.mapping.items.endsWith("{}")) {
+    const parts = source.mapping.items.split(".");
+    parts.pop();
+    const container = fieldAt(payload, parts.join("."));
+    const games = isPlainObject(container) && Array.isArray(container.games) ? container.games : null;
+    if (games && rows.some(row => isPlainObject(row) && row.game_id != null)) {
+      gameById = new Map();
+      for (const game of games) {
+        if (!isPlainObject(game)) continue;
+        const id = game.id ?? game.game_id;
+        if (id == null) continue;
+        const key = String(id);
+        if (gameById.has(key)) throw new Error("معرّف اللعبة مكرر في قائمة المورد.");
+        gameById.set(key, game);
       }
     }
   }
-
   const products = [];
   const rowMappings = new Map();
   let skippedCount = 0;
@@ -1319,7 +1347,16 @@ export function normalizeProductsDetailed(payload, source) {
       skippedCount++;
       continue;
     }
+    if (hasChildProducts(row)) {
+      skippedCount++;
+      continue;
+    }
     const mapping = { ...source.mapping };
+    const priceLeaf = normalizeKeyName(mapping.price?.split(".").at(-1) || "");
+    if (PRICE_DISQUALIFY.has(priceLeaf) || mapping.price?.startsWith("$parent.") || mapping.id?.startsWith("$parent.")) {
+      skippedCount++;
+      continue;
+    }
     if (source.autoDetect) {
       // Resolve missing or renamed fields only when automatic detection is enabled.
       const leaves = [];
@@ -1348,23 +1385,21 @@ export function normalizeProductsDetailed(payload, source) {
       String(id).trim() === "" ||
       !name ||
       !Number.isFinite(price) ||
-      price < 0
+      price <= 0
     ) {
       skippedCount++;
       continue;
     }
 
     let externalId = String(id).trim();
-    if (needsCompositeId && row.$parent) {
-      const parentId =
-        row.$parent.id ??
-        row.$parent.slug ??
-        row.$parent.code ??
-        row.$parent.name ??
-        row.$parent.title;
-      if (parentId !== undefined && parentId !== null && String(parentId).trim()) {
-        externalId = `${String(parentId).trim()}:${externalId}`;
-      }
+    let parentExternalId;
+    if (flattened && row.$parent) {
+      const parent = row.$catalogGame || row.$parent;
+      const parentId = parent.id ?? parent.game_id ?? parent.slug ?? parent.code;
+      if (parentId == null || !String(parentId).trim())
+        throw new Error("باقة متداخلة بدون معرّف لعبة ثابت. راجع ربط المصدر.");
+      parentExternalId = String(parentId).trim();
+      externalId = `${encodeURIComponent(parentExternalId)}:${encodeURIComponent(externalId)}`;
     }
 
     const product = {
@@ -1372,6 +1407,8 @@ export function normalizeProductsDetailed(payload, source) {
       name,
       price,
       currency: detectCurrency(row, rawPrice, source.currency),
+      ...(parentExternalId && { parentExternalId }),
+      ...(flattened && externalId !== String(id).trim() && { legacyExternalId: String(id).trim() }),
     };
 
     for (const key of [
@@ -1383,17 +1420,24 @@ export function normalizeProductsDetailed(payload, source) {
       "region",
       "serviceType",
       "available",
+      "platform", "deliveryType", "duration", "plan",
     ]) {
-      const value = mapping[key]
-        ? fieldAt(row, mapping[key])
-        : undefined;
+      let value = mapping[key] ? fieldAt(row, mapping[key]) : undefined;
+      if (mapping[key]?.startsWith("$parent.")) {
+        if (["stock", "available"].includes(key)) continue;
+        if (key === "image") value = gameMedia(row).gameImage;
+        if (key === "description") value = gameMedia(row).gameDescription;
+      }
+      if (key === "image" && ["game_image", "game_logo"].includes(normalizeKeyName(mapping[key]?.split(".").at(-1) || ""))) {
+        value = row.image ?? row.image_url ?? row.imageUrl;
+      }
       if (value === undefined || value === null) continue;
       if (key === "description" && typeof value === "string" && value.trim()) {
         product.description = value.trim();
       } else if (key === "image" && typeof value === "string" && value.trim()) {
         product.image = value.trim();
       } else if (
-        ["game", "variant", "region", "serviceType"].includes(key) &&
+        ["game", "variant", "region", "serviceType", "platform", "deliveryType", "duration", "plan"].includes(key) &&
         ["string", "number"].includes(typeof value) &&
         String(value).trim()
       ) {
@@ -1407,6 +1451,59 @@ export function normalizeProductsDetailed(payload, source) {
       }
     }
 
+    if (flattened) Object.assign(product, gameMedia(row.$catalogGame || row.$parent));
+    if (flattened && row.$catalogGame && typeof row.$catalogGame.name === "string" &&
+        (!product.game || mapping.game?.startsWith("$parent."))) {
+      product.game = row.$catalogGame.name.trim();
+    } else if (flattened && !product.game && typeof row.$parent?.name === "string") {
+      product.game = row.$parent.name.trim();
+    }
+    if (gameById && row.game_id != null) {
+      const parent = gameById.get(String(row.game_id));
+      if (!parent || typeof parent.name !== "string" || !parent.name.trim())
+        throw new Error("تعذر ربط الباقة باللعبة في قائمة المورد.");
+      Object.assign(product, gameMedia(parent));
+      product.game = parent.name.trim();
+      product.parentExternalId = String(parent.id ?? parent.game_id);
+      if (parent.category_id != null) product.categoryExternalId = String(parent.category_id);
+    }
+    if (source.autoDetect && !product.game) {
+      const match = /^(.*?)\s+(?:[—–-]\s*)?(\d[\d,.]*\s+(?:UC|VP|CP|diamonds?|robux|months?|days?))$/i.exec(name);
+      if (match && match[1].trim()) {
+        product.game = match[1].replace(/\s+[—–-]$/, "").trim();
+        product.variant ??= match[2];
+      }
+    }
+    if (row.$relationGame) {
+      product.game = row.$relationGame.name;
+      product.parentExternalId = row.$relationGame.id;
+      Object.assign(product, gameMedia(row.$relationGame));
+    }
+    if (row.$relationSection) {
+      product.categoryName = row.$relationSection.name;
+      product.categoryExternalId = row.$relationSection.id;
+    }
+    if (source.autoDetect) {
+      for (const [key, aliases] of Object.entries({
+        platform: ["platform", "platform_name"],
+        deliveryType: ["deliveryType", "delivery_type", "delivery_method"],
+        duration: ["duration", "subscription_duration"],
+        plan: ["plan", "subscription_plan"],
+      })) {
+        for (const alias of aliases) {
+          if (["string", "number"].includes(typeof row[alias]) && String(row[alias]).trim()) {
+            product[key] = String(row[alias]).trim();
+            break;
+          }
+        }
+      }
+    }
+    if (product.game && !product.gameImage) {
+      const image = row.game_image ?? row.gameImage ?? row.game_logo ??
+        (row.image_role === "game_cover" ? product.image : undefined);
+      if (row.image_role === "game_cover" && image === product.image) delete product.image;
+      if (typeof image === "string" && image.trim()) product.gameImage = image.trim();
+    }
     products.push(product);
   }
 

@@ -538,3 +538,200 @@ test("cancels stale in-flight sync on key rotation and respects autoPricingEnabl
   assert.equal(tree[0].products[0].calculatedPriceEGP, 777);
   assert.equal(tree[0].products[0].costUSD, 8);
 });
+
+test("game cover is independent from offer prices and keeps manual and pinned images", () => {
+  const config = { rateUSD_EGP: 50 };
+  const placement = { gameId: "__auto_by_game__" };
+  const coverA = "https://cdn.example/game-a.png";
+  const coverB = "https://cdn.example/game-b.png";
+  const packageB = "https://cdn.example/package-b.png";
+  const a = offer(1, { sourceId: "a", usdPrice: 1, gameImage: coverA, gameDescription: "About the game" });
+  const b = offer(2, { sourceId: "b", usdPrice: 2, gameImage: coverB, image: packageB, description: "Pack instructions" });
+  const first = buildErpCatalog([], [{ id: "same-pack", name: a.name, game: a.game, placement, best: a, offers: [a, b] }], config);
+  assert.equal(first[0].image, coverA);
+  const groups = [{ id: "same-pack", name: b.name, game: b.game, placement, best: b, offers: [b, a] }];
+  const updated = buildErpCatalog(first, groups, config);
+  assert.equal(updated[0].image, coverA);
+  assert.equal(updated[0].description, "About the game");
+  assert.equal(updated[0].products[0].image, packageB);
+  assert.equal(updated[0].products[0].description, "Pack instructions");
+  assert.equal(buildErpCatalog(updated, [{ ...groups[0], best: b, offers: [b] }], config)[0].image, coverA);
+  const manual = [{ ...updated[0], image: "manual.jpg" }];
+  assert.equal(buildErpCatalog(manual, groups, config)[0].image, "manual.jpg");
+  const pinned = [{ ...updated[0], supplierImagePinned: true }];
+  const change = { ...a, gameImage: "https://cdn.example/new-cover.png" };
+  assert.equal(buildErpCatalog(pinned, [{ ...groups[0], offers: [change, b] }], config)[0].image, coverA);
+});
+
+test("package art alone never becomes the primary game cover", () => {
+  const pack = offer(1, { sourceId: "a", usdPrice: 1, image: "https://cdn.example/package.jpg" });
+  const tree = buildErpCatalog([], [{ id: "pack", name: pack.name, game: pack.game, placement: { gameId: "__auto_by_game__" }, best: pack, offers: [pack] }], { rateUSD_EGP: 50 });
+  assert.equal(tree[0].image, undefined);
+  assert.equal(tree[0].products[0].image, pack.image);
+});
+
+test("cover cache validates, resizes, deduplicates and reuses the last good image after failure", async () => {
+  const { createSupplierCovers } = await import("../server/supplier-covers.mjs");
+  const sharp = (await import("sharp")).default;
+  const image = await sharp({
+    create: { width: 800, height: 400, channels: 3, background: "#446688" },
+  }).png().toBuffer();
+  const f = fixture();
+  try {
+    const coverA = "https://cdn.example/a.png";
+    const coverB = "https://cdn.example/b.png";
+    const signed = "https://cdn.example/signed.png?token=secret";
+    let count = 0;
+    let now = 0;
+    let broken = false;
+    const options = {
+      now: () => now,
+      fetchImage: async () => {
+        count++;
+        return broken ? Buffer.from("not an image") : image;
+      },
+    };
+    const cache = createSupplierCovers(f.store.database, options);
+    const inputs = [coverA, coverA, coverB, signed].map((gameImage, id) => ({ id, gameImage }));
+    const saved = await cache.prepare(inputs, new AbortController().signal);
+    assert.equal(count, 2);
+    const [first, same, duplicate, privateImage] = saved;
+    assert.match(first.cachedGameImage, /^\/supplier-media\/[a-f0-9]{64}\.webp$/);
+    assert.equal(first.cachedGameImage, same.cachedGameImage);
+    assert.equal(first.cachedGameImage, duplicate.cachedGameImage);
+    assert.equal(privateImage.cachedGameImage, undefined);
+    assert.ok(saved.every(product => !product.gameImage));
+    const hash = first.cachedGameImage.split("/").at(-1).split(".")[0];
+    const metadata = await sharp(Buffer.from(cache.get(hash))).metadata();
+    assert.equal(metadata.format, "webp");
+    assert.equal(metadata.width, 384);
+    assert.equal(metadata.height, 192);
+    const reopened = createSupplierCovers(f.store.database, options);
+    now += 25 * 60 * 60 * 1000;
+    broken = true;
+    const later = await reopened.prepare(inputs.slice(0, 1), new AbortController().signal);
+    assert.equal(later[0].cachedGameImage, first.cachedGameImage);
+    assert.ok(reopened.get(hash));
+    const { createApp } = await import("../server/http.mjs");
+    const { once } = await import("node:events");
+    const app = createApp({ store: f.store, covers: reopened });
+    app.listen(0, "127.0.0.1");
+    await once(app, "listening");
+    try {
+      const response = await fetch(`http://127.0.0.1:${app.address().port}${first.cachedGameImage}`);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("content-type"), "image/webp");
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from(reopened.get(hash)));
+    } finally {
+      await new Promise(resolve => app.close(resolve));
+    }
+  } finally {
+    f.close();
+  }
+});
+
+test("existing generated games get a cover suggestion and keep their original identity", () => {
+  const config = { rateUSD_EGP: 50 };
+  const pack = offer(1, { sourceId: "a", usdPrice: 1, gameImage: "https://cdn.example/game.png" });
+  const groups = [{ id: "pack", name: pack.name, game: pack.game, placement: { gameId: "__auto_by_game__" }, best: pack, offers: [pack] }];
+  const initial = buildErpCatalog([], groups, config);
+  const [legacy] = structuredClone(initial);
+  delete legacy.supplierImagePinned;
+  delete legacy.image;
+  delete legacy.supplierImage;
+  const updated = buildErpCatalog([legacy], groups, config);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].id, legacy.id);
+  assert.equal(updated[0].image, undefined);
+  assert.equal(updated[0].supplierImageSuggestion.url, pack.gameImage);
+});
+
+test("matching respects optional subscription and delivery dimensions and keeps the winner on equal prices", () => {
+  const base = offer(2);
+  assert.notEqual(productIdentity("a", { ...base, platform: "PC" }), productIdentity("b", { ...base, platform: "PC" }));
+  const full = { ...base, platform: "PC", deliveryType: "direct", duration: "1 month", plan: "premium" };
+  assert.equal(productIdentity("a", full), productIdentity("b", { ...full, platform: "pc" }));
+  assert.notEqual(productIdentity("a", full), productIdentity("b", { ...full, duration: "12 months" }));
+  const f = fixture();
+  try {
+    const a = f.store.save(source("A"));
+    const b = f.store.save(source("B"));
+    const now = Date.now();
+    f.catalog.success(f.store.get(a.id), [offer(3)], now);
+    f.catalog.success(f.store.get(b.id), [offer(2)], now);
+    assert.equal(f.catalog.catalog(50, now)[0].best.sourceId, b.id);
+    f.catalog.success(f.store.get(a.id), [offer(2)], now);
+    assert.equal(f.catalog.catalog(50, now)[0].best.sourceId, b.id);
+    f.catalog.success(f.store.get(a.id), [offer(1)], now);
+    assert.equal(f.catalog.catalog(50, now)[0].best.sourceId, a.id);
+  } finally { f.close(); }
+});
+
+test("canonical names match equivalent offers and preserve prior catalog IDs", () => {
+  const f = fixture();
+  try {
+    const a = f.store.save(source("A"));
+    const b = f.store.save(source("B"));
+    const old = offer(2, { game: "PUBG", variant: "60UC" });
+    f.catalog.success(f.store.get(a.id), [old]);
+    const first = f.catalog.catalog(50)[0];
+    f.catalog.success(f.store.get(b.id), [offer(1, { game: "PUBG Mobile", variant: "60 UC" })]);
+    const next = f.catalog.catalog(50);
+    assert.equal(next.length, 1);
+    assert.equal(next[0].id, first.id);
+    assert.equal(next[0].best.sourceId, b.id);
+    assert.notEqual(productIdentity(a.id, old), productIdentity(b.id, { ...old, region: "Turkey" }));
+    assert.notEqual(productIdentity(a.id, old), productIdentity(b.id, { ...old, variant: "60 UC + 10 bonus" }));
+    assert.notEqual(productIdentity(a.id, old), productIdentity(b.id, { ...old, serviceType: "voucher" }));
+  } finally { f.close(); }
+});
+
+test("nested ID migration retains manual links, selections and placement atomically", () => {
+  const f = fixture();
+  try {
+    const saved = f.store.save({ ...source("A"), selectedIds: ["old-pack"] });
+    const original = offer(2, { externalId: "old-pack" });
+    const config = f.store.get(saved.id);
+    f.catalog.success(config, [original]);
+    f.catalog.link(saved.id, "old-pack", "my-pack");
+    f.catalog.savePlacements(saved.id, ["old-pack"], { gameId: "supplier_game", gameName: "Game", sectionId: "supplier_section", sectionName: "Section" });
+    const oldId = f.catalog.catalog(50)[0].id;
+    const replacement = { ...original, externalId: "game:old-pack", legacyExternalId: "old-pack", parentExternalId: "game" };
+    assert.equal(f.catalog.success(config, [replacement]), true);
+    assert.deepEqual(f.store.get(saved.id).selectedIds, ["game:old-pack"]);
+    const migrated = f.catalog.catalog(50)[0];
+    assert.equal(migrated.id, oldId);
+    assert.equal(migrated.offers[0].matchKey, "my-pack");
+    assert.equal(migrated.placement.gameId, "supplier_game");
+    assert.throws(() => f.catalog.resolveLegacySelections(config, [replacement, { ...replacement, externalId: "other:old-pack" }]), /أكثر من لعبة/);
+  } finally { f.close(); }
+});
+
+test("Arabic quantities normalize while bonus and subscription periods remain distinct", () => {
+  const original = offer(2, { game: "فري فاير", variant: "١٠٠ جواهر" });
+  assert.equal(productIdentity("a", original), productIdentity("b", { ...original, game: "Garena Free Fire", variant: "100 Diamonds" }));
+  assert.notEqual(productIdentity("a", original), productIdentity("b", { ...original, variant: "100 + 10 Diamonds" }));
+  const monthly = offer(2, { variant: "١ شهر" });
+  assert.equal(productIdentity("a", monthly), productIdentity("b", { ...monthly, variant: "1 months" }));
+  assert.notEqual(productIdentity("a", monthly), productIdentity("b", { ...monthly, variant: "12 months" }));
+});
+
+test("approved game aliases persist and can be revoked without merging incompatible packs", () => {
+  const f = fixture();
+  try {
+    const a = f.store.save(source("A"));
+    const b = f.store.save(source("B"));
+    f.catalog.success(f.store.get(a.id), [offer(2, { game: "New Name" })]);
+    f.catalog.success(f.store.get(b.id), [offer(1, { game: "Canonical Game" })]);
+    assert.equal(f.catalog.catalog(50).length, 2);
+    f.catalog.saveAlias("New Name", "Canonical Game");
+    assert.equal(f.catalog.aliases().length, 1);
+    assert.equal(f.catalog.catalog(50).length, 1);
+    assert.equal(f.catalog.catalog(50)[0].best.sourceId, b.id);
+    f.catalog.success(f.store.get(b.id), [offer(1, { game: "Canonical Game", region: "TR" })]);
+    assert.equal(f.catalog.catalog(50).length, 2);
+    assert.throws(() => f.catalog.saveAlias("Canonical Game", "New Name"), /دائرية/);
+    f.catalog.removeAlias("New Name");
+    assert.equal(f.catalog.aliases().length, 0);
+  } finally { f.close(); }
+});

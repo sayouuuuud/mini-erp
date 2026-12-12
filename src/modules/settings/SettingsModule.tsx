@@ -1,3 +1,4 @@
+import { CatalogAiSettings } from "./CatalogAiSettings";
 import React, { useState, useEffect } from 'react';
 import { db } from '../../database/db';
 import { useAuth } from '../../context/AuthContext';
@@ -53,7 +54,7 @@ export const SettingsModule: React.FC = () => {
 
   // Active Settings Tab
   const [activeTab, setActiveTab] = useState<
-    'customer_shipping' | 'general' | 'workspace' | 'users' | 'admin_account' | 'permissions' | 'audit' | 'backup' | 'about'
+    'ai' | 'customer_shipping' | 'general' | 'workspace' | 'users' | 'admin_account' | 'permissions' | 'audit' | 'backup' | 'about'
   >('customer_shipping');
 
   // General Settings State
@@ -255,7 +256,7 @@ export const SettingsModule: React.FC = () => {
             { id: 'workspace', label: 'مساحة العمل (Workspace)', icon: LayoutTemplate, iconColor: 'text-amber-400' },
             { id: 'users', label: `إدارة المستخدمين (${usersList.length})`, icon: Users },
             ...(currentUser?.role === 'admin'
-              ? [{ id: 'admin_account', label: 'أمان المدير وتصفير ومسح البيانات 👑', icon: ShieldAlert, isSpecial: true }]
+              ? [{ id: 'ai', label: 'الذكاء الاصطناعي للكتالوج', icon: Settings }, { id: 'admin_account', label: 'أمان المدير وتصفير ومسح البيانات 👑', icon: ShieldAlert, isSpecial: true }]
               : []),
             { id: 'permissions', label: 'مصفوفة الصلاحيات', icon: ShieldCheck },
             { id: 'audit', label: 'سجل المراقبة (Audit Log)', icon: Eye },
@@ -297,6 +298,7 @@ export const SettingsModule: React.FC = () => {
       </Card>
 
       {/* Tab 0: Customer Shipping & Currency & Pricing Settings */}
+      {activeTab === 'ai' && currentUser?.role === 'admin' && <CatalogAiSettings />}
       {activeTab === 'customer_shipping' && <CustomerSettingsSubModule />}
 
       {/* Tab 1: General & Financial Settings */}

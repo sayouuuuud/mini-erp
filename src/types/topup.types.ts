@@ -115,6 +115,9 @@ export interface GameTreeItem {
   code: string;
   icon: string;
   image?: string; // صورة أو لوجو اللعبة المرفوعة
+  supplierImage?: { sourceId: string; url: string };
+  supplierImageSuggestion?: { sourceId: string; url: string };
+  supplierImagePinned?: boolean;
   description?: string; // وصف اختياري للعبة
   publisher: string;
   cashbackEnabled?: boolean; // احتساب الكاش باك ON/OFF (الافتراضي: true)

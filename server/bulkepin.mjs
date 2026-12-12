@@ -1,3 +1,4 @@
+import { supplierImageUrl, gameMedia } from "./catalog-media.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 
 const BASE = "https://bulkepin.com/api/public/v1";
@@ -51,14 +52,9 @@ function normalizeOffer(kind, category, parentId, offer, ids, key) {
     price < 0
   )
     throw new Error("المورد رجع باقة بدون سعر دولار صالح. لم تُحفظ لقطة جزئية.");
-  let image;
-  try {
-    const url = new URL(offer.imageurl || category.imageurl, BASE);
-    if ((offer.imageurl || category.imageurl) && url.protocol === "https:")
-      image = url.href;
-  } catch {
-    /* Optional image. */
-  }
+  const image = supplierImageUrl(offer.imageurl, BASE);
+  const gameImage = supplierImageUrl(category.imageurl, BASE);
+  const { gameDescription } = gameMedia({ ...category, summary: category.note || category.info });
   const product = {
     externalId,
     parentExternalId: parentId,
@@ -69,8 +65,10 @@ function normalizeOffer(kind, category, parentId, offer, ids, key) {
     variant: offer.name,
     serviceType: kind,
     description:
-      offer.description || offer.note_product || category.note || category.info,
+      offer.description || offer.note_product,
     image,
+    gameImage,
+    gameDescription,
     fetchedAt: new Date().toISOString(),
   };
   if (region) product.region = String(region);
@@ -126,13 +124,7 @@ async function browseBulkepin(get, allowedKinds, request, key) {
       "القائمة اتغيرت عند المورد. اختار اللعبة أو المنتج من جديد.",
     );
   const categories = rows.map(({ category, id }) => {
-    let image;
-    try {
-      const url = new URL(category.imageurl, BASE);
-      if (category.imageurl && url.protocol === "https:") image = url.href;
-    } catch {
-      /* Optional image. */
-    }
+    const image = supplierImageUrl(category.imageurl, BASE);
     return {
       id,
       name: category.name,

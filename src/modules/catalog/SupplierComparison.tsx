@@ -1,3 +1,4 @@
+import { GameAliases } from "./GameAliases";
 import { useEffect, useState } from "react";
 import { Button } from "../../components/common/Button";
 import { sourceRequest } from "../../services/catalog/sourceApi";
@@ -14,6 +15,10 @@ type Offer = {
   eligible: boolean;
   reason: string;
   matchKey: string;
+  platform?: string;
+  deliveryType?: string;
+  duration?: string;
+  plan?: string;
 };
 type Group = {
   id: string;
@@ -140,6 +145,7 @@ export function SupplierComparison({ version }: { version: number }) {
         المقارنة تعتمد على اللعبة والباقة والمنطقة ونوع الخدمة. لربط عرضين
         يدويًا اكتب نفس الرمز الموحد لهما بعد مراجعة تفاصيلهما.
       </p>
+      <GameAliases onChanged={() => setRefresh(value => value + 1)} />
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -250,6 +256,9 @@ export function SupplierComparison({ version }: { version: number }) {
                     <td className="p-2 align-top">
                       {offer.sourceName}
                       <p>{offer.name}</p>
+                      <p className="text-xs text-zinc-500">
+                        {[offer.platform, offer.deliveryType, offer.duration, offer.plan].filter(Boolean).join(" · ")}
+                      </p>
                       <p className="font-mono">{offer.externalId}</p>
                       {group.best?.sourceId === offer.sourceId &&
                         group.best?.externalId === offer.externalId && (

@@ -243,6 +243,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
   const [newGamePublisher, setNewGamePublisher] = useState('');
   const [newGameIcon, setNewGameIcon] = useState('🎮');
   const [newGameImage, setNewGameImage] = useState('');
+  const [gameCoverPinned, setGameCoverPinned] = useState<boolean>();
+  const [gameCoverSuggestion, setGameCoverSuggestion] = useState<GameTreeItem["supplierImageSuggestion"]>();
   const [newGameDescription, setNewGameDescription] = useState('');
   const [newGameCashback, setNewGameCashback] = useState(true);
   const [newGameReferral, setNewGameReferral] = useState(true);
@@ -1457,6 +1459,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     setNewGamePublisher('');
     setNewGameIcon('🎮');
     setNewGameImage('');
+    setGameCoverPinned(false);
+    setGameCoverSuggestion(undefined);
     setNewGameDescription('');
     setNewGameCashback(!isFirstShippingTab);
     setNewGameReferral(!isFirstShippingTab);
@@ -1472,6 +1476,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     setNewGamePublisher(game.publisher);
     setNewGameIcon(game.icon || '🎮');
     setNewGameImage(game.image || '');
+    setGameCoverPinned(game.supplierImagePinned ?? (game.image ? game.supplierImage?.url !== game.image : undefined));
+    setGameCoverSuggestion(game.supplierImageSuggestion);
     setNewGameDescription(game.description || '');
     setNewGameCashback(game.cashbackEnabled !== false);
     setNewGameReferral(game.referralEnabled !== false);
@@ -1488,13 +1494,20 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     }
 
     const existingGame = editingGameId ? games.find(g => g.id === editingGameId) : null;
+    const image = newGameImage.trim() || undefined;
     const gameItem: GameTreeItem = {
+      ...existingGame,
       id: editingGameId || (isFirstShippingTab ? 'f_game_' : 'game_') + Date.now(),
       name: newGameName.trim(),
       code: newGameCode.trim().toUpperCase() || newGameName.slice(0, 3).toUpperCase(),
       publisher: newGamePublisher.trim() || 'Global',
       icon: newGameIcon || '🎮',
-      image: newGameImage.trim() || undefined,
+      image,
+      supplierImage: image && image === existingGame?.supplierImage?.url
+        ? existingGame.supplierImage
+        : image && image === gameCoverSuggestion?.url ? gameCoverSuggestion : undefined,
+      supplierImagePinned: gameCoverPinned,
+      supplierImageSuggestion: image || gameCoverPinned ? undefined : gameCoverSuggestion,
       description: newGameDescription.trim() || undefined,
       isActive: newGameIsActive,
       disabledReason: !newGameIsActive ? (newGameDisabledReason.trim() || 'غير متاح الآن') : undefined,
@@ -2506,11 +2519,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
 
                         {/* Game Icon or Image */}
                         <div className="w-10 h-10 rounded-xl bg-orange-500/10 text-orange-500 font-bold flex items-center justify-center text-xl overflow-hidden border border-orange-500/20">
-                          {game.image ? (
-                            <img src={game.image} alt={game.name} className="w-full h-full object-cover" />
-                          ) : (
-                            game.icon || '🎮'
-                          )}
+                          <CatalogArtwork
+                            image={game.image}
+                            fallback={game.icon === 'Package' ? '🎮' : game.icon || '🎮'}
+                            className="w-full h-full object-cover"
+                          />
                         </div>
 
                         <div>
@@ -3624,10 +3637,33 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
             {/* Game Media (Device Upload: Image / Video) */}
             <MediaUploadField
               mediaUrl={newGameImage}
-              onChange={url => setNewGameImage(url)}
-              onClear={() => setNewGameImage('')}
+              onChange={url => {
+                setNewGameImage(url);
+                setGameCoverPinned(true);
+              }}
+              onClear={() => {
+                setNewGameImage('');
+                setGameCoverPinned(true);
+              }}
               label="صورة أو فيديو اللعبة (من جهازك 🖼️/🎬)"
             />
+            {editingGameId && gameCoverSuggestion && !newGameImage && (
+              <div className="flex items-center gap-3">
+                <CatalogArtwork image={gameCoverSuggestion.url} fallback="🎮" className="h-12 w-12 rounded-lg object-cover" />
+                <Button type="button" size="sm" variant="outline" onClick={() => {
+                  setNewGameImage(gameCoverSuggestion.url);
+                  setGameCoverPinned(false);
+                }}>
+                  استخدام غلاف المورد المقترح
+                </Button>
+              </div>
+            )}
+            {editingGameId && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={gameCoverPinned ?? false} onChange={event => setGameCoverPinned(event.target.checked)} />
+                تثبيت الغلاف الحالي وإيقاف تحديثه تلقائيًا
+              </label>
+            )}
 
             <div>
               <label className="block font-bold text-zinc-800 dark:text-zinc-200 mb-1">
@@ -4929,6 +4965,18 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
 // =============================================================
 // SUB-COMPONENT: PRODUCT CARD (Level 4 in Hierarchy)
 // =============================================================
+function CatalogArtwork({ image, fallback, className }: {
+  image?: string;
+  fallback: string;
+  className: string;
+}) {
+  const [failedImage, setFailedImage] = useState<string>();
+  return image && failedImage !== image ? (
+    <img src={image} alt="" referrerPolicy="no-referrer" loading="lazy"
+      onError={() => setFailedImage(image)} className={className} />
+  ) : <span aria-label="صورة غير متاحة" role="img">{fallback}</span>;
+}
+
 interface ProductCardProps {
   product: GameProduct;
   game: GameTreeItem;
@@ -5016,8 +5064,12 @@ const ProductCard: React.FC<ProductCardProps> = ({
             </div>
           )}
 
-          {product.image && (
-            <img src={product.image} alt={product.name} className="w-8 h-8 rounded-lg object-cover border border-gray-200 dark:border-[#27272A] shrink-0" />
+          {(product.image || game.image) && (
+            <CatalogArtwork
+              image={product.image || game.image}
+              fallback="🎮"
+              className="w-8 h-8 rounded-lg object-cover border border-gray-200 dark:border-[#27272A] shrink-0"
+            />
           )}
 
           <div className="space-y-0.5 flex-1 min-w-0">

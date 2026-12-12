@@ -1,3 +1,4 @@
+import { supplierImageUrl } from "./catalog-media.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { calculatePrice } from "./generated/pricing.mjs";
 
@@ -22,7 +23,7 @@ function resolveGroupPlacement(group) {
       group.game || group.name?.split(" — ")[0] || DEFAULT_GAME_NAME,
     ).trim();
     const sectionLabel =
-      SERVICE_LABELS[group.serviceType || ""] || "باقات الموردين";
+      SERVICE_LABELS[group.serviceType || ""] || group.categoryName || "باقات الموردين";
     const gameHash = createHash("sha256")
       .update(gameLabel.toLocaleLowerCase("en"))
       .digest("hex")
@@ -39,6 +40,33 @@ function resolveGroupPlacement(group) {
     };
   }
   return group.placement;
+}
+
+function gameLabel(name) {
+  return String(name || "").normalize("NFKC").trim().toLocaleLowerCase("en").replace(/\s+/g, " ");
+}
+
+function applyGameMedia(game, offers) {
+  const candidates = [...offers.values()].sort((a, b) => a.sourceId.localeCompare(b.sourceId));
+  const current = game.supplierImage;
+  const managed = !game.image || current?.url === game.image || (!current && game.supplierImagePinned === false);
+  const available = candidates.filter(candidate => candidate.image);
+  const cover = current
+    ? available.find(candidate => candidate.sourceId === current.sourceId)
+    : available[0];
+  if (!game.image && game.supplierImagePinned === undefined && cover) {
+    game.supplierImageSuggestion = { sourceId: cover.sourceId, url: cover.image };
+  } else if (!game.supplierImagePinned && managed && cover) {
+    game.image = cover.image;
+    game.supplierImage = { sourceId: cover.sourceId, url: cover.image };
+    delete game.supplierImageSuggestion;
+  } else if (game.image || game.supplierImagePinned) {
+    delete game.supplierImageSuggestion;
+  }
+  if (!game.description) {
+    const description = candidates.find(candidate => candidate.description)?.description;
+    if (description) game.description = description;
+  }
 }
 
 export const ERP_KEYS = [
@@ -80,6 +108,7 @@ export function buildErpCatalog(
               ? "SUPPLIERS"
               : "SUP-" + targetId.slice(-6).toUpperCase(),
           icon: "Package",
+          supplierImagePinned: false,
           publisher: "Suppliers",
           sections: [],
           groups: [],
@@ -150,6 +179,7 @@ export function buildErpCatalog(
   }
 
   const touchedGames = new Set();
+  const gameMediaByTarget = new Map();
   for (const group of groups) {
     let entry = byId.get(group.id);
     if (!entry && !group.best) continue;
@@ -166,6 +196,22 @@ export function buildErpCatalog(
           }
       : ensureGameAndSection(resolved);
 
+    if (target.game.id !== DEFAULT_GAME_ID && gameLabel(group.game) === gameLabel(target.game.name)) {
+      const media = gameMediaByTarget.get(target.game) || new Map();
+      for (const offer of group.offers || (group.best ? [group.best] : [])) {
+        if (offer.sourceId && offer.mediaCurrent !== false && gameLabel(offer.game) === gameLabel(target.game.name)) {
+          const old = media.get(offer.sourceId);
+          const image = /^\/supplier-media\/[a-f0-9]{64}\.webp$/.test(offer.cachedGameImage || "")
+            ? offer.cachedGameImage : supplierImageUrl(offer.gameImage);
+          if (image || offer.gameDescription) media.set(offer.sourceId, {
+            sourceId: offer.sourceId,
+            image: old?.image ?? image,
+            description: old?.description ?? offer.gameDescription,
+          });
+        }
+      }
+      gameMediaByTarget.set(target.game, media);
+    }
     let product;
     if (!entry) {
       product = {
@@ -265,6 +311,8 @@ export function buildErpCatalog(
     }
     if (JSON.stringify(product) !== before) product.updatedAt = now;
   }
+
+  for (const [game, media] of gameMediaByTarget) applyGameMedia(game, media);
 
   for (const game of result) {
     for (const product of game.products || []) {

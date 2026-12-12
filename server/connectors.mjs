@@ -1,8 +1,12 @@
+import { validateRelations } from "./catalog-relations.mjs";
+import { gameMedia, supplierImageUrl } from "./catalog-media.mjs";
+import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { isBulkepinEndpoint, readBulkepin } from "./bulkepin.mjs";
+import { catalogLink, describeCatalog, findGameDetails, nextPage, supplierLink } from "./catalog-discovery.mjs";
 import { isReloadlyEndpoint, readReloadly } from "./reloadly.mjs";
 import {
   fieldAt,
@@ -69,6 +73,10 @@ export function validateSource(input) {
   const url = new URL(input.endpoint);
   if (url.protocol !== "https:" || url.username || url.password || url.hash)
     throw new Error("استخدم رابط HTTPS بدون بيانات دخول أو fragment.");
+  if (input.catalogEndpoint != null && typeof input.catalogEndpoint !== "string")
+    throw new Error("رابط الكتالوج المعلن غير صالح.");
+  const catalogEndpoint = input.catalogEndpoint?.trim()
+    ? supplierLink(input.catalogEndpoint.trim(), url.href) : "";
   const name = input.name?.trim() || url.hostname;
   const provider =
     ["bulkepin", "epinby", "reloadly", "custom"].includes(input.provider)
@@ -113,6 +121,7 @@ export function validateSource(input) {
     "region",
     "serviceType",
     "available",
+    "platform", "deliveryType", "duration", "plan",
   ]) {
     const path = input.mapping?.[key] ?? "";
     if (
@@ -190,9 +199,11 @@ export function validateSource(input) {
     name,
     provider,
     endpoint: url.href,
+    ...(catalogEndpoint && { catalogEndpoint }),
     authType,
     headerName,
     mapping,
+    relations: validateRelations(input.relations),
     currency,
     autoDetect,
     syncEnabled,
@@ -431,35 +442,113 @@ export async function requestSourceJson(
   return payload;
 }
 
-async function readPage(source, key, resolver = lookup, signal, jsonReader) {
-  const payload = await (jsonReader || requestSourceJson)(
-    source,
-    key,
-    resolver,
-    signal,
-  );
+async function readPage(source, key, resolver, signal, jsonReader, pause, preview = false, aiAssist) {
+  signal?.throwIfAborted();
+  const payload = await (jsonReader || requestSourceJson)(source, key, resolver, signal);
+  signal?.throwIfAborted();
   if (payload?.success === false || payload?.ok === false)
     throw new Error("المورد رجّع رسالة خطأ بدل قائمة المنتجات.");
+  const paging = nextPage(payload, source.endpoint);
+  const totals = () => ["total", "data.total", "meta.total", "pagination.total"]
+    .map(path => fieldAt(payload, path))
+    .find(value => Number.isSafeInteger(value) && value >= 0);
+  const details = source.autoDetect ? findGameDetails(payload) : null;
+  if (details) {
+    if (source._readingGameDetail)
+      throw new Error("رابط تفاصيل اللعبة يرجع قائمة ألعاب أخرى. لم تُحفظ لقطة جزئية.");
+    const { list, path, references } = details;
+    const gameIds = new Set();
+    const resolved = list.map((game, index) => {
+      const id = game?.id ?? game?.game_id ?? game?.category_id;
+      const name = game?.name ?? game?.title;
+      if (!["string", "number"].includes(typeof id) || !String(id).trim() ||
+          typeof name !== "string" || !name.trim() || !references[index])
+        throw new Error("بعض الألعاب لا تتضمن رابط تفاصيل أو معرّفًا صالحًا. لم تُحفظ لقطة جزئية.");
+      const externalId = String(id).trim();
+      if (gameIds.has(externalId)) throw new Error("معرّف اللعبة مكرر في قائمة المورد.");
+      gameIds.add(externalId);
+      const endpoint = supplierLink(references[index].value, source.endpoint);
+      const media = gameMedia(game);
+      if (media.gameImage) media.gameImage = supplierImageUrl(media.gameImage, source.endpoint);
+      return { externalId, name: name.trim(), endpoint, media };
+    });
+    const products = [];
+    let skippedCount = 0;
+    let child;
+    const gameOffset = preview ? source._gameOffset ?? 0 : 0;
+    const sample = preview ? resolved.slice(gameOffset, gameOffset + 3) : resolved;
+    const nextGameOffset = preview && gameOffset + sample.length < resolved.length
+      ? gameOffset + sample.length : undefined;
+    for (const game of sample) {
+      if (pause) await pause(Math.max(1200, source.pagination?.delayMs || 0));
+      const detail = await readSource(
+        { ...source, endpoint: game.endpoint, _readingGameDetail: true,
+          pagination: { ...source.pagination, mode: "none" } },
+        key, resolver, { signal, jsonReader, wait: pause, aiAssist },
+      );
+      skippedCount += detail.skippedCount || 0;
+      child ??= detail.discovery;
+      for (const product of detail.products) {
+        products.push({
+          ...product,
+          externalId: `${encodeURIComponent(game.externalId)}:${encodeURIComponent(product.externalId)}`,
+          parentExternalId: game.externalId,
+          game: game.name,
+          gameImage: game.media.gameImage ?? product.gameImage,
+          gameDescription: game.media.gameDescription ?? product.gameDescription,
+        });
+      }
+    }
+    if (key && JSON.stringify(products).includes(key))
+      throw new Error("رد المصدر يحتوي على بيانات اعتماد.");
+    return {
+      products, skippedCount, totalRows: list.length, gameCount: list.length,
+      sampled: preview, total: totals(), nextLink: paging?.url, nextGameOffset,
+      pageEndpoint: source.endpoint,
+      discovery: describeCatalog(source, {
+        catalogLinkPath: source._catalogLinkPath,
+        parentPath: path, detailPaths: [...new Set(references.map(ref => ref.path))],
+        child, paging: paging && { path: paging.path, parameter: paging.parameter },
+      }),
+    };
+  }
   let mapping;
   try {
     mapping = source.autoDetect ? detectMapping(payload) : source.mapping;
   } catch (error) {
+    const advertised = source.autoDetect ? catalogLink(payload) : null;
+    if (advertised && !source._followedCatalog && !source._readingGameDetail) {
+      const endpoint = supplierLink(advertised.value, source.endpoint);
+      if (endpoint === source.endpoint) throw new Error("المورد رجّع تكرارًا في رابط الكتالوج.");
+      await pause(source.pagination?.delayMs ?? 1500);
+      return readPage({ ...source, endpoint, _followedCatalog: true,
+        _catalogLinkPath: advertised.path }, key, resolver, signal, jsonReader, pause, preview, aiAssist);
+    }
+    if (aiAssist && !signal?.aborted) {
+      const message = await aiAssist(source, payload, signal);
+      signal?.throwIfAborted();
+      if (message) error.message += " " + message;
+    }
     const inspected = inspectPayload(payload, "", key);
     if (error && typeof error === "object") {
       error.availableContainers = inspected.availableContainers;
     }
     throw error;
   }
-  const detailed = normalizeProductsDetailed(payload, { ...source, mapping });
-  const products = detailed.products.map((product) => {
-    if (product.image) {
-      try {
-        const image = new URL(product.image, source.endpoint);
-        product.image = image.protocol === "https:" ? image.href : undefined;
-      } catch {
-        product.image = undefined;
-      }
+  let detailed;
+  try {
+    detailed = normalizeProductsDetailed(payload, { ...source, mapping });
+  } catch (error) {
+    if (aiAssist && !signal?.aborted) {
+      const message = await aiAssist(source, payload, signal);
+      signal?.throwIfAborted();
+      if (message) error.message += " " + message;
     }
+    throw error;
+  }
+  const products = detailed.products.map((product) => {
+    if (product.image) product.image = supplierImageUrl(product.image, source.endpoint);
+    if (product.gameImage) product.gameImage = supplierImageUrl(product.gameImage, source.endpoint);
     return product;
   });
   if (
@@ -472,9 +561,7 @@ async function readPage(source, key, resolver = lookup, signal, jsonReader) {
   if (key && JSON.stringify(products).includes(key))
     throw new Error("رد المصدر يحتوي على بيانات اعتماد.");
   const inspected = inspectPayload(payload, mapping.items, key);
-  const total = ["total", "data.total", "meta.total", "pagination.total"]
-    .map((path) => fieldAt(payload, path))
-    .find((value) => Number.isSafeInteger(value) && value >= 0);
+  const total = totals();
   return {
     products: products.map((product) => ({
       ...product,
@@ -488,6 +575,10 @@ async function readPage(source, key, resolver = lookup, signal, jsonReader) {
     availableFields: inspected.availableFields,
     availableContainers: inspected.availableContainers,
     total,
+    nextLink: paging?.url,
+    discovery: describeCatalog(source, {
+      mapping, catalogLinkPath: source._catalogLinkPath, paging: paging && { path: paging.path, parameter: paging.parameter },
+    }),
     offsetPagination:
       Number.isSafeInteger(payload?.skip) &&
       payload.skip >= 0 &&
@@ -512,12 +603,16 @@ export async function collectSourcePages(
   const seen = new Set();
   let position = pagination.start;
   let mapping;
+  let discovery;
+  let advertisedTotal;
   let skippedCount = 0;
   let totalRows = 0;
   for (let page = 0; page < pagination.maxPages; page++) {
     signal?.throwIfAborted();
     const result = await pageReader(sourcePage(source, position), key);
     if (result.products.length || !mapping) mapping = result.mapping;
+    discovery ??= result.discovery;
+    advertisedTotal ??= result.total;
     skippedCount += result.skippedCount || 0;
     totalRows += result.totalRows ?? result.products.length + (result.skippedCount || 0);
     for (const product of result.products) {
@@ -530,9 +625,12 @@ export async function collectSourcePages(
     }
     if (
       !result.products.length ||
-      (result.total !== undefined && totalRows >= result.total)
-    )
-      return { products, mapping, skippedCount, totalRows };
+      (advertisedTotal !== undefined && totalRows >= advertisedTotal)
+    ) {
+      if (advertisedTotal !== undefined && totalRows < advertisedTotal)
+        throw new Error("المورد أنهى الصفحات قبل اكتمال العدد المعلن. لم تُحفظ لقطة جزئية.");
+      return { products, mapping, skippedCount, totalRows, discovery };
+    }
     position +=
       pagination.mode === "page"
         ? 1
@@ -559,9 +657,10 @@ export async function readSource(
   source,
   key,
   resolver = lookup,
-  { signal, preview = false, jsonReader, postReader, wait, browse } = {},
+  { signal, preview = false, jsonReader, postReader, wait, browse, continuation, aiAssist } = {},
 ) {
-  if (isBulkepinEndpoint(source.endpoint)) {
+  if (source.catalogEndpoint) source = { ...source, endpoint: source.catalogEndpoint, catalogEndpoint: undefined };
+  if (!source._readingGameDetail && isBulkepinEndpoint(source.endpoint)) {
     return readBulkepin(
       source,
       key,
@@ -570,7 +669,7 @@ export async function readSource(
       { signal, preview, wait, browse },
     );
   }
-  if (isReloadlyEndpoint(source.endpoint)) {
+  if (!source._readingGameDetail && isReloadlyEndpoint(source.endpoint)) {
     return readReloadly(source, key, {
       postJson:
         postReader ||
@@ -620,11 +719,63 @@ export async function readSource(
       },
     };
   }
-  const read = (page, token) =>
-    readPage(page, token, resolver, signal, jsonReader);
   const pause = wait || ((ms) => delay(ms, undefined, { signal }));
+  const read = (page, token) =>
+    readPage(page, token, resolver, signal, jsonReader, pause, preview, aiAssist);
   if (!source.pagination || source.pagination.mode === "none") {
-    const first = await read(source, key);
+    const previewSource = preview && continuation
+      ? { ...source, endpoint: supplierLink(continuation.url, source.endpoint), _gameOffset: continuation.gameOffset }
+      : source;
+    const first = await read(previewSource, key);
+    if (preview && (first.nextLink || first.nextGameOffset !== undefined || continuation)) {
+      const position = continuation?.position ?? 0;
+      const pageEndpoint = first.pageEndpoint || previewSource.endpoint;
+      const nextUrl = first.nextGameOffset !== undefined ? pageEndpoint : first.nextLink;
+      const pageKey = (url, offset) => createHash("sha256")
+        .update(JSON.stringify([url, offset ?? 0])).digest("base64url").slice(0, 22);
+      const trail = [...(continuation?.trail ?? []), pageKey(pageEndpoint, continuation?.gameOffset)];
+      if (nextUrl && trail.includes(pageKey(nextUrl, first.nextGameOffset)))
+        throw new Error("المورد رجّع تكرارًا في روابط الصفحات.");
+      const search = (browse?.search || "").trim().toLocaleLowerCase();
+      const products = search ? first.products.filter(product =>
+        [product.name, product.game, product.externalId].some(value => value?.toLocaleLowerCase().includes(search))
+      ) : first.products;
+      return {
+        ...first, products, nextLink: undefined, needsPagination: !!nextUrl,
+        continuation: nextUrl && position + 1 < (source.pagination?.maxPages ?? 5000)
+          ? { url: nextUrl, position: position + 1, trail, gameOffset: first.nextGameOffset } : undefined,
+      };
+    }
+    if (first.nextLink) {
+      const origin = new URL(source.endpoint).origin;
+      const visited = new Set([new URL(source.endpoint).href]);
+      const ids = new Set(first.products.map(p => p.externalId));
+      const products = [...first.products];
+      let skippedCount = first.skippedCount || 0;
+      let totalRows = first.totalRows;
+      let next = first.nextLink;
+      const maxPages = Math.min(source.pagination?.maxPages || 5000, 5000);
+      for (let page = 1; next; page++) {
+        signal?.throwIfAborted();
+        if (page >= maxPages) throw new Error("لم ينته الكتالوج ضمن عدد الصفحات المحدد. لم تُحفظ لقطة جزئية.");
+        const url = supplierLink(next, origin);
+        if (visited.has(url)) throw new Error("المورد رجّع تكرارًا في روابط الصفحات.");
+        visited.add(url);
+        await pause(source.pagination?.delayMs ?? 1500);
+        const result = await read({ ...source, endpoint: url }, key);
+        skippedCount += result.skippedCount || 0;
+        totalRows += result.totalRows;
+        for (const product of result.products) {
+          if (ids.has(product.externalId)) throw new Error("المصدر كرر منتجات بين الصفحات. لم تُحفظ لقطة جزئية.");
+          ids.add(product.externalId);
+          products.push(product);
+        }
+        next = result.nextLink;
+      }
+      if (first.total !== undefined && totalRows < first.total)
+        throw new Error("المورد أنهى الصفحات قبل اكتمال العدد المعلن. لم تُحفظ لقطة جزئية.");
+      return { products, mapping: first.mapping, skippedCount, totalRows, discovery: first.discovery };
+    }
     if (first.total === undefined || first.total <= (first.totalRows ?? first.products.length + (first.skippedCount || 0)))
       return first;
     if (first.offsetPagination) {
@@ -655,8 +806,8 @@ export async function readSource(
                   )
                 : null,
             next:
-              first.offsetPagination.skip + first.products.length + (first.skippedCount || 0) < first.total
-                ? first.offsetPagination.skip + first.products.length + (first.skippedCount || 0)
+              first.offsetPagination.skip + first.totalRows < first.total
+                ? first.offsetPagination.skip + first.totalRows
                 : null,
           },
         };

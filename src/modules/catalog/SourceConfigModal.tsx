@@ -115,6 +115,8 @@ export function SourceConfigModal({
     createEmptyDraft("bulkepin"),
   );
   const [busy, setBusy] = useState(false);
+  const [aiPreview, setAiPreview] = useState<{ name: string; game?: string; categoryName?: string; price: number; currency: string }[]>([]);
+
   const [error, setError] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [discoveredFields, setDiscoveredFields] = useState<DiscoveredField[]>(
@@ -135,6 +137,7 @@ export function SourceConfigModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    setAiPreview([]);
     setError("");
     setSavedNotice(null);
     setAdvancedOpen(false);
@@ -162,6 +165,7 @@ export function SourceConfigModal({
   }, [isOpen, editingSource]);
 
   function selectPreset(provider: ProviderId) {
+    setAiPreview([]);
     const next = createEmptyDraft(provider);
     setDraft(next);
     setError("");
@@ -197,6 +201,7 @@ export function SourceConfigModal({
           PROVIDER_PRESETS.find((p) => p.id === draft.provider)?.label ||
           "منصة منتجات",
         endpoint: draft.endpoint.trim(),
+        catalogEndpoint: draft.catalogEndpoint?.trim(),
         authType: draft.authType,
         headerName: draft.headerName,
         apiKey: apiKeyToSend,
@@ -207,6 +212,7 @@ export function SourceConfigModal({
         selectedIds: draft.selectedIds,
         pagination: draft.pagination,
         mapping: draft.mapping,
+        relations: draft.relations || [],
       };
 
       const data = await sourceRequest("", {
@@ -509,6 +515,73 @@ export function SourceConfigModal({
                   إعدادات متقدمة للروابط المخصصة (الصفحات وربط الحقول)
                 </summary>
                 <div className="space-y-3 mt-3">
+                  {editingSource && (
+                    <Button type="button" size="sm" variant="outline" disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setError("");
+                        try {
+                          const { proposal } = await sourceRequest("/" + encodeURIComponent(editingSource.id) + "/ai", { method: "POST" });
+                          setAiPreview(proposal.preview || []);
+                          setDraft(previous => ({ ...previous, autoDetect: false,
+                            mapping: { ...previous.mapping, ...proposal.mapping }, relations: proposal.relations || [] }));
+                          setAdvancedOpen(true);
+                        } catch (cause) {
+                          setError(cause instanceof Error ? cause.message : "تعذر تحليل المورد");
+                        } finally { setBusy(false); }
+                      }}>
+                      اقتراح ربط الحقول باستخدام Gemini — راجع الحقول ثم احفظ
+                    </Button>
+                  )}
+
+                  {!!aiPreview.length && (
+                    <div className="space-y-1 rounded border p-2 text-xs" aria-label="معاينة اقتراح Gemini">
+                      <p className="font-bold">عينة للتحقق قبل اعتماد الاقتراح</p>
+                      {aiPreview.map((product, index) => (
+                        <p key={index} className="break-words">
+                          {[product.game, product.categoryName, product.name].filter(Boolean).join(" · ")}
+                          {" — "}{product.price} {product.currency}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  {!!draft.relations?.length && (
+                    <div className="space-y-2 rounded border p-2 text-xs">
+                      <p className="font-bold">راجع علاقات الألعاب والأقسام قبل الحفظ</p>
+                      {draft.relations.map((relation, index) => (
+                        <div key={index} className="break-words">
+                          <span>{relation.role === "game" ? "اللعبة" : "القسم"} · {relation.parentItems} · {relation.parentId} ← {relation.foreignKey}</span>
+                          <button type="button" className="mr-2 text-rose-500" onClick={() => setDraft({
+                            ...draft, relations: draft.relations?.filter((_, position) => position !== index),
+                          })}>إزالة العلاقة</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <label className="block text-xs">
+                    رابط الكتالوج الموثق لدى المورد (اختياري)
+                    <input
+                      className={inputClass}
+                      value={draft.catalogEndpoint || ""}
+                      maxLength={2048}
+                      onChange={(event) => setDraft({ ...draft, catalogEndpoint: event.target.value })}
+                    />
+                  </label>
+                  {editingSource?.discovery?.previous?.mapping && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const previous = editingSource.discovery?.previous?.mapping;
+                        if (previous) setDraft({
+                          ...draft, autoDetect: false, mapping: { ...draft.mapping, ...previous },
+                        });
+                      }}
+                    >
+                      استخدام ربط الحقول السابق
+                    </Button>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="text-xs">
                       تقسيم الصفحات

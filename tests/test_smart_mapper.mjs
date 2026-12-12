@@ -227,8 +227,10 @@ test("detectMapping flattens nested games[].packages structures and inherits par
   // Colliding child IDs across different parent games become unique composite IDs
   assert.equal(new Set(products.map((p) => p.externalId)).size, 3);
   assert.equal(products[0].game, "PUBG Mobile");
-  assert.equal(products[0].image, "https://cdn.example/pubg.png");
-  assert.equal(products[0].description, "Global PUBG Mobile UC recharge.");
+  assert.equal(products[0].gameImage, "https://cdn.example/pubg.png");
+  assert.equal(products[0].image, undefined);
+  assert.equal(products[0].gameDescription, "Global PUBG Mobile UC recharge.");
+  assert.equal(products[0].description, undefined);
   assert.equal(products[2].game, "Free Fire");
 });
 
@@ -449,4 +451,69 @@ test("automatic detection resolves renamed product identifiers on different rows
   const rows=[{id:"p1",item:"PUBG",price:5},{sku:"p2",games:"FF",price:6}];
   const products=normalizeProducts(rows,{mapping:detectMapping(rows),autoDetect:true,currency:"USD"});
   assert.deepEqual(products.map(p=>p.externalId),["p1","p2"]);
+});
+
+test("catalog parent totals and starting prices are not saleable offers", () => {
+  for (const row of [
+    {id:1,name:"PUBG",total_price:1000,packages_count:3},
+    {id:1,name:"PUBG",price:1000,variants_count:3},
+    {id:1,name:"PUBG",price:1000,has_variants:true},
+    {id:1,name:"PUBG",price:1000,packages:[{id:"a",name:"60 UC"}]},
+    {id:1,name:"PUBG",min_price:100},
+    {id:1,name:"PUBG",face_value:100},
+    {id:1,name:"PUBG",price:0},
+  ]) {
+    assert.throws(()=>normalizeProducts([row],{mapping:detectMapping([row]),currency:"USD",autoDetect:true}));
+  }
+});
+
+test("child price is never inherited from a parent and explicit cost beats face value", () => {
+  const nested={games:[{id:"p",name:"PUBG",price:1000,packages:[{id:"a",name:"60 UC"},{id:"b",name:"600 UC"}]}]};
+  assert.throws(()=>normalizeProducts(nested,{mapping:detectMapping(nested),currency:"USD",autoDetect:true}));
+  const priced={games:[{id:"p",name:"PUBG",total_price:1000,packages:[{id:"a",name:"60 UC",price:100},{id:"b",name:"600 UC",price:900}]}]};
+  const products=normalizeProducts(priced,{mapping:detectMapping(priced),currency:"USD",autoDetect:true});
+  assert.deepEqual(products.map(p=>p.price),[100,900]);
+  const standalone=[{id:1,name:"gift",face_value:100,cost:92},{id:2,name:"game",price:1000,cost:1000}];
+  const mapping=detectMapping(standalone);
+  assert.equal(mapping.price,"cost");
+  assert.deepEqual(normalizeProducts(standalone,{mapping,currency:"USD"}).map(p=>p.price),[92,1000]);
+});
+
+test("child products cannot inherit a parent identifier or availability", () => {
+  const payload={games:[{id:"parent",name:"PUBG",stock:50,packages:[{name:"60 UC",price:1},{name:"120 UC",price:2}]}]};
+  const mapping={items:"games[].packages",id:"$parent.id",name:"name",price:"price",stock:"$parent.stock"};
+  assert.throws(()=>normalizeProducts(payload,{mapping,currency:"USD"}));
+  mapping.id="name";
+  const products=normalizeProducts(payload,{mapping,currency:"USD"});
+  assert.equal(products[0].stock,undefined);
+});
+
+test("separate game and offer arrays join by game_id regardless of row ordering", () => {
+  const payload={data:{
+    games:[{id:"g1",name:"PUBG",image:"https://example.org/pubg.png"},{id:"g2",name:"FF",image:"https://example.org/ff.png"}],
+    products:[{id:"p2",game_id:"g2",name:"100 diamonds",price:2},{id:"p1",game_id:"g1",name:"60 UC",price:1}]
+  }};
+  const mapping=detectMapping(payload);
+  const products=normalizeProducts(payload,{mapping,currency:"USD",autoDetect:true});
+  assert.deepEqual(products.map(p=>[p.externalId,p.game]),[["p2","FF"],["p1","PUBG"]]);
+});
+
+test("unresolved or duplicate game identifiers cannot silently join separate arrays", () => {
+  for (const games of [
+    [{id:"g1",name:"PUBG"}],
+    [{id:"g2",name:"A"},{id:"g2",name:"B"}],
+  ]) {
+    const payload={games,products:[{id:"p",game_id:"g2",name:"60 UC",price:1}]};
+    assert.throws(()=>normalizeProducts(payload,{mapping:detectMapping(payload),currency:"USD",autoDetect:true}),/اللعبة/);
+  }
+});
+
+test("nested package identifiers stay stable when another game appears on a later page", () => {
+  const game = { id: "pubg", name: "PUBG", packages: [{ id: "p", name: "60 UC", price: 1 }] };
+  const first = { games: [game] };
+  const second = { games: [game, { id: "ff", name: "FF", packages: [{ id: "p", name: "100 Diamonds", price: 2 }] }] };
+  const normalize = payload => normalizeProducts(payload, { mapping: detectMapping(payload), autoDetect: true, currency: "USD" });
+  assert.equal(normalize(first)[0].externalId, "pubg:p");
+  assert.equal(normalize(second)[0].externalId, "pubg:p");
+  assert.equal(normalize(second)[1].externalId, "ff:p");
 });

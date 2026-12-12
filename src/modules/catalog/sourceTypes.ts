@@ -90,7 +90,13 @@ export type SourcePagination = {
   delayMs: number;
 };
 
+export type CatalogRelation = {
+  role: "game" | "section"; via?: "game"; parentItems: string; parentId: string;
+  foreignKey: string; name: string; image?: string; description?: string;
+};
 export type SourceDraft = {
+  relations?: CatalogRelation[];
+  catalogEndpoint?: string;
   id: string;
   provider: ProviderId;
   name: string;
@@ -116,6 +122,7 @@ export type SavedSource = Omit<
 > & {
   hasKey: boolean;
   updatedAt: string;
+  discovery?: { previous?: { mapping?: SourceMapping } };
 };
 
 export type SourceStatus = {
@@ -138,6 +145,12 @@ export type PreviewProduct = {
   price: number;
   currency: string;
   game?: string;
+  gameImage?: string;
+  gameDescription?: string;
+  platform?: string;
+  deliveryType?: string;
+  duration?: string;
+  plan?: string;
   variant?: string;
   region?: string;
   serviceType?: string;
@@ -185,6 +198,9 @@ export type PreviewResponse = {
   total?: number;
   page?: { position: number; previous: number | null; next: number | null };
   needsPagination?: boolean;
+  gameCount?: number;
+  nextPageToken?: string;
+  pagePosition?: number;
 };
 
 export type ErpTreeGame = {

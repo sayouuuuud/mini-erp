@@ -88,8 +88,9 @@ test("base URL discovers categories, pages and priced offers with unique product
   assert.equal(result.products[0].name, "Pool — 100 coins");
   assert.equal(result.products[0].price, 2.5);
   assert.equal(result.products[0].currency, "USD");
-  assert.equal(result.products[0].image, "https://bulkepin.com/media/pool.png");
-  assert.equal(result.products[0].description, "Details");
+  assert.equal(result.products[0].gameImage, "https://bulkepin.com/media/pool.png");
+  assert.equal(result.products[0].gameDescription, "Details");
+  assert.equal(result.products[0].description, undefined);
   assert.equal(result.products[0].parentExternalId, "topups:pool");
   assert.equal(result.products[1].stock, 0);
   assert.ok(

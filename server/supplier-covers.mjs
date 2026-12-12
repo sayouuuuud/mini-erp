@@ -1,0 +1,132 @@
+import { createHash } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { get } from "node:https";
+import sharp from "sharp";
+import { publicAddress } from "./connectors.mjs";
+import { supplierImageUrl } from "./catalog-media.mjs";
+
+const COVER_PATH = "/supplier-media/";
+const MAX_BYTES = 2 * 1024 * 1024;
+const VALID_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"]);
+const VALID_FORMATS = new Set(["png", "jpeg", "webp", "gif", "heif"]);
+const FRESH_FOR = 24 * 60 * 60 * 1000;
+const RETRY_AFTER = 60 * 60 * 1000;
+const digest = data => createHash("sha256").update(data).digest("hex");
+
+async function fetchRaster(uri, signal) {
+  const url = new URL(uri);
+  const addresses = await lookup(url.hostname.replace(/^\[|\]$/g, ""), { all: true });
+  signal.throwIfAborted();
+  if (!addresses.length || addresses.some(item => !publicAddress(item.address)))
+    throw new Error("Unavailable image host");
+  const target = addresses[0];
+  return new Promise((resolve, reject) => {
+    const req = get(url, {
+      signal,
+      family: target.family,
+      autoSelectFamily: false,
+      lookup: (_host, _options, done) => done(null, target.address, target.family),
+      headers: { Accept: "image/webp,image/png,image/jpeg,image/gif,image/avif" },
+    }, response => {
+      const type = response.headers["content-type"]?.split(";")[0].trim().toLowerCase();
+      if (response.statusCode !== 200 || !VALID_TYPES.has(type) ||
+          Number(response.headers["content-length"]) > MAX_BYTES) {
+        response.destroy();
+        reject(new Error("Unsupported image response"));
+        return;
+      }
+      const chunks = [];
+      let length = 0;
+      response.on("data", chunk => {
+        length += chunk.length;
+        if (length <= MAX_BYTES) chunks.push(chunk);
+        else {
+          response.destroy();
+          reject(new Error("Image too large"));
+        }
+      });
+      response.on("end", () => resolve(Buffer.concat(chunks)));
+      response.on("error", reject);
+    });
+    req.on("error", reject);
+  });
+}
+
+async function thumbnail(input) {
+  if (!Buffer.isBuffer(input) || input.length > MAX_BYTES) throw new Error("Image too large");
+  const raster = sharp(input, { limitInputPixels: 16_000_000, failOn: "warning" });
+  const { format, width, height } = await raster.metadata();
+  if (!VALID_FORMATS.has(format) || !width || !height || width > 6000 || height > 6000)
+    throw new Error("Unsupported image format or dimensions");
+  return raster.rotate().resize(384, 384, { fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 82 }).toBuffer();
+}
+
+export function createSupplierCovers(database, { fetchImage = fetchRaster, now = Date.now } = {}) {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS supplier_cover_images (
+      digest TEXT PRIMARY KEY, data BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS supplier_cover_urls (
+      url_digest TEXT PRIMARY KEY, image_digest TEXT, attempted_at INTEGER NOT NULL, valid INTEGER NOT NULL
+    );
+  `);
+  const byUrl = database.prepare("SELECT * FROM supplier_cover_urls WHERE url_digest=?");
+  const saveUrl = database.prepare("INSERT OR REPLACE INTO supplier_cover_urls VALUES (?,?,?,?)");
+  const saveImage = database.prepare("INSERT OR IGNORE INTO supplier_cover_images VALUES (?,?)");
+  const findImage = database.prepare("SELECT data FROM supplier_cover_images WHERE digest=?");
+  const active = new Map();
+
+  async function resolve(url, signal) {
+    const safe = supplierImageUrl(url);
+    if (!safe) return undefined;
+    const urlDigest = digest(safe);
+    const existing = byUrl.get(urlDigest);
+    const currentTime = now();
+    const existingPath = existing?.image_digest && COVER_PATH + existing.image_digest + ".webp";
+    if (existing && currentTime - existing.attempted_at < (existing.valid ? FRESH_FOR : RETRY_AFTER))
+      return existingPath || undefined;
+    if (!active.has(urlDigest)) {
+      active.set(urlDigest, (async () => {
+        try {
+          const imageSignal = AbortSignal.any([signal, AbortSignal.timeout(4500)]);
+          const bytes = await thumbnail(await fetchImage(safe, imageSignal));
+          imageSignal.throwIfAborted();
+          const hash = digest(bytes);
+          saveImage.run(hash, bytes);
+          saveUrl.run(urlDigest, hash, now(), 1);
+          return COVER_PATH + hash + ".webp";
+        } catch {
+          if (!signal.aborted) saveUrl.run(urlDigest, existing?.image_digest ?? null, now(), 0);
+          return existingPath || undefined;
+        } finally {
+          active.delete(urlDigest);
+        }
+      })());
+    }
+    return active.get(urlDigest);
+  }
+
+  return {
+    get(hash) {
+      return /^[a-f0-9]{64}$/.test(hash) ? findImage.get(hash)?.data : undefined;
+    },
+    async prepare(products, signal) {
+      const budget = AbortSignal.any([signal, AbortSignal.timeout(7500)]);
+      const urls = [...new Set(products.map(product => product.gameImage).filter(Boolean))];
+      const saved = new Map();
+      let index = 0;
+      await Promise.all(Array.from({ length: Math.min(urls.length, 4) }, async () => {
+        while (!budget.aborted && index < urls.length) {
+          const url = urls[index++];
+          const local = await resolve(url, budget);
+          if (local) saved.set(url, local);
+        }
+      }));
+      return products.map(({ gameImage, ...product }) => ({
+        ...product,
+        ...(saved.has(gameImage) && { cachedGameImage: saved.get(gameImage) }),
+      }));
+    },
+  };
+}

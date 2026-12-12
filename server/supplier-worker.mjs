@@ -3,7 +3,7 @@ import { matchesSelectedId } from "./catalog-store.mjs";
 export function createSupplierWorker(
   store,
   catalog,
-  { reader = readSource, afterSync = async () => {}, now = Date.now } = {},
+  { reader = readSource, afterSync = async () => {}, now = Date.now, prepareOffers } = {},
 ) {
   const running = new Map();
   const runningRevision = new Map();
@@ -27,17 +27,24 @@ export function createSupplierWorker(
     runningRevision.set(id, source.revision);
     const operation = (async () => {
       try {
-        const { products, skippedCount = 0 } = await reader(source, source.apiKey, undefined, {
+        const { products, skippedCount = 0, discovery } = await reader(source, source.apiKey, undefined, {
           signal: controller.signal,
         });
         if (skippedCount > 0) {
           throw new Error(`لم تُحفظ المزامنة لأن المورد رجّع ${skippedCount} منتج ناقص أو غير صالح. راجع المعاينة وربط الحقول؛ تم الاحتفاظ بآخر لقطة سليمة.`);
         }
-        const selected = products.filter((product) =>
+        controller.signal.throwIfAborted();
+        const resolved = catalog.resolveLegacySelections?.(source, products) || products;
+        const selected = resolved.filter((product) =>
           matchesSelectedId(source.selectedIds, product),
         );
-        const applied = catalog.success(source, selected, now());
-        if (applied) await afterSync();
+        const prepared = prepareOffers ? await prepareOffers(selected, controller.signal) : selected;
+        controller.signal.throwIfAborted();
+        const applied = catalog.success(source, prepared, now());
+        if (applied) {
+          store.recordDiscovery?.(source, discovery);
+          await afterSync();
+        }
         return { count: selected.length, applied };
       } catch (error) {
         if (stopping || controller.signal.aborted) throw error;

@@ -1,3 +1,4 @@
+import { gameMedia, supplierImageUrl } from "./catalog-media.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 
 const AUTH_URL = "https://auth.reloadly.com/oauth/token";
@@ -67,12 +68,10 @@ export function expandReloadlyProduct(item, fetchedAt = new Date().toISOString()
       : 1;
   const region =
     item.country?.isoName || (item.global ? "GLOBAL" : "") || "GLOBAL";
-  const image =
-    Array.isArray(item.logoUrls) &&
-    typeof item.logoUrls[0] === "string" &&
-    item.logoUrls[0].startsWith("https://")
-      ? item.logoUrls[0]
-      : undefined;
+  const image = supplierImageUrl(item.logoUrls?.[0]);
+  const brandMedia = gameMedia(item.brand);
+  const gameImage = supplierImageUrl(brandMedia.gameImage);
+  const gameDescription = brandMedia.gameDescription;
   const available = item.status !== "INACTIVE";
   const game = item.brand?.brandName || productName;
 
@@ -121,6 +120,8 @@ export function expandReloadlyProduct(item, fetchedAt = new Date().toISOString()
           item.redeemInstruction?.concise ||
           (discount > 0 ? `يشمل خصم ${discount}%` : undefined),
         image,
+        gameImage,
+        gameDescription,
         available,
         fetchedAt,
       });
@@ -149,6 +150,8 @@ export function expandReloadlyProduct(item, fetchedAt = new Date().toISOString()
       serviceType: "giftcard",
       description: `فئة متغيرة من ${minSender} إلى ${maxSender || minSender} ${senderCurrency}`,
       image,
+      gameImage,
+      gameDescription,
       available,
       fetchedAt,
     });

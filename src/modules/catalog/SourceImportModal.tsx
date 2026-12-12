@@ -36,6 +36,16 @@ interface SourceImportModalProps {
   }) => void;
 }
 
+function SupplierArtwork({ image }: { image?: string }) {
+  const [failedImage, setFailedImage] = useState<string>();
+  return image && /^https:\/\//i.test(image) && failedImage !== image ? (
+    <img src={image} alt="" referrerPolicy="no-referrer" loading="lazy"
+      onError={() => setFailedImage(image)} className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+  ) : (
+    <span role="img" aria-label="صورة غير متاحة" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-zinc-100 dark:bg-zinc-800">🎮</span>
+  );
+}
+
 export function SourceImportModal({
   isOpen,
   source,
@@ -48,6 +58,7 @@ export function SourceImportModal({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [pageHistory, setPageHistory] = useState<string[]>([]);
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
 
   // Selection states:
@@ -85,7 +96,10 @@ export function SourceImportModal({
     );
   }, [browse]);
 
-  async function loadPreview(filters: Record<string, string | number> = {}) {
+  async function loadPreview(
+    filters: Record<string, string | number> = {},
+    history: string[] = [],
+  ) {
     if (!source) return;
     setLoading(true);
     setError("");
@@ -100,6 +114,7 @@ export function SourceImportModal({
         { method: "POST" },
       );
       setPreview(data);
+      setPageHistory(history);
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "تعذر تحميل منتجات المنصة.",
@@ -369,6 +384,13 @@ export function SourceImportModal({
     return map;
   }, [browse, visibleProducts]);
 
+  const visibleGames = new Map<string, PreviewProduct>();
+  for (const product of visibleProducts) {
+    if (product.game && (!visibleGames.has(product.game) ||
+        (!visibleGames.get(product.game)?.gameImage && product.gameImage))) {
+      visibleGames.set(product.game, product);
+    }
+  }
   return (
     <Modal
       isOpen={isOpen}
@@ -514,6 +536,11 @@ export function SourceImportModal({
           </form>
         </div>
 
+        {preview?.needsPagination && !preview.nextPageToken && !preview.page && (
+          <p className="text-sm text-amber-700 dark:text-amber-300" role="status">
+            دي معاينة جزئية. راجع إعدادات تقسيم الصفحات قبل المزامنة.
+          </p>
+        )}
         {error && (
           <div
             role="alert"
@@ -673,6 +700,19 @@ export function SourceImportModal({
               </div>
             )}
 
+            {!browse && visibleGames.size > 0 && (
+              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label="أغلفة الألعاب">
+                {[...visibleGames].map(([game, product]) => (
+                  <li key={game} className="flex min-w-0 items-center gap-2 rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
+                    <SupplierArtwork image={product.gameImage} />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold">{game}</p>
+                      {product.gameDescription && <p className="truncate text-xs text-zinc-500">{product.gameDescription}</p>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
             {/* Offers / Packages Table */}
             <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden flex flex-col max-h-[380px]">
               <div className="px-3.5 py-2.5 bg-zinc-50 dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
@@ -680,7 +720,9 @@ export function SourceImportModal({
                   <span>
                     {activeCategoryName
                       ? `باقات: ${activeCategoryName}`
-                      : `المنتجات المتاحة (${preview.total ?? visibleProducts.length})`}
+                      : preview.gameCount !== undefined
+                        ? `الألعاب في صفحة المورد (${preview.gameCount}) · الباقات المعروضة (${visibleProducts.length})`
+                        : `المنتجات المتاحة (${preview.total ?? visibleProducts.length})`}
                   </span>
                   {activeCategoryChecked && (
                     <span className="px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400 font-bold">
@@ -815,15 +857,7 @@ export function SourceImportModal({
                             </td>
                             <td className="p-2.5">
                               <div className="flex items-center gap-2.5">
-                                {product.image &&
-                                  /^https:\/\//i.test(product.image) && (
-                                    <img
-                                      src={product.image}
-                                      alt=""
-                                      referrerPolicy="no-referrer"
-                                      className="w-9 h-9 rounded-lg object-cover shrink-0"
-                                    />
-                                  )}
+                                <SupplierArtwork image={product.image || product.gameImage} />
                                 <div className="min-w-0">
                                   <p className="font-bold text-zinc-900 dark:text-zinc-100">
                                     {product.name}
@@ -876,7 +910,7 @@ export function SourceImportModal({
               </div>
 
               {/* Offers Pagination */}
-              {((browse && browse.offerTotal > 20) ||
+              {((browse && browse.offerTotal > 20) || preview.nextPageToken || pageHistory.length > 0 ||
                 (!browse &&
                   preview.page &&
                   (preview.page.previous !== null ||
@@ -921,6 +955,26 @@ export function SourceImportModal({
                         }
                       >
                         الباقات التالية
+                      </Button>
+                    </>
+                  ) : preview.nextPageToken || pageHistory.length ? (
+                    <>
+                      <Button type="button" size="sm" variant="outline"
+                        disabled={loading || pageHistory.length === 0}
+                        onClick={() => {
+                          const earlier = pageHistory.slice(0, -1);
+                          void loadPreview({ pageToken: earlier.at(-1) ?? "", search: searchInput.trim() }, earlier);
+                        }}>
+                        الصفحة السابقة
+                      </Button>
+                      <span className="text-xs">صفحة {(preview.pagePosition ?? 0) + 1}</span>
+                      <Button type="button" size="sm" variant="outline"
+                        disabled={loading || !preview.nextPageToken}
+                        onClick={() => {
+                          if (preview.nextPageToken)
+                            void loadPreview({ pageToken: preview.nextPageToken, search: searchInput.trim() }, [...pageHistory, preview.nextPageToken]);
+                        }}>
+                        الصفحة التالية
                       </Button>
                     </>
                   ) : (

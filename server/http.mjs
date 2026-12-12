@@ -1,8 +1,9 @@
+import { supplierImageUrl } from "./catalog-media.mjs";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
-import { readSource } from "./connectors.mjs";
+import { readSource, requestSourceJson } from "./connectors.mjs";
 
 export function createApp({
   store,
@@ -13,7 +14,15 @@ export function createApp({
   supabaseKey,
   staticDir = "dist",
   fetcher = fetch,
+  sourceReader = readSource,
+  covers,
+  ai,
 }) {
+  const previewPages = new Map();
+  const previews = new Map();
+  function cancelPreviews(id) {
+    for (const controller of previews.get(id) || []) controller.abort();
+  }
   return createServer(async (req, res) => {
     const send = (status, body) => {
       res.writeHead(status, {
@@ -25,6 +34,18 @@ export function createApp({
     };
     try {
       const url = new URL(req.url, "http://localhost");
+      const imagePath = /^\/supplier-media\/([a-f0-9]{64})\.webp$/.exec(url.pathname);
+      if (imagePath && (req.method === "GET" || req.method === "HEAD")) {
+        const data = covers?.get(imagePath[1]);
+        if (!data) return send(404, { error: "not_found" });
+        res.writeHead(200, {
+          "Content-Type": "image/webp",
+          "Content-Length": data.length,
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "X-Content-Type-Options": "nosniff",
+        });
+        return res.end(req.method === "HEAD" ? undefined : data);
+      }
       if (url.pathname === "/health")
         return send(200, {
           ok: true,
@@ -52,6 +73,58 @@ export function createApp({
         const actor = await actorResponse.json();
         if (!actor?.isActive || actor.role !== "admin")
           return send(403, { error: "إعدادات المصادر متاحة للمدير فقط." });
+        if (url.pathname === "/api/sources/ai" && req.method === "GET")
+          return send(200, { settings: ai?.status() });
+        if (url.pathname === "/api/sources/ai/models" && req.method === "GET") {
+          try { return send(200, { models: await ai.models() }); }
+          catch (error) { return send(502, { error: error.message }); }
+        }
+        if (url.pathname === "/api/sources/ai" && req.method === "POST") {
+          let body = "";
+          for await (const chunk of req) {
+            body += chunk;
+            if (body.length > 4096) return send(413, { error: "بيانات كبيرة." });
+          }
+          try { return send(200, { settings: ai.save(JSON.parse(body)) }); }
+          catch (error) { return send(400, { error: error.message }); }
+        }
+        if (url.pathname === "/api/sources/ai/test" && req.method === "POST") {
+          try { return send(200, { settings: await ai.test() }); }
+          catch (error) { return send(502, { error: error.message }); }
+        }
+        if (url.pathname === "/api/sources/aliases" && req.method === "GET")
+          return send(200, { aliases: catalog.aliases() });
+        if (url.pathname === "/api/sources/aliases" && req.method === "POST") {
+          let body = "";
+          for await (const chunk of req) {
+            body += chunk;
+            if (body.length > 2000) return send(413, { error: "بيانات كبيرة." });
+          }
+          try {
+            const input = JSON.parse(body);
+            if (input.remove === true) catalog.removeAlias(input.alias);
+            else catalog.saveAlias(input.alias, input.canonical);
+            await erp?.sync();
+            return send(200, { aliases: catalog.aliases() });
+          } catch (error) { return send(400, { error: error.message }); }
+        }
+        const aiSource = /^\/api\/sources\/([^/]+)\/ai$/.exec(url.pathname);
+        if (aiSource && req.method === "POST") {
+          const source = store.get(decodeURIComponent(aiSource[1]));
+          if (!source) return send(404, { error: "المصدر غير موجود." });
+          try {
+            const signal = AbortSignal.timeout(25000);
+            const endpoint = source.catalogEndpoint || source.endpoint;
+            const pending = store.readPrivate?.("catalog-ai-pending")?.[source.id];
+            if (pending?.revision === source.revision && pending.proposal)
+              return send(200, { proposal: pending.proposal });
+            const payload = await requestSourceJson({ ...source, endpoint }, source.apiKey, undefined, signal);
+            const proposal = await ai.suggest(source, payload, { signal });
+            if (store.get(source.id)?.revision !== source.revision)
+              return send(409, { error: "المصدر اتغير أثناء التحليل. أعد المحاولة." });
+            return send(200, { proposal });
+          } catch (error) { return send(502, { error: error.message }); }
+        }
         const buildStatuses = () => {
           const states = new Map(
             (catalog?.status() || []).map((state) => [state.source_id, state]),
@@ -96,6 +169,7 @@ export function createApp({
           try {
             const source = store.save(input);
             worker?.cancel?.(source.id);
+            cancelPreviews(source.id);
             await erp?.sync();
             return send(200, {
               source,
@@ -139,6 +213,7 @@ export function createApp({
         if (removeMatch && req.method === "DELETE") {
           const sourceId = decodeURIComponent(removeMatch[1]);
           worker?.cancel?.(sourceId);
+          cancelPreviews(sourceId);
           const removed = store.remove(sourceId);
           if (!removed) return send(404, { error: "المصدر غير موجود." });
           catalog?.removeSource?.(sourceId);
@@ -211,6 +286,11 @@ export function createApp({
                 .toUpperCase()
                 .slice(0, 3),
               game: typeof item.game === "string" ? item.game : undefined,
+              categoryName: typeof item.categoryName === "string" ? item.categoryName.slice(0, 200) : undefined,
+              categoryExternalId: typeof item.categoryExternalId === "string" ? item.categoryExternalId.slice(0, 200) : undefined,
+              ...Object.fromEntries(["platform", "deliveryType", "duration", "plan"]
+                .filter(key => typeof item[key] === "string" && item[key].length <= 200)
+                .map(key => [key, item[key].trim()])),
               variant:
                 typeof item.variant === "string" ? item.variant : undefined,
               region: typeof item.region === "string" ? item.region : undefined,
@@ -222,11 +302,10 @@ export function createApp({
                 typeof item.description === "string"
                   ? item.description
                   : undefined,
-              image:
-                typeof item.image === "string" &&
-                item.image.startsWith("https://")
-                  ? item.image
-                  : undefined,
+              image: supplierImageUrl(item.image),
+              gameImage: supplierImageUrl(item.gameImage),
+              gameDescription: typeof item.gameDescription === "string"
+                ? item.gameDescription.slice(0, 2000) : undefined,
               stock:
                 typeof item.stock === "number" && Number.isFinite(item.stock)
                   ? item.stock
@@ -301,9 +380,15 @@ export function createApp({
                   : existing.syncEnabled,
             });
             worker?.cancel?.(saved.id);
+            cancelPreviews(saved.id);
             const freshSource = store.get(saved.id);
             if (validOffers.length) {
-              catalog.importOffers(freshSource, validOffers, placement);
+              const prepared = covers
+                ? await covers.prepare(validOffers, AbortSignal.timeout(8000))
+                : validOffers;
+              if (store.get(saved.id)?.revision !== freshSource.revision)
+                return send(409, { error: "إعدادات المصدر اتغيرت أثناء الاستيراد." });
+              catalog.importOffers(freshSource, prepared, placement);
             }
             const placementKeys = [
               ...(importAll ? ["*"] : []),
@@ -396,6 +481,18 @@ export function createApp({
         if (preview && req.method === "POST") {
           const source = store.get(decodeURIComponent(preview[1]));
           if (!source) return send(404, { error: "المصدر غير موجود." });
+          const token = url.searchParams.get("pageToken");
+          const navigation = token ? previewPages.get(token) : undefined;
+          if (token && (!navigation || navigation.expires < Date.now() ||
+              navigation.revision !== source.revision || navigation.sourceId !== source.id ||
+              navigation.actorId !== actor.id))
+            return send(409, { error: "انتهت جلسة التصفح. ابحث من جديد لعرض أول صفحة." });
+          const controller = new AbortController();
+          const active = previews.get(source.id) || new Set();
+          active.add(controller);
+          previews.set(source.id, active);
+          const onClose = () => controller.abort();
+          res.once("close", onClose);
           try {
             const readIndex = (name) => {
               const value = Number(url.searchParams.get(name));
@@ -418,8 +515,13 @@ export function createApp({
               total,
               page,
               needsPagination,
-            } = await readSource(source, source.apiKey, undefined, {
+              discovery,
+              continuation,
+              gameCount,
+            } = await sourceReader(source, source.apiKey, undefined, {
               preview: true,
+              signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
+              continuation: navigation?.continuation,
               browse: {
                 kind: (url.searchParams.get("kind") || "").slice(0, 30),
                 category: (url.searchParams.get("category") || "").slice(
@@ -433,8 +535,23 @@ export function createApp({
                 offerOffset: readIndex("offerOffset"),
               },
             });
+            controller.signal.throwIfAborted();
+            if (!token && products.length && !skippedCount)
+              store.recordDiscovery?.(source, discovery);
+            let nextPageToken;
+            if (continuation) {
+              if (previewPages.size >= 200) previewPages.delete(previewPages.keys().next().value);
+              nextPageToken = randomUUID();
+              previewPages.set(nextPageToken, {
+                continuation, revision: source.revision, sourceId: source.id,
+                actorId: actor.id, expires: Date.now() + 30 * 60 * 1000,
+              });
+            }
             return send(200, {
               count: products.length,
+              gameCount,
+              nextPageToken,
+              pagePosition: navigation?.continuation.position ?? 0,
               products,
               mapping,
               skippedCount: skippedCount || 0,
@@ -454,6 +571,10 @@ export function createApp({
                 ? { availableContainers: error.availableContainers }
                 : {}),
             });
+          } finally {
+            res.off("close", onClose);
+            active.delete(controller);
+            if (!active.size) previews.delete(source.id);
           }
         }
         return send(404, { error: "المسار غير موجود." });

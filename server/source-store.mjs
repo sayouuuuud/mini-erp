@@ -67,7 +67,15 @@ export function createSourceStore(file, secret) {
       syncEnabled: parsed.syncEnabled === true,
     };
   };
+  db.exec("CREATE TABLE IF NOT EXISTS private_settings (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
   return {
+    readPrivate(id) {
+      const row = db.prepare("SELECT data FROM private_settings WHERE id=?").get(id);
+      return row ? JSON.parse(decrypt(row.data)) : null;
+    },
+    writePrivate(id, value) {
+      db.prepare("INSERT OR REPLACE INTO private_settings VALUES (?,?)").run(id, encrypt(JSON.stringify(value)));
+    },
     list: () =>
       db
         .prepare("SELECT * FROM sources ORDER BY updated_at DESC")
@@ -92,6 +100,15 @@ export function createSourceStore(file, secret) {
       if (input.id && !previous) throw new Error("المصدر غير موجود.");
       // Credentials belong to one endpoint. Changing it requires a new key.
       const sameEndpoint = previous?.endpoint === config.endpoint;
+      const sameCatalog = sameEndpoint &&
+        previous?.catalogEndpoint === config.catalogEndpoint &&
+        previous?.provider === config.provider &&
+        previous?.autoDetect === config.autoDetect &&
+        previous?.currency === config.currency &&
+        JSON.stringify(previous?.mapping) === JSON.stringify(config.mapping) &&
+        JSON.stringify(previous?.relations || []) === JSON.stringify(config.relations || []) &&
+        JSON.stringify(previous?.pagination) === JSON.stringify(config.pagination);
+      if (sameCatalog && previous.discovery) config.discovery = previous.discovery;
       const apiKey =
         input.apiKey || (sameEndpoint ? previous?.apiKey : "") || "";
       if (config.authType !== "none" && !apiKey)
@@ -116,6 +133,20 @@ export function createSourceStore(file, secret) {
         updatedAt,
         syncEnabled: config.syncEnabled,
       };
+    },
+    recordDiscovery(source, observed) {
+      if (!observed || JSON.stringify(observed).length > 12000) return;
+      if (source.apiKey && JSON.stringify(observed).includes(source.apiKey)) return;
+      const row = db.prepare("SELECT config, updated_at FROM sources WHERE id=?").get(source.id);
+      if (!row) return;
+      const config = JSON.parse(row.config);
+      if ((config.revision ?? row.updated_at) !== source.revision) return;
+      if (config.discovery?.current?.fingerprint === observed.fingerprint) return;
+      config.discovery = {
+        current: observed,
+        ...(config.discovery?.current && { previous: config.discovery.current }),
+      };
+      db.prepare("UPDATE sources SET config=? WHERE id=?").run(JSON.stringify(config), source.id);
     },
     remove(id) {
       const result = db.prepare("DELETE FROM sources WHERE id=?").run(id);
