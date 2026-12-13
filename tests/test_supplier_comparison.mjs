@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSourceStore } from "../server/source-store.mjs";
@@ -734,4 +734,82 @@ test("approved game aliases persist and can be revoked without merging incompati
     f.catalog.removeAlias("New Name");
     assert.equal(f.catalog.aliases().length, 0);
   } finally { f.close(); }
+});
+
+test("release rehearsal restores the previous catalog after two isolated supplier cycles", async () => {
+  const { createSupplierCovers } = await import("../server/supplier-covers.mjs");
+  const sharp = (await import("sharp")).default;
+  const dir = mkdtempSync(join(tmpdir(), "stage7-restore-"));
+  const dbFile = join(dir, "sources.sqlite");
+  const backup = join(dir, "before-pilot.sqlite");
+  const encryptionKey = "ac".repeat(32);
+  const store = createSourceStore(dbFile, encryptionKey);
+  const catalog = createCatalogStore(store);
+  const gameImage = "https://media.example/cover.png";
+  const inputImage = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: "#347455" },
+  }).png().toBuffer();
+  const covers = createSupplierCovers(store.database, { fetchImage: async () => inputImage });
+  let phase = 0;
+  let now = Date.now();
+  const prepared = offer(3, { gameImage, externalId: "offer-a" });
+  const worker = createSupplierWorker(store, catalog, {
+    now: () => now,
+    reader: async () => ({
+      products: [offer(phase ? 4 : 3, { gameImage, externalId: prepared.externalId })],
+    }),
+    prepareOffers: (products, signal) => covers.prepare(products, signal),
+  });
+  try {
+    const a = store.save(source("First"));
+    const b = store.save(source("Second"));
+    const placement = { gameId: "__auto_by_game__", gameName: "Game", sectionId: "__auto_by_game__", sectionName: "Packages" };
+    catalog.savePlacements(a.id, ["*"], placement);
+    const seed = await covers.prepare([prepared], new AbortController().signal);
+    catalog.success(store.get(a.id), seed, now);
+    catalog.link(a.id, prepared.externalId, "same-pack");
+    catalog.success(store.get(b.id), [offer(3.25, { externalId: "offer-b" })], now);
+    catalog.link(b.id, "offer-b", "same-pack");
+    const prior = catalog.catalog(50, now)[0];
+    const originalTree = buildErpCatalog([], [prior], { rateUSD_EGP: 50 });
+    originalTree[0].image = "https://media.example/manual-cover.png";
+    originalTree[0].supplierImagePinned = true;
+    originalTree[0].products[0].autoPricingEnabled = false;
+    originalTree[0].products[0].calculatedPriceEGP = 222;
+
+    store.database.prepare("VACUUM INTO ?").run(backup);
+    const treeBackup = join(dir, "before-pilot-tree.json");
+    writeFileSync(treeBackup, JSON.stringify(originalTree), { mode: 0o600 });
+    await worker.sync(a.id);
+    assert.equal(catalog.catalog(50, now)[0].best.sourceId, a.id);
+    phase++;
+    now += 1000;
+    await worker.sync(a.id);
+    const winner = catalog.catalog(50, now)[0];
+    assert.equal(winner.best.sourceId, b.id);
+    const newTree = buildErpCatalog(originalTree, [winner], { rateUSD_EGP: 50 });
+    assert.equal(newTree[0].id, originalTree[0].id);
+    assert.equal(newTree[0].products[0].id, originalTree[0].products[0].id);
+    assert.equal(newTree[0].image, "https://media.example/manual-cover.png");
+    assert.equal(newTree[0].products[0].calculatedPriceEGP, 222);
+
+    const restored = createSourceStore(backup, encryptionKey);
+    try {
+      assert.equal(restored.database.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+      const oldCatalog = createCatalogStore(restored).catalog(50, now)[0];
+      assert.equal(oldCatalog.best.sourceId, a.id);
+      assert.equal(oldCatalog.best.matchKey, "same-pack");
+      const artworkHash = seed[0].cachedGameImage.split("/").at(-1).split(".")[0];
+      assert.ok(createSupplierCovers(restored.database).get(artworkHash)?.length);
+      const restoredTree = JSON.parse(readFileSync(treeBackup, "utf8"));
+      assert.equal(restoredTree[0].id, originalTree[0].id);
+      assert.equal(restoredTree[0].products[0].id, originalTree[0].products[0].id);
+      assert.equal(restoredTree[0].image, originalTree[0].image);
+      assert.equal(restoredTree[0].products[0].calculatedPriceEGP, 222);
+    } finally { restored.close(); }
+  } finally {
+    await worker.stop();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

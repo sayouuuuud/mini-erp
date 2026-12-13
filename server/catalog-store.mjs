@@ -66,7 +66,16 @@ export function createCatalogStore(store) {
   db.exec("CREATE TABLE IF NOT EXISTS supplier_winners (group_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, external_id TEXT NOT NULL)");
   db.exec("CREATE TABLE IF NOT EXISTS supplier_group_ids (identity TEXT PRIMARY KEY, stable_id TEXT NOT NULL)");
   db.exec("CREATE TABLE IF NOT EXISTS supplier_game_aliases (alias TEXT PRIMARY KEY, canonical TEXT NOT NULL)");
+  db.exec("CREATE TABLE IF NOT EXISTS supplier_sync_runs (source_id TEXT PRIMARY KEY, data TEXT NOT NULL)");
   return {
+    recordRun(source, metrics) {
+      if (store.get(source.id)?.revision !== source.revision) return;
+      db.prepare("INSERT OR REPLACE INTO supplier_sync_runs VALUES (?, ?)").run(source.id, JSON.stringify(metrics));
+    },
+    syncRuns() {
+      return new Map(db.prepare("SELECT * FROM supplier_sync_runs").all()
+        .map(row => [row.source_id, JSON.parse(row.data)]));
+    },
     aliases() { return db.prepare("SELECT alias,canonical FROM supplier_game_aliases ORDER BY alias").all(); },
     saveAlias(alias, canonical) {
       if (typeof alias !== "string" || typeof canonical !== "string" || alias.length > 120 || canonical.length > 120 ||
@@ -85,6 +94,11 @@ export function createCatalogStore(store) {
     status() {
       return db.prepare("SELECT * FROM supplier_sync").all();
     },
+    getOffer(sourceId, externalId) {
+      const row = db.prepare("SELECT data FROM supplier_offers WHERE source_id=? AND external_id=?")
+        .get(sourceId, externalId);
+      return row ? JSON.parse(row.data) : undefined;
+    },
     offerCounts() {
       return new Map(
         db
@@ -102,6 +116,7 @@ export function createCatalogStore(store) {
           sourceId,
         );
         db.prepare("DELETE FROM supplier_sync WHERE source_id=?").run(sourceId);
+        db.prepare("DELETE FROM supplier_sync_runs WHERE source_id=?").run(sourceId);
         db.prepare("DELETE FROM supplier_links WHERE source_id=?").run(
           sourceId,
         );
@@ -215,13 +230,14 @@ export function createCatalogStore(store) {
       return products.map(product => counts.get(product.legacyExternalId) > 1
         ? { ...product, legacyExternalId: undefined } : product);
     },
-    success(source, products, now = Date.now()) {
+    success(source, products, now = Date.now(), { failedParents = [] } = {}) {
       const current = store.get(source.id);
       if (!current || current.revision !== source.revision) return false;
       db.exec("BEGIN IMMEDIATE");
       try {
-        const oldOffers = new Map(db.prepare("SELECT external_id,data FROM supplier_offers WHERE source_id=?")
-          .all(source.id).map(row => [row.external_id, JSON.parse(row.data)]));
+        const oldRows = db.prepare("SELECT external_id,data,fetched_at FROM supplier_offers WHERE source_id=?").all(source.id);
+        const oldOffers = new Map(oldRows.map(row => [row.external_id, JSON.parse(row.data)]));
+        const incomplete = new Set(failedParents.map(parent => parent.id));
         const legacyCounts = new Map();
         for (const product of products) {
           if (product.legacyExternalId) legacyCounts.set(product.legacyExternalId, (legacyCounts.get(product.legacyExternalId) || 0) + 1);
@@ -271,9 +287,18 @@ export function createCatalogStore(store) {
               ? Math.min(now, Date.parse(product.fetchedAt))
               : now,
           );
+        for (const row of oldRows) {
+          const product = oldOffers.get(row.external_id);
+          if (incomplete.has(product.parentExternalId) && matchesSelectedId(source.selectedIds, product)) {
+            insert.run(source.id, row.external_id, JSON.stringify({ ...product, _partialError: true }), row.fetched_at);
+          }
+        }
+        const succeededAt = incomplete.size
+          ? db.prepare("SELECT succeeded_at FROM supplier_sync WHERE source_id=?").get(source.id)?.succeeded_at ?? null
+          : now;
         db.prepare(
           "INSERT INTO supplier_sync VALUES (?,?,?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET attempted_at=excluded.attempted_at,succeeded_at=excluded.succeeded_at,error=NULL,retry_at=NULL,revision=excluded.revision",
-        ).run(source.id, now, now, null, null, source.revision);
+        ).run(source.id, now, succeededAt, null, null, source.revision);
         db.exec("COMMIT");
         return true;
       } catch (error) {
@@ -382,11 +407,12 @@ export function createCatalogStore(store) {
           sameEndpoint &&
           source.syncEnabled &&
           !state?.error &&
+          !product._partialError &&
           fresh &&
           product.available !== false &&
           (product.stock === undefined || product.stock > 0) &&
           usdPrice !== null;
-        const { _endpoint, _revision, ...publicProduct } = product;
+        const { _endpoint, _revision, _partialError, ...publicProduct } = product;
         const offer = {
           ...publicProduct,
           sourceId: source.id,
@@ -395,6 +421,7 @@ export function createCatalogStore(store) {
           fetchedAt: new Date(row.fetched_at).toISOString(),
           eligible,
           mediaCurrent: sameEndpoint,
+          canRecheck: ["bulkepin", "reloadly"].includes(source.provider) && sameEndpoint && !!product.parentExternalId,
           usdPrice,
           reason: eligible
             ? ""
@@ -406,6 +433,8 @@ export function createCatalogStore(store) {
                 ? "المصدر متوقف"
                 : state?.error
                   ? "فشل تحديث المصدر"
+                  : _partialError
+                    ? "فشل تحديث اللعبة؛ السعر المعروض من آخر قراءة سليمة"
                   : !fresh
                     ? "سعر قديم"
                     : usdPrice === null

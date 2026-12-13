@@ -118,7 +118,7 @@ async function browseBulkepin(get, allowedKinds, request, key) {
   });
   const chosen = request.category
     ? rows.find((row) => row.id === request.category)
-    : rows[0];
+    : request.gamesFirst ? undefined : rows[0];
   if (request.category && !chosen)
     throw new Error(
       "القائمة اتغيرت عند المورد. اختار اللعبة أو المنتج من جديد.",
@@ -182,6 +182,8 @@ export async function readBulkepin(
     browse,
     signal,
     wait = (ms) => delay(ms, undefined, { signal }),
+    allowPartial = false,
+    discoveryCache,
   } = {},
 ) {
   let requests = 0;
@@ -201,12 +203,13 @@ export async function readBulkepin(
   }
   if (source.selectedIds?.length === 0 && !preview)
     return { products: [], mapping: {}, adapter: "bulkepin" };
-  const discovery = await get("catalog");
+  const discovery = discoveryCache?.kinds || await get("catalog");
   if (
     !Array.isArray(discovery.product_kinds) ||
     discovery.product_kinds.some((kind) => !Object.hasOwn(kinds, kind))
   )
     throw new Error("المورد رجع أقسامًا غير معروفة. يلزم تحديث موائم Bulkepin.");
+  if (discoveryCache) discoveryCache.kinds = discovery;
   const requestedKind = new URL(source.endpoint).searchParams.get("kind");
   if (requestedKind && !discovery.product_kinds.includes(requestedKind))
     throw new Error("قسم Bulkepin المطلوب غير موجود.");
@@ -237,19 +240,58 @@ export async function readBulkepin(
       "استخدم أرقام منتجات Bulkepin الظاهرة في المعاينة، مثل topups:game:offer:.",
     );
   const products = [];
+  const failedParents = [];
   const ids = new Set();
+  let readCount = 0;
   let previewCategories = 0;
   const finish = () => ({
     products,
     mapping: { items: "", id: "externalId", name: "name", price: "price" },
     adapter: "bulkepin",
     sampled: preview,
+    readCount,
+    ...(failedParents.length && { failedParents }),
   });
+  const catalogCache = discoveryCache && pending?.size ? discoveryCache.selectedGames : null;
+  const discoveredGames = [];
+  const fetchCategory = async (kind, category, rawId, parentId, kindSelected) => {
+    try {
+      const offers = await get("offers", { kind, id: rawId });
+      if (!Array.isArray(offers.offers))
+        throw new Error("المورد لم يرجع قائمة الباقات المتوقعة.");
+      readCount += offers.offers.length;
+      const batch = offers.offers.map(offer =>
+        normalizeOffer(kind, category, parentId, offer, ids, key));
+      for (const product of batch) {
+        if (selected && !kindSelected && !selected.has(parentId) && !selected.has(product.externalId)) continue;
+        products.push(product);
+        if (preview && products.length === 5) break;
+      }
+    } catch (error) {
+      if (!allowPartial || preview || signal?.aborted || error.retryAfterSeconds ||
+          [401, 403, 429].includes(error.statusCode) || /بيانات اعتماد/.test(error.message)) throw error;
+      failedParents.push({ id: parentId, name: category.name, reason: "تعذر تحديث أسعار اللعبة أو بيانات باقاتها." });
+    }
+    discoveredGames.push({ kind, category, rawId, parentId });
+  };
+  if (catalogCache?.expiresAt > (discoveryCache?.now ?? Date.now())) {
+    for (const game of catalogCache.games) {
+      await fetchCategory(game.kind, game.category, game.rawId, game.parentId, false);
+    }
+    return finish();
+  }
+  const rememberGames = () => {
+    if (discoveryCache && pending) discoveryCache.selectedGames = {
+      games: discoveredGames, expiresAt: (discoveryCache?.now ?? Date.now()) + 60 * 60 * 1000,
+    };
+    return finish();
+  };
   for (const kind of selectedKinds) {
     const kindSelected = selected?.has(kind + ":*") ?? false;
     let offset = 0;
     let complete = false;
     const categoryIds = new Set();
+    let advertisedTotal;
     const maxPages = source.pagination?.maxPages || 5000;
     for (let page = 0; page < maxPages; page++) {
       const data = await get("products", {
@@ -259,7 +301,10 @@ export async function readBulkepin(
       });
       if (!Array.isArray(data.items))
         throw new Error("المورد لم يرجع قائمة المنتجات المتوقعة.");
+      if (Number.isSafeInteger(data.total) && data.total >= 0) advertisedTotal ??= data.total;
       if (!data.items.length) {
+        if (advertisedTotal !== undefined && offset < advertisedTotal)
+          throw new Error("انتهت صفحات ألعاب المورد قبل اكتمال العدد المعلن.");
         complete = true;
         break;
       }
@@ -277,33 +322,13 @@ export async function readBulkepin(
           )
         )
           continue;
-        const offers = await get("offers", { kind, id: rawId });
-        if (!Array.isArray(offers.offers))
-          throw new Error("المورد لم يرجع قائمة الباقات المتوقعة.");
-        for (const offer of offers.offers) {
-          const product = normalizeOffer(
-            kind,
-            category,
-            parentId,
-            offer,
-            ids,
-            key,
-          );
-          if (
-            selected &&
-            !kindSelected &&
-            !selected.has(parentId) &&
-            !selected.has(product.externalId)
-          )
-            continue;
-          products.push(product);
-          if (preview && products.length === 5) return finish();
-        }
+        await fetchCategory(kind, category, rawId, parentId, kindSelected);
+        if (preview && products.length >= 5) return finish();
         if (pending) {
           for (const id of pending)
             if (id === parentId || id.startsWith(parentId + ":"))
               pending.delete(id);
-          if (!pending.size) return finish();
+          if (!pending.size) return rememberGames();
         }
         if (preview && ++previewCategories >= 3) return finish();
       }
@@ -319,5 +344,22 @@ export async function readBulkepin(
         "لم ينته كتالوج المورد ضمن حد الصفحات. اختر منتجات محددة أو ارفع الحد من الإعدادات المتقدمة.",
       );
   }
-  return finish();
+  return rememberGames();
+}
+
+export async function readBulkepinOffer(source, key, offer, reader) {
+  const [kind, encodedId, ...extra] = (offer.parentExternalId || "").split(":");
+  if (!Object.hasOwn(kinds, kind) || !encodedId || extra.length)
+    throw new Error("لا يتوفر فحص مباشر لهذا العرض.");
+  const url = new URL(BASE + "/offers");
+  url.searchParams.set("kind", kind);
+  url.searchParams.set("id", decodeURIComponent(encodedId));
+  const data = await reader({ ...source, endpoint: url.href }, key);
+  if (data?.ok !== true || !Array.isArray(data.offers))
+    throw new Error("تعذر التحقق من الباقة لدى المورد.");
+  const ids = new Set();
+  const options = data.offers.map(item =>
+    normalizeOffer(kind, { name: offer.game || "", region: offer.region },
+      offer.parentExternalId, item, ids, key));
+  return options.find(item => item.externalId === offer.externalId);
 }

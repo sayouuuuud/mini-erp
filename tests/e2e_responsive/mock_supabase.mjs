@@ -282,9 +282,10 @@ export async function installSupabaseAndApiMock(page, options = {}) {
           return;
         }
         if (sub.endsWith('/preview') && method === 'POST') {
+          const gamesOnly = url.searchParams.get('view') === 'games' && !url.searchParams.get('category');
           await fulfillJson(requestId, request, 200, {
-            count: 2,
-            products: [
+            count: gamesOnly ? 0 : 2,
+            products: gamesOnly ? [] : [
               {
                 externalId: 'BE-660',
                 parentExternalId: 'cat_pubg',
@@ -314,13 +315,13 @@ export async function installSupabaseAndApiMock(page, options = {}) {
               kind: 'topups',
               kinds: ['topups', 'giftcards'],
               categories: [{ id: 'cat_pubg', name: 'PUBG Mobile' }],
-              category: 'cat_pubg',
+              category: gamesOnly ? '' : 'cat_pubg',
               offset: 0,
               nextOffset: null,
               search: '',
               total: 1,
               offerOffset: 0,
-              offerTotal: 2
+              offerTotal: gamesOnly ? 0 : 2
             },
             total: 2,
             needsPagination: false

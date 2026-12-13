@@ -116,7 +116,13 @@ export async function runTier2Boundaries(page) {
       if (b) b.click();
     })()`);
     await page.settle(250);
-    reports.push(...(await auditAcrossViewports(page, VIEWPORTS, 'SourceImportModal')));
+    await page.waitForText('اختار لعبة لعرض باقاتها', 6000);
+    reports.push(...(await auditAcrossViewports(page, VIEWPORTS, 'SourceImportModal:games')));
+    await page.clickByText('[role="dialog"] button', 'PUBG Mobile');
+    await page.waitForText('PUBG Mobile 660 UC Global', 6000);
+    reports.push(...(await auditAcrossViewports(page, VIEWPORTS, 'SourceImportModal:offers')));
+    await page.clickByText('[role="dialog"] button', 'رجوع للألعاب');
+    await page.waitForText('اختار لعبة لعرض باقاتها', 6000);
     await closeTopModal(page);
 
     // Comparison view inside ProductSourcesTab

@@ -871,3 +871,75 @@ test("Gemini proposes game and section relationships that survive approval and p
     await assert.rejects(() => ai.suggest(store.get(approved.id), payload), /تعذر/);
   } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("invalid supplier costs expose a bounded review sample without showing credentials", async () => {
+  const config = validateSource({ ...source, autoDetect: false });
+  const payload = { data: { rows: [
+    { sku: "a", title: "Good", pricing: { cost: 2 } },
+    { sku: "b", title: "Invalid cost", pricing: { cost: -1 } },
+    { sku: "c", title: "supplier-secret", pricing: { cost: 0 } },
+  ] } };
+  const result = await readSource(config, "supplier-secret", undefined, { jsonReader: async () => payload });
+  assert.equal(result.products.length, 1);
+  assert.equal(result.excludedReasons.invalid_cost, 2);
+  assert.deepEqual(result.review.examples.map(item => item.name), ["Invalid cost"]);
+});
+
+test("pre-purchase quote detects a changed price or unavailable stock without mutating the snapshot", async () => {
+  const { createCatalogStore } = await import("../server/catalog-store.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "stage6-quote-"));
+  const store = createSourceStore(join(dir, "source.sqlite"), "a7".repeat(32));
+  const configured = store.save({ endpoint: "https://bulkepin.com/api/public/v1", apiKey: "test-key", syncEnabled: true });
+  const catalog = createCatalogStore(store);
+  const offer = { externalId: "topups:pool:small:", parentExternalId: "topups:pool", name: "Small", price: 2, currency: "USD" };
+  const second = { ...offer, externalId: "topups:pool:large:" };
+  catalog.success(store.get(configured.id), [offer, second]);
+  let seen = 0;
+  const app = createApp({
+    store, catalog, supabaseUrl: "https://erp.example", supabaseKey: "public-key",
+    fetcher: async () => Response.json({ id: "owner", role: "admin", isActive: true }),
+    offerReader: async () => { seen++; return { ...offer, price: 3, stock: 4 }; },
+  });
+  app.listen(0, "127.0.0.1");
+  await once(app, "listening");
+  const url = `http://127.0.0.1:${app.address().port}/api/sources/${configured.id}/quote?offer=${encodeURIComponent(offer.externalId)}`;
+  try {
+    assert.equal((await fetch(url, { method: "POST" })).status, 401);
+    const options = { method: "POST", headers: { Authorization: "Bearer session" } };
+    const response = await fetch(url, options);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).state, "changed");
+    assert.equal(catalog.getOffer(configured.id, offer.externalId).price, 2);
+    assert.equal((await fetch(url, options)).status, 429);
+    assert.equal(seen, 1);
+  } finally {
+    await new Promise(resolve => app.close(resolve));
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("linked game catalogs preview covers before fetching only the opened game's offers", async () => {
+  const config = validateSource({ ...source, autoDetect: true });
+  const calls = [];
+  const jsonReader = async page => {
+    const path = new URL(page.endpoint).pathname;
+    calls.push(path);
+    if (path === "/catalog") return { games: [
+      { id: "one", name: "One", image: "/one.png", details_url: "/games/one" },
+      { id: "two", name: "Two", image: "/two.png", details_url: "/games/two" },
+    ] };
+    return { packages: [{ id: "p", name: "Offer", price: 1 }] };
+  };
+  const options = { jsonReader, preview: true, wait: async () => {} };
+  const grid = await readSource(config, "", undefined, { ...options, browse: { gamesFirst: true } });
+  assert.deepEqual(calls, ["/catalog"]);
+  assert.equal(grid.browse.categories[1].image, "https://supplier.example/two.png");
+  assert.deepEqual(grid.products, []);
+  calls.length = 0;
+  const offers = await readSource(config, "", undefined, {
+    ...options, browse: { gamesFirst: true, category: "two", search: "Two" },
+  });
+  assert.deepEqual(calls, ["/catalog", "/games/two"]);
+  assert.equal(offers.products[0].game, "Two");
+});

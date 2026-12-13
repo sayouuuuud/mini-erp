@@ -1,3 +1,5 @@
+import { isReloadlyEndpoint } from "./reloadly.mjs";
+import { isBulkepinEndpoint, readBulkepinOffer } from "./bulkepin.mjs";
 import { supplierImageUrl } from "./catalog-media.mjs";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -16,10 +18,13 @@ export function createApp({
   fetcher = fetch,
   sourceReader = readSource,
   covers,
+  offerReader = readBulkepinOffer,
   ai,
 }) {
   const previewPages = new Map();
   const previews = new Map();
+  const quoteThrottle = new Map();
+  const activeQuotes = new Set();
   function cancelPreviews(id) {
     for (const controller of previews.get(id) || []) controller.abort();
   }
@@ -130,6 +135,7 @@ export function createApp({
             (catalog?.status() || []).map((state) => [state.source_id, state]),
           );
           const counts = catalog?.offerCounts?.() || new Map();
+          const runs = catalog?.syncRuns?.() || new Map();
           return store.list().map((source) => {
             const state = states.get(source.id);
             return {
@@ -139,6 +145,7 @@ export function createApp({
               syncEnabled: source.syncEnabled,
               syncing: worker?.isRunning?.(source.id) || false,
               offerCount: counts.get(source.id) || 0,
+              lastRun: runs.get(source.id),
               attempted_at: state?.attempted_at ?? null,
               succeeded_at: state?.succeeded_at ?? null,
               error: state?.error ?? null,
@@ -451,6 +458,47 @@ export function createApp({
             return send(400, { error: error.message });
           }
         }
+        const quote = /^\/api\/sources\/([^/]+)\/quote$/.exec(url.pathname);
+        if (quote && req.method === "POST") {
+          const id = decodeURIComponent(quote[1]);
+          const source = store.get(id);
+          const externalId = url.searchParams.get("offer") || "";
+          const known = externalId.length <= 500 && catalog?.getOffer(id, externalId);
+          if (!source || !known) return send(404, { error: "العرض غير موجود." });
+          const endpoint = source.catalogEndpoint || source.endpoint;
+          const bulkepin = isBulkepinEndpoint(endpoint);
+          const reloadly = isReloadlyEndpoint(endpoint);
+          if ((!bulkepin && !reloadly) || known._revision !== source.revision || !known.parentExternalId)
+            return send(409, { error: "الفحص المباشر غير متاح لهذا العرض. حدّث كتالوج المورد أولًا." });
+          const now = Date.now();
+          const nextAllowed = Math.max(quoteThrottle.get(id) || 0, catalog.syncRuns?.().get(id)?.providerRetryUntil || 0);
+          if (nextAllowed > now || activeQuotes.has(id) || worker?.isRunning?.(id))
+            return send(429, { error: "المورد قيد التحديث أو طلب تأجيل الطلبات. حاول بعد قليل." });
+          quoteThrottle.set(id, now + 1500);
+          activeQuotes.add(id);
+          try {
+            const signal = AbortSignal.timeout(25000);
+            const offer = bulkepin
+              ? await offerReader(source, source.apiKey, known, (page, token) =>
+                requestSourceJson(page, token, undefined, signal))
+              : (await sourceReader({ ...source, selectedIds: [known.externalId] }, source.apiKey, undefined, { signal }))
+                .products.find(product => product.externalId === known.externalId);
+            if (store.get(id)?.revision !== source.revision)
+              return send(409, { error: "إعدادات المورد تغيّرت أثناء الفحص. أعد المحاولة." });
+            if (!offer || offer.available === false || offer.stock === 0)
+              return send(200, { state: "unavailable" });
+            const unchanged = offer.price === known.price && offer.currency === known.currency;
+            return send(200, {
+              state: unchanged ? "confirmed" : "changed",
+              price: offer.price, currency: offer.currency, checkedAt: new Date().toISOString(),
+            });
+          } catch (error) {
+            if (error.retryAfterSeconds) quoteThrottle.set(id, Date.now() + error.retryAfterSeconds * 1000);
+            return send(502, { error: error.message });
+          } finally {
+            activeQuotes.delete(id);
+          }
+        }
         const refresh = url.pathname.match(/^\/api\/sources\/([^/]+)\/sync$/);
         if (refresh && req.method === "POST") {
           try {
@@ -518,11 +566,13 @@ export function createApp({
               discovery,
               continuation,
               gameCount,
+              review,
             } = await sourceReader(source, source.apiKey, undefined, {
               preview: true,
               signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
               continuation: navigation?.continuation,
               browse: {
+                gamesFirst: url.searchParams.get("view") === "games",
                 kind: (url.searchParams.get("kind") || "").slice(0, 30),
                 category: (url.searchParams.get("category") || "").slice(
                   0,
@@ -550,6 +600,7 @@ export function createApp({
             return send(200, {
               count: products.length,
               gameCount,
+              review,
               nextPageToken,
               pagePosition: navigation?.continuation.position ?? 0,
               products,
@@ -567,6 +618,7 @@ export function createApp({
           } catch (error) {
             return send(502, {
               error: error.message,
+              review: error.review,
               ...(error?.availableContainers
                 ? { availableContainers: error.availableContainers }
                 : {}),

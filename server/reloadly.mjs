@@ -170,6 +170,7 @@ export async function readReloadly(
     signal,
     wait = (ms) => delay(ms, undefined, { signal }),
     now = Date.now,
+    allowPartial = false,
   } = {},
 ) {
   const baseUrl = new URL(source.endpoint).origin;
@@ -256,24 +257,31 @@ export async function readReloadly(
       return { products: [], mapping: {}, adapter: "reloadly" };
     const selectedSet = new Set(source.selectedIds);
     const products = [];
+    const failedParents = [];
     let count = 0;
+    let readCount = 0;
     for (const productId of productIds) {
       signal?.throwIfAborted();
       if (count++) await wait(Math.max(300, source.pagination?.delayMs || 300));
-      const item = await getJson(
-        `${baseUrl}/products/${encodeURIComponent(productId)}`,
-        headers,
-      );
-      for (const offer of expandReloadlyProduct(item, fetchedAt)) {
-        if (
-          selectedSet.has(offer.externalId) ||
-          selectedSet.has(offer.parentExternalId)
-        ) {
-          products.push(offer);
-        }
+      let batch;
+      try {
+        const item = await getJson(`${baseUrl}/products/${encodeURIComponent(productId)}`, headers);
+        if (String(item?.productId) !== productId)
+          throw new Error("المورد لم يرجع بيانات المنتج المطلوب.");
+        batch = expandReloadlyProduct(item, fetchedAt);
+        if (!batch.length) throw new Error("المورد لم يرجع أسعارًا صالحة للمنتج.");
+      } catch (error) {
+        if (!allowPartial || signal?.aborted || error?.retryAfterSeconds ||
+            [401, 403, 429].includes(error?.statusCode)) throw error;
+        failedParents.push({ id: `reloadly:${productId}`, name: productId, reason: "تعذر تحديث باقات المنتج." });
+        continue;
+      }
+      readCount += batch.length;
+      for (const offer of batch) {
+        if (selectedSet.has(offer.externalId) || selectedSet.has(offer.parentExternalId)) products.push(offer);
       }
     }
-    return { products, mapping: {}, adapter: "reloadly" };
+    return { products, mapping: {}, adapter: "reloadly", readCount, failedParents };
   }
 
   // Unfiltered sync: paginate through Reloadly catalog safely

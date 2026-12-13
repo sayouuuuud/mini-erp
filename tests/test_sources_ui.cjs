@@ -215,11 +215,13 @@ async function run() {
       };
     }
     if (reqPath.startsWith('/src-1/preview') && method === 'POST') {
-      const isPubg = reqPath.includes('pubg');
+      const params = new URLSearchParams(reqPath.split('?')[1]);
+      const category = params.get('category') || '';
+      const isPubg = category === 'topups:pubg';
       return {
         adapter: 'bulkepin',
-        count: 1,
-        products: isPubg
+        count: category ? 1 : 0,
+        products: !category ? [] : isPubg
           ? [
               {
                 externalId: 'topups:pubg:60uc:',
@@ -247,13 +249,13 @@ async function run() {
             { id: 'topups:8ball', name: '8 Ball Pool' },
             { id: 'topups:pubg', name: 'PUBG Mobile' },
           ],
-          category: isPubg ? 'topups:pubg' : 'topups:8ball',
+          category,
           offset: 0,
           nextOffset: 10,
           search: '',
           total: 165000,
           offerOffset: 0,
-          offerTotal: 1,
+          offerTotal: category ? 1 : 0,
         },
       };
     }
@@ -401,6 +403,8 @@ async function run() {
     assert.ok(document.querySelector('[role="dialog"]'), 'opens popup modal');
     assert.ok(document.body.textContent.includes('8 Ball Pool'), 'shows first game');
     assert.ok(document.body.textContent.includes('PUBG Mobile'), 'shows second game');
+    assert.ok(!document.querySelector('[role="dialog"] table'), 'initial game grid opens without an offer table');
+    assert.ok(requests.some(r => r.path === '/src-1/preview?view=games'), 'requests the games-first preview');
 
     const pubgGameBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
       (b) => b.textContent.includes('PUBG Mobile'),
@@ -418,6 +422,10 @@ async function run() {
     await act(async () => {
       checkbox.click();
     });
+    const backToGames = [...document.querySelectorAll('[role="dialog"] button')]
+      .find(button => button.textContent.trim() === "رجوع للألعاب");
+    await act(async () => { backToGames.click(); });
+    assert.ok(!document.querySelector('[role="dialog"] table'), 'returning to the grid hides the offer table');
 
     const importNowBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
       (b) => b.textContent.includes('1 باقة'),
@@ -542,7 +550,8 @@ async function run() {
       setInputValue(urlInput, 'https://custom-games.example/api/games');
       setInputValue(keyInput, 'custom-secret-key');
     });
-    const submitBtn = [...document.querySelectorAll('[role="dialog"] button[type="submit"]')][0];
+    const submitBtn = [...document.querySelectorAll('[role="dialog"] button[type="submit"]')]
+      .find(button => button.textContent.includes('حفظ واختبار الاتصال'));
     await act(async () => {
       submitBtn.click();
     });

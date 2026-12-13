@@ -1341,20 +1341,38 @@ export function normalizeProductsDetailed(payload, source) {
   const products = [];
   const rowMappings = new Map();
   let skippedCount = 0;
+  const excludedReasons = {};
+  const examples = [];
+  function skip(reason, row) {
+    skippedCount++;
+    excludedReasons[reason] = (excludedReasons[reason] || 0) + 1;
+    if (examples.length >= 5 || !isPlainObject(row)) return;
+    const name = fieldAt(row, source.mapping.name);
+    const game = fieldAt(row, source.mapping.game) || row.$catalogGame?.name || row.$parent?.name;
+    const image = fieldAt(row, source.mapping.image) || gameMedia(row.$catalogGame || row.$parent).gameImage;
+    const price = parsePriceValue(fieldAt(row, source.mapping.price));
+    examples.push({
+      reason, name: typeof name === "string" ? name.slice(0, 140) : undefined,
+      game: typeof game === "string" ? game.slice(0, 140) : undefined,
+      image: typeof image === "string" ? image : undefined,
+      price: Number.isFinite(price) ? price : undefined,
+      currency: source.currency,
+    });
+  }
 
   for (const row of rows) {
     if (!isPlainObject(row)) {
-      skippedCount++;
+      skip("invalid_row", row);
       continue;
     }
     if (hasChildProducts(row)) {
-      skippedCount++;
+      skip("parent_summary", row);
       continue;
     }
     const mapping = { ...source.mapping };
     const priceLeaf = normalizeKeyName(mapping.price?.split(".").at(-1) || "");
     if (PRICE_DISQUALIFY.has(priceLeaf) || mapping.price?.startsWith("$parent.") || mapping.id?.startsWith("$parent.")) {
-      skippedCount++;
+      skip("invalid_cost", row);
       continue;
     }
     if (source.autoDetect) {
@@ -1387,7 +1405,7 @@ export function normalizeProductsDetailed(payload, source) {
       !Number.isFinite(price) ||
       price <= 0
     ) {
-      skippedCount++;
+      skip(!name ? "missing_name" : !Number.isFinite(price) || price <= 0 ? "invalid_cost" : "missing_id", row);
       continue;
     }
 
@@ -1508,12 +1526,12 @@ export function normalizeProductsDetailed(payload, source) {
   }
 
   if (rows.length > 0 && products.length === 0) {
-    throw new Error(
-      "أحد المنتجات يحتوي على رقم أو اسم أو سعر غير صالح. راجع ربط الحقول.",
-    );
+    const error = new Error("أحد المنتجات يحتوي على رقم أو اسم أو سعر غير صالح. راجع ربط الحقول.");
+    error.review = { examples, excludedReasons, skippedCount, totalRows: rows.length };
+    throw error;
   }
 
-  return { products, skippedCount, totalRows: rows.length };
+  return { products, skippedCount, totalRows: rows.length, ...(skippedCount && { excludedReasons, review: { examples } }) };
 }
 
 export function normalizeProducts(payload, source) {

@@ -132,6 +132,13 @@ export type SourceStatus = {
   syncEnabled: boolean;
   syncing?: boolean;
   offerCount?: number;
+  lastRun?: {
+    requests: number; read: number; selected: number; excluded: number; coverCount?: number;
+    durationMs: number; outcome: "success" | "partial" | "failed";
+    failedParents?: Array<{ id: string; name: string; reason: string }>;
+    excludedReasons?: Record<string, number>;
+    providerRetryUntil?: number;
+  };
   attempted_at: number | null;
   succeeded_at: number | null;
   error: string | null;
@@ -145,6 +152,7 @@ export type PreviewProduct = {
   price: number;
   currency: string;
   game?: string;
+  categoryName?: string;
   gameImage?: string;
   gameDescription?: string;
   platform?: string;
@@ -185,7 +193,19 @@ export type DiscoveredContainer = {
   hasCore: boolean;
 };
 
+export type SupplierReview = {
+  examples: { reason: string; name?: string; game?: string; image?: string; price?: number; currency?: string }[];
+};
+
+export const SUPPLIER_REVIEW_REASONS: Record<string, string> = {
+  invalid_row: "صيغة سجل غير مدعومة",
+  parent_summary: "السجل لعبة أو قسم، افتح الباقات التابعة له",
+  invalid_cost: "لا يوجد سعر شراء صالح، راجع حقل التكلفة",
+  missing_name: "اسم الباقة ناقص، راجع حقل الاسم",
+  missing_id: "المعرّف ناقص، راجع حقل المعرّف",
+};
 export type PreviewResponse = {
+  review?: SupplierReview;
   count: number;
   products: PreviewProduct[];
   mapping?: SourceMapping;

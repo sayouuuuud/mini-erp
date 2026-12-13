@@ -268,3 +268,61 @@ test("per-region Steam gift editions remain distinct and an upstream 503 is neve
     /المورد/,
   );
 });
+
+test("game grid loads metadata before requesting offers", async () => {
+  const f = fixture();
+  const grid = await f.read({ preview: true, browse: { gamesFirst: true } });
+  assert.equal(grid.browse.categories[0].name, "Pool");
+  assert.equal(grid.browse.category, "");
+  assert.deepEqual(grid.products, []);
+  assert.ok(f.calls.every(url => !url.pathname.endsWith("/offers")));
+  const details = await f.read({ preview: true, browse: { gamesFirst: true, category: "topups:pool" } });
+  assert.equal(details.products[0].parentExternalId, "topups:pool");
+});
+
+test("selected game refresh shares cached catalog metadata, isolates outages and then recovers", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "stage6-partial-"));
+  const store = createSourceStore(join(dir, "source.sqlite"), "a7".repeat(32));
+  let now = Date.now();
+  let phase = 0;
+  const f = fixture({
+    offers: url => {
+      const pool = url.searchParams.get("id") === "pool";
+      if (pool && phase === 1) throw Object.assign(new Error("upstream failed"), { statusCode: 503 });
+      return { ok: true, offers: [{ offer_id: "small", name: "100 coins", price_usd: phase === 0 ? 2 : 3 }] };
+    },
+  });
+  const catalogStore = createCatalogStore(store);
+  const worker = createSupplierWorker(store, catalogStore, {
+    now: () => now,
+    reader: (config, key, resolver, options) =>
+      readSource(config, key, resolver, { ...options, wait: async () => {}, jsonReader: f.reader }),
+  });
+  try {
+    const configured = store.save({ ...source, apiKey: "test-key", syncEnabled: true,
+      selectedIds: ["topups:pool", "topups:other"] });
+    await worker.sync(configured.id);
+    const first = catalogStore.getOffer(configured.id, "topups:pool:small:");
+    const lastFull = catalogStore.status()[0].succeeded_at;
+    f.calls.length = 0;
+    now += 30000;
+    phase++;
+    const partial = await worker.sync(configured.id);
+    assert.equal(partial.failedParents, 1);
+    assert.equal(catalogStore.getOffer(configured.id, "topups:pool:small:").fetchedAt, first.fetchedAt);
+    assert.equal(catalogStore.getOffer(configured.id, "topups:other:small:").price, 3);
+    assert.equal(catalogStore.status()[0].succeeded_at, lastFull);
+    assert.equal(catalogStore.syncRuns().get(configured.id).requests, 2);
+    assert.deepEqual(f.calls.map(url => url.pathname.split("/").pop()), ["offers", "offers"]);
+    assert.equal(catalogStore.catalog(50, now).flatMap(group => group.offers).find(item => item.game === "Pool").eligible, false);
+    now += 30000;
+    phase++;
+    await worker.sync(configured.id);
+    assert.equal(catalogStore.getOffer(configured.id, "topups:pool:small:")._partialError, undefined);
+    assert.equal(catalogStore.syncRuns().get(configured.id).outcome, "success");
+  } finally {
+    await worker.stop();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

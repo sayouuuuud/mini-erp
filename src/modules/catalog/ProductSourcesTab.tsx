@@ -22,6 +22,7 @@ import {
   detectProviderFromUrl,
   type SavedSource,
   type SourceStatus,
+  SUPPLIER_REVIEW_REASONS,
 } from "./sourceTypes";
 
 export function ProductSourcesTab() {
@@ -84,7 +85,9 @@ export function ProductSourcesTab() {
       );
       setMessage(
         result.applied
-          ? `تم تحديث ${result.count} منتج من ${source.name} وتحديث أسعار الكتالوج.`
+          ? result.failedParents
+            ? `تم تحديث ${result.count} باقة. تعذر تحديث ${result.failedParents} لعبة وبقيت بياناتها السابقة.`
+            : `تم تحديث ${result.count} منتج من ${source.name} وتحديث أسعار الكتالوج.`
           : "تغيرت إعدادات المنصة أثناء السحب وسيتم التحديث تلقائيًا.",
       );
       await loadSources();
@@ -356,6 +359,25 @@ export function ProductSourcesTab() {
                       </div>
                     </div>
 
+                    {status?.lastRun && (
+                      <div className="space-y-1 rounded-lg border border-zinc-200 p-2 text-xs text-zinc-600 dark:border-zinc-800 dark:text-zinc-300">
+                        <p>آخر دورة · {status.lastRun.requests} طلب · {Math.round(status.lastRun.durationMs / 1000)} ث</p>
+                        <p>مقروء {status.lastRun.read} · محدد {status.lastRun.selected} · مستبعد {status.lastRun.excluded}</p>
+                        {status.lastRun.coverCount !== undefined && <p>باقات لها غلاف لعبة متاح {status.lastRun.coverCount}</p>}
+                        {Object.entries(status.lastRun.excludedReasons || {}).map(([reason, count]) => (
+                          <p key={reason}>{SUPPLIER_REVIEW_REASONS[reason] || "بيانات غير صالحة"} · {count}</p>
+                        ))}
+                        {!!status.lastRun.failedParents?.length && (
+                          <p className="text-amber-700 dark:text-amber-300">
+                            تعذر تحديث {status.lastRun.failedParents.length} لعبة. احتفظ النظام ببياناتها السابقة واستبعد أسعارها من المقارنة.
+                          </p>
+                        )}
+                        {status.lastRun.providerRetryUntil && status.lastRun.providerRetryUntil > Date.now() && (
+                          <p>المورد طلب التأجيل لحد {new Date(status.lastRun.providerRetryUntil).toLocaleString("ar-EG")}</p>
+                        )}
+                      </div>
+                    )}
+
                     {status?.error && (
                       <p
                         role="alert"
@@ -385,7 +407,7 @@ export function ProductSourcesTab() {
                           onClick={() => void handleRefreshSource(source)}
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
-                          تحديث الآن
+                          تحديث الأسعار الآن
                         </Button>
                       )}
 
@@ -483,6 +505,11 @@ export function ProductSourcesTab() {
         source={importSource}
         rateUSD_EGP={erpStatus?.rateUSD_EGP}
         onClose={() => setImportSource(null)}
+        onReviewSource={() => {
+          setEditingSource(importSource);
+          setImportSource(null);
+          setConfigOpen(true);
+        }}
         onImported={({
           source,
           statuses: nextStatuses,

@@ -172,6 +172,41 @@ export function SourceConfigModal({
     setSavedNotice(null);
   }
 
+  async function testConnection(savedSource: SavedSource) {
+    try {
+      const previewData: PreviewResponse = await sourceRequest(
+        `/${encodeURIComponent(savedSource.id)}/preview`,
+        { method: "POST" },
+      );
+      if (Array.isArray(previewData?.availableFields)) {
+        setDiscoveredFields(previewData.availableFields);
+      }
+      if (Array.isArray(previewData?.availableContainers)) {
+        setDiscoveredContainers(previewData.availableContainers);
+      }
+      const hasDetectedMapping =
+        !previewData?.adapter &&
+        previewData?.mapping &&
+        Object.keys(previewData.mapping).length > 0;
+      setSavedNotice({
+        source: savedSource,
+        testedOk: true,
+        message:
+          "نجح اختبار الاتصال. يمكنك فتح المعاينة واختيار الباقات.",
+        detectedMapping: hasDetectedMapping ? previewData.mapping : undefined,
+        sampleProduct: previewData?.products?.[0],
+        detectedCount: previewData?.count,
+        skippedCount: previewData?.skippedCount || 0,
+      });
+    } catch (cause) {
+      setSavedNotice({
+        source: savedSource,
+        testedOk: false,
+        message: `تعذر اختبار الاتصال. ${cause instanceof Error ? cause.message : "تعذر الاتصال."}`,
+      });
+    }
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -223,38 +258,11 @@ export function SourceConfigModal({
       const savedSource: SavedSource = data.source;
       onSaved(savedSource, data.statuses, false);
 
-      // Immediately test connection so the user knows right away whether the key works.
-      try {
-        const previewData: PreviewResponse = await sourceRequest(
-          `/${encodeURIComponent(savedSource.id)}/preview`,
-          { method: "POST" },
-        );
-        if (Array.isArray(previewData?.availableFields)) {
-          setDiscoveredFields(previewData.availableFields);
-        }
-        if (Array.isArray(previewData?.availableContainers)) {
-          setDiscoveredContainers(previewData.availableContainers);
-        }
-        const hasDetectedMapping =
-          !previewData?.adapter &&
-          previewData?.mapping &&
-          Object.keys(previewData.mapping).length > 0;
-        setSavedNotice({
-          source: savedSource,
-          testedOk: true,
-          message:
-            "تم الحفظ والتحقق من الاتصال بنجاح! يمكنك الآن تصفح واختيار المنتجات للاستيراد.",
-          detectedMapping: hasDetectedMapping ? previewData.mapping : undefined,
-          sampleProduct: previewData?.products?.[0],
-          detectedCount: previewData?.count,
-          skippedCount: previewData?.skippedCount || 0,
-        });
-      } catch (cause) {
-        setSavedNotice({
-          source: savedSource,
-          testedOk: false,
-          message: `تم حفظ المنصة، لكن اختبار الاتصال رجّع تنبيهًا: ${cause instanceof Error ? cause.message : "تعذر الاتصال."}`,
-        });
+      const submitter = (event.nativeEvent as SubmitEvent).submitter;
+      if (submitter?.getAttribute("value") === "save") {
+        setSavedNotice({ source: savedSource, testedOk: false, message: "تم حفظ إعدادات المورد." });
+      } else {
+        await testConnection(savedSource);
       }
       setDraft((prev) => ({
         ...prev,
@@ -716,6 +724,9 @@ export function SourceConfigModal({
                 />
                 تفعيل تحديث الأسعار التلقائي في الخلفية
               </label>
+              <p className="text-xs text-zinc-500">
+                خمس دقائق بداية مناسبة للمصادر اللي تقدر تراجع أسعارها في الوقت ده. لو المورد بطيء أو بيطلب مهلة، تابع مدة آخر دورة من بطاقة المورد.
+              </p>
               <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
                 كل
                 <input
@@ -885,6 +896,16 @@ export function SourceConfigModal({
           >
             إلغاء
           </Button>
+          <Button type="submit" value="save" variant="outline" disabled={busy}>حفظ الإعدادات</Button>
+          {(savedNotice?.source || editingSource) && (
+            <Button type="button" variant="outline" disabled={busy} onClick={async () => {
+              const saved = savedNotice?.source || editingSource;
+              if (!saved) return;
+              setBusy(true);
+              try { await testConnection(saved); }
+              finally { setBusy(false); }
+            }}>اختبار الاتصال المحفوظ</Button>
+          )}
           <Button type="submit" loading={busy}>
             {editingSource ? "حفظ التعديلات واختبار الاتصال" : "حفظ واختبار الاتصال"}
           </Button>

@@ -13,6 +13,7 @@ type Offer = {
   usdPrice: number | null;
   fetchedAt: string;
   eligible: boolean;
+  canRecheck?: boolean;
   reason: string;
   matchKey: string;
   platform?: string;
@@ -74,6 +75,34 @@ function MatchEditor({
         حفظ الربط
       </Button>
       {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+function QuoteCheck({ offer }: { offer: Offer }) {
+  const [status, setStatus] = useState("");
+  const [loading, setLoading] = useState(false);
+  if (!offer.canRecheck) return null;
+  async function verify() {
+    setLoading(true);
+    setStatus("");
+    try {
+      const result = await sourceRequest(
+        "/" + encodeURIComponent(offer.sourceId) + "/quote?" + new URLSearchParams({ offer: offer.externalId }),
+        { method: "POST" },
+      );
+      setStatus(result.state === "unavailable" ? "الباقة غير متاحة لدى المورد."
+        : result.state === "changed" ? `السعر تغيّر إلى ${result.price} ${result.currency}. راجع التكلفة قبل الشراء.`
+        : `السعر مؤكد لدى المورد · ${result.price} ${result.currency}`);
+    } catch (cause) {
+      setStatus(cause instanceof Error ? cause.message : "تعذر فحص السعر.");
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <div className="mt-2 space-y-1">
+      <Button type="button" size="sm" variant="outline" loading={loading} onClick={() => void verify()}>فحص السعر قبل الشراء</Button>
+      {status && <p role="status" className="text-xs">{status}</p>}
     </div>
   );
 }
@@ -278,6 +307,7 @@ export function SupplierComparison({ version }: { version: number }) {
                         آخر تحديث{" "}
                         {new Date(offer.fetchedAt).toLocaleString("ar-EG")}
                       </p>
+                      <QuoteCheck offer={offer} />
                       {!offer.eligible && (
                         <p className="text-amber-700 dark:text-amber-400">
                           {offer.reason}

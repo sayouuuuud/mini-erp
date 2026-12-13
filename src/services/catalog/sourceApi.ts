@@ -13,6 +13,7 @@ export async function sourceRequest(path: string, options: RequestInit = {}) {
     cache: "no-store",
   });
   const data = await result.json();
-  if (!result.ok) throw new Error(data.error || "تعذر إتمام الطلب.");
+  if (!result.ok)
+    throw Object.assign(new Error(data.error || "تعذر إتمام الطلب."), { review: data.review });
   return data;
 }
