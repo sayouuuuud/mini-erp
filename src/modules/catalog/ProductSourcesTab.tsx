@@ -21,7 +21,7 @@ import {
   PROVIDER_PRESETS,
   detectProviderFromUrl,
   type SavedSource,
-  type SourceMapping,
+  type SourceFocusField,
   type SourceStatus,
   SUPPLIER_REVIEW_REASONS,
 } from "./sourceTypes";
@@ -45,7 +45,7 @@ export function ProductSourcesTab() {
 
   // Modals
   const [configOpen, setConfigOpen] = useState(false);
-  const [configFocusField, setConfigFocusField] = useState<keyof SourceMapping | "catalogEndpoint" | undefined>();
+  const [configFocusField, setConfigFocusField] = useState<SourceFocusField | undefined>();
   const [editingSource, setEditingSource] = useState<SavedSource | null>(null);
   const [importSource, setImportSource] = useState<SavedSource | null>(null);
 

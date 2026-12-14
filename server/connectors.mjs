@@ -7,6 +7,7 @@ import { BlockList, isIP } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { isBulkepinEndpoint, readBulkepin } from "./bulkepin.mjs";
 import { catalogLink, describeCatalog, detectPagePagination, findGameDetails, nextPage, supplierLink } from "./catalog-discovery.mjs";
+import { isEpinbyEndpoint, readEpinby } from "./epinby.mjs";
 import { isReloadlyEndpoint, readReloadly } from "./reloadly.mjs";
 import {
   fieldAt,
@@ -73,10 +74,30 @@ export function validateSource(input) {
   const url = new URL(input.endpoint);
   if (url.protocol !== "https:" || url.username || url.password || url.hash)
     throw new Error("استخدم رابط HTTPS بدون بيانات دخول أو fragment.");
-  if (input.catalogEndpoint != null && typeof input.catalogEndpoint !== "string")
-    throw new Error("رابط الكتالوج المعلن غير صالح.");
-  const catalogEndpoint = input.catalogEndpoint?.trim()
-    ? supplierLink(input.catalogEndpoint.trim(), url.href) : "";
+  const catalogLinks = {};
+  for (const name of ["catalogEndpoint", "gamesEndpoint", "docsUrl"]) {
+    const value = input[name];
+    if (value == null || value === "") continue;
+    if (typeof value !== "string" || value.length > 2048)
+      throw new Error("رابط التوثيق أو الكتالوج غير صالح.");
+    if (!value.trim()) continue;
+    if (name === "docsUrl") {
+      const docs = new URL(value.trim());
+      if (docs.protocol !== "https:" || docs.username || docs.password || docs.hash)
+        throw new Error("استخدم رابط HTTPS عامًا للتوثيق.");
+      catalogLinks[name] = docs.href;
+    } else {
+      catalogLinks[name] = supplierLink(value.trim(), url.href);
+    }
+  }
+  const detailQueryParam = input.detailQueryParam || "";
+  if (detailQueryParam && (typeof detailQueryParam !== "string" ||
+      !/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(detailQueryParam)))
+    throw new Error("اسم معامل تفاصيل اللعبة غير صالح.");
+  if ((catalogLinks.gamesEndpoint || detailQueryParam) &&
+      (!catalogLinks.gamesEndpoint || !catalogLinks.catalogEndpoint || !detailQueryParam ||
+        catalogLinks.gamesEndpoint === catalogLinks.catalogEndpoint))
+    throw new Error("حدد رابطين مختلفين للألعاب والباقات ومعامل ربط اللعبة.");
   const name = input.name?.trim() || url.hostname;
   const provider =
     ["bulkepin", "epinby", "reloadly", "custom"].includes(input.provider)
@@ -200,7 +221,8 @@ export function validateSource(input) {
     name,
     provider,
     endpoint: url.href,
-    ...(catalogEndpoint && { catalogEndpoint }),
+    ...catalogLinks,
+    ...(detailQueryParam && { detailQueryParam }),
     authType,
     headerName,
     mapping,
@@ -245,10 +267,11 @@ function resolveSafeRedirect(location, baseUrl) {
 
 export async function requestPublicJson(
   urlString,
-  { method = "GET", headers = {}, body, resolver = lookup, signal, _redirects = 0 } = {},
+  { method = "GET", headers = {}, body, resolver = lookup, signal, _redirects = 0,
+    format = "json", maxBytes = 3 * 1024 * 1024, maxRedirects = 2 } = {},
 ) {
   const url = new URL(urlString);
-  if (url.protocol !== "https:")
+  if (url.protocol !== "https:" || url.username || url.password || url.hash)
     throw new Error("استخدم رابط HTTPS عام فقط.");
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const addresses = await resolver(hostname, { all: true, verbatim: true });
@@ -286,12 +309,12 @@ export async function requestPublicJson(
           : AbortSignal.timeout(25000),
       },
       (res) => {
-        if ([301, 302, 307, 308].includes(res.statusCode) && method === "GET" && _redirects < 2) {
+        if ([301, 302, 307, 308].includes(res.statusCode) && method === "GET" && _redirects < maxRedirects) {
           res.resume();
           try {
             const nextUrl = resolveSafeRedirect(res.headers.location, url.href);
             if (nextUrl && nextUrl !== url.href) {
-              resolve(requestPublicJson(nextUrl, { method, headers, body, resolver, signal, _redirects: _redirects + 1 }));
+              resolve(requestPublicJson(nextUrl, { method, headers, body, resolver, signal, format, maxBytes, maxRedirects, _redirects: _redirects + 1 }));
               return;
             }
           } catch (err) {
@@ -327,7 +350,7 @@ export async function requestPublicJson(
         const chunks = [];
         res.on("data", (chunk) => {
           size += chunk.length;
-          if (size > 3 * 1024 * 1024) {
+          if (size > maxBytes) {
             res.destroy();
             reject(
               new Error(
@@ -339,7 +362,8 @@ export async function requestPublicJson(
         res.on("error", reject);
         res.on("end", () => {
           try {
-            resolve(JSON.parse(Buffer.concat(chunks).toString()));
+            const text = Buffer.concat(chunks).toString();
+            resolve(format === "text" ? text : JSON.parse(text));
           } catch {
             reject(
               new Error(
@@ -417,7 +441,7 @@ export async function requestSourceJson(
           });
           return;
         }
-        if ([301, 302, 307, 308].includes(res.statusCode) && redirects < 2) {
+        if ([301, 302, 307, 308].includes(res.statusCode) && redirects < (options.maxRedirects ?? 2)) {
           res.resume();
           try {
             const nextUrl = resolveSafeRedirect(res.headers.location, url.href);
@@ -438,6 +462,7 @@ export async function requestSourceJson(
           res.resume();
           const error = new Error(`المصدر رجّع HTTP ${res.statusCode}.`);
           error.statusCode = res.statusCode;
+          error.blocked = res.headers["cf-mitigated"] === "challenge" || BLOCKED_REDIRECT_RE.test(res.headers.location || "");
           if (res.statusCode === 401)
             error.message += " المفتاح غير مقبول أو منتهي لدى المورد.";
           if (res.statusCode === 403)
@@ -539,10 +564,9 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
   const totals = () => ["total", "data.total", "meta.total", "pagination.total"]
     .map(path => fieldAt(payload, path))
     .find(value => Number.isSafeInteger(value) && value >= 0);
-  const details = source.autoDetect ? findGameDetails(payload) : null;
+  const details = (source.autoDetect || source.gamesEndpoint) ? findGameDetails(payload, source) : null;
   if (details) {
-    if (source._readingGameDetail)
-      throw new Error("رابط تفاصيل اللعبة يرجع قائمة ألعاب أخرى. لم تُحفظ لقطة جزئية.");
+    if (source._readingGameDetail) throw new Error("رابط تفاصيل اللعبة يرجع قائمة ألعاب أخرى. لم تُحفظ لقطة جزئية.");
     const { list, path, references } = details;
     const gameIds = new Set();
     const resolved = list.map((game, index) => {
@@ -551,7 +575,8 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
       if (!["string", "number"].includes(typeof id) || !String(id).trim() ||
           typeof name !== "string" || !name.trim() || !references[index])
         throw new Error("بعض الألعاب لا تتضمن رابط تفاصيل أو معرّفًا صالحًا. لم تُحفظ لقطة جزئية.");
-      const externalId = String(id).trim();
+      const rawId = String(id).trim();
+      const externalId = source.gamesEndpoint ? "catalog:game:" + encodeURIComponent(rawId) : rawId;
       if (gameIds.has(externalId)) throw new Error("معرّف اللعبة مكرر في قائمة المورد.");
       gameIds.add(externalId);
       const endpoint = supplierLink(references[index].value, source.endpoint);
@@ -559,7 +584,8 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
       if (media.gameImage) media.gameImage = supplierImageUrl(media.gameImage, source.endpoint);
       const countRaw = Number(game.offers_count ?? game.packages_count ?? game.products_count ?? game.variants_count);
       const offerCount = Number.isSafeInteger(countRaw) && countRaw >= 0 ? countRaw : undefined;
-      return { externalId, name: name.trim(), endpoint, media, offerCount };
+      return { externalId, rawId, name: name.trim(), endpoint, media, offerCount,
+        sections: Array.isArray(game.categories) ? game.categories : [] };
     });
     const products = [];
     let skippedCount = 0;
@@ -569,15 +595,20 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
     const grid = preview && browse?.gamesFirst;
     const query = grid ? (browse.search || "").trim().toLocaleLowerCase() : "";
     const candidates = query ? resolved.filter(game => game.name.toLocaleLowerCase().includes(query)) : resolved;
-    const pageSize = grid ? 12 : 3;
+    const pageSize = grid ? 12 : source._docsProbe ? 1 : 3;
     const pageGames = preview ? candidates.slice(gameOffset, gameOffset + pageSize) : candidates;
     const chosen = grid && browse.category ? pageGames.find(game => game.externalId === browse.category) : null;
     if (grid && browse.category && !chosen)
       throw new Error("اللعبة مش موجودة في الصفحة الحالية. اختارها من قائمة الألعاب.");
     const selection = source.selectedIds;
+    const selectGame = (game, id) => id === game.externalId ||
+      (source.gamesEndpoint && id === game.rawId) ||
+      id.startsWith(encodeURIComponent(game.externalId) + ":") ||
+      id === "game:" + game.name.normalize("NFKC").trim().toLocaleLowerCase("en").replace(/\s+/g, " ");
+    const seekById = selection?.every(id => id.startsWith("game:") || id.startsWith("catalog:game:") ||
+      id.startsWith("catalog%3Agame%3A") || resolved.some(game => selectGame(game, id)));
     const sample = grid ? (chosen ? [chosen] : [])
-      : preview ? pageGames : selection ? resolved.filter(game => selection.some(id =>
-          id === game.externalId || id.startsWith(encodeURIComponent(game.externalId) + ":"))) : resolved;
+      : preview ? pageGames : seekById ? resolved.filter(game => selection.some(id => selectGame(game, id))) : resolved;
     const nextGameOffset = preview && gameOffset + pageGames.length < candidates.length
       ? gameOffset + pageGames.length : undefined;
     for (const game of sample) {
@@ -585,9 +616,9 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
       let detail;
       try {
         detail = await readSource(
-          { ...source, endpoint: game.endpoint, _readingGameDetail: true,
-            pagination: { ...source.pagination, mode: "none" } },
-          key, resolver, { signal, jsonReader, wait: pause, aiAssist },
+          { ...source, endpoint: game.endpoint, _readingGameDetail: true, _readingGameDirectory: false,
+            pagination: source.gamesEndpoint ? source.pagination : { ...source.pagination, mode: "none" } },
+          key, resolver, { signal, jsonReader, wait: pause, aiAssist, preview: source._docsProbe === true },
         );
         if (source._allowPartial && detail.skippedCount)
           throw new Error("بعض الباقات رجعت ببيانات غير صالحة.");
@@ -600,8 +631,17 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
       skippedCount += detail.skippedCount || 0;
       child ??= detail.discovery;
       for (const product of detail.products) {
+        const section = game.sections.find(section => product.categoryExternalId &&
+          String(section.id ?? section.category_id) === product.categoryExternalId);
+        const sectionImage = supplierImageUrl(gameMedia(section).gameImage, source.endpoint);
         products.push({
           ...product,
+          ...(source.gamesEndpoint && { legacyExternalId: product.externalId, legacyParentExternalId: game.rawId }),
+          ...(section && {
+            categoryName: section.name || product.categoryName,
+            sectionImage: sectionImage ?? product.sectionImage,
+            image: product.image ?? sectionImage,
+          }),
           externalId: `${encodeURIComponent(game.externalId)}:${encodeURIComponent(product.externalId)}`,
           parentExternalId: game.externalId,
           game: game.name,
@@ -621,12 +661,19 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
     } : undefined;
     if (key && JSON.stringify([products, directory]).includes(key))
       throw new Error("رد المصدر يحتوي على بيانات اعتماد.");
+    const directoryPagination = source.gamesEndpoint ? detectPagePagination(payload, source.endpoint) : null;
+    let directoryNext = paging?.url;
+    if (!directoryNext && directoryPagination?.currentPage < directoryPagination?.lastPage) {
+      const url = new URL(source.endpoint);
+      url.searchParams.set(directoryPagination.parameter, String(directoryPagination.currentPage + 1));
+      directoryNext = url.href;
+    }
     return {
       products: grid ? products.slice(offerOffset, offerOffset + 20) : products,
       skippedCount, totalRows: list.length, gameCount: list.length, browse: directory,
       readCount: products.length + skippedCount,
       ...(failedParents.length && { failedParents }),
-      sampled: preview, total: totals(), nextLink: paging?.url, nextGameOffset,
+      sampled: preview, total: totals(), nextLink: directoryNext, nextGameOffset,
       pageEndpoint: source.endpoint,
       discovery: describeCatalog(source, {
         catalogLinkPath: source._catalogLinkPath,
@@ -673,6 +720,7 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
   const products = detailed.products.map((product) => {
     if (product.image) product.image = supplierImageUrl(product.image, source.endpoint);
     if (product.gameImage) product.gameImage = supplierImageUrl(product.gameImage, source.endpoint);
+    if (product.sectionImage) product.sectionImage = supplierImageUrl(product.sectionImage, source.endpoint);
     return product;
   });
   if (
@@ -806,7 +854,7 @@ export async function readSource(
       metrics.requests++;
       return reader(...args);
     };
-    const reloadly = isReloadlyEndpoint(source.catalogEndpoint || source.endpoint);
+    const reloadly = !source.gamesEndpoint && isReloadlyEndpoint(source.catalogEndpoint || source.endpoint);
     jsonReader = reloadly
       ? count(jsonReader || ((url, headers) => requestPublicJson(url, { headers, resolver, signal })))
       : count(jsonReader || ((page, token) => requestSourceJson(page, token, resolver, signal, {
@@ -816,8 +864,12 @@ export async function readSource(
     if (reloadly) postReader = count(postReader || ((url, body, headers) =>
       requestPublicJson(url, { method: "POST", body, headers, resolver, signal })));
   }
-  if (source.catalogEndpoint) source = { ...source, endpoint: source.catalogEndpoint, catalogEndpoint: undefined };
-  if (!source._readingGameDetail && isBulkepinEndpoint(source.endpoint)) {
+  if (source.gamesEndpoint && !source._readingGameDetail) {
+    source = { ...source, endpoint: source.gamesEndpoint, _readingGameDirectory: true };
+  } else if (source.catalogEndpoint && !source._readingGameDetail) {
+    source = { ...source, endpoint: source.catalogEndpoint, catalogEndpoint: undefined };
+  }
+  if (!source._readingGameDetail && !source._readingGameDirectory && !source._docsProbe && isBulkepinEndpoint(source.endpoint)) {
     return readBulkepin(
       source,
       key,
@@ -826,7 +878,7 @@ export async function readSource(
       { signal, preview, wait, browse, allowPartial, discoveryCache },
     );
   }
-  if (!source._readingGameDetail && isReloadlyEndpoint(source.endpoint)) {
+  if (!source._readingGameDetail && !source._readingGameDirectory && !source._docsProbe && isReloadlyEndpoint(source.endpoint)) {
     return readReloadly(source, key, {
       postJson:
         postReader ||
@@ -854,34 +906,16 @@ export async function readSource(
       allowPartial,
     });
   }
-  const endpoint = new URL(source.endpoint);
-  if (
-    ["https://epinby.com", "https://www.epinby.com"].includes(
-      endpoint.origin,
-    ) &&
-    /^\/api\/v1(?:\/products)?\/?$/.test(endpoint.pathname)
-  ) {
-    endpoint.pathname = "/api/v1/products";
-    source = {
-      ...source,
-      endpoint: endpoint.href,
-      authType: "header",
-      headerName: "X-API-KEY",
-      pagination: {
-        ...source.pagination,
-        mode: "page",
-        parameter: "page",
-        sizeParameter: "per_page",
-        pageSize: 100,
-        start: 1,
-      },
-    };
+  if (!source._readingGameDetail && !source._readingGameDirectory && !source._docsProbe && isEpinbyEndpoint(source.endpoint)) {
+    return readEpinby(source, key, jsonReader ||
+      ((page, token) => requestSourceJson(page, token, resolver, signal)),
+    { signal, preview, wait, browse, allowPartial, discoveryCache });
   }
   source = { ...source, _allowPartial: allowPartial };
   const pause = wait || ((ms) => delay(ms, undefined, { signal }));
   const read = (page, token) =>
     readPage(page, token, resolver, signal, jsonReader, pause, preview, aiAssist, browse);
-  if (!source.pagination || source.pagination.mode === "none") {
+  if (source._readingGameDirectory || !source.pagination || source.pagination.mode === "none") {
     const previewSource = preview && continuation
       ? { ...source, endpoint: supplierLink(continuation.url, source.endpoint), _gameOffset: continuation.gameOffset }
       : source;

@@ -1541,6 +1541,20 @@ export function normalizeProductsDetailed(payload, source) {
         }
       }
     }
+    if (!product.parentExternalId &&
+        ["string", "number"].includes(typeof row.game_id) && String(row.game_id).trim()) {
+      product.parentExternalId = String(row.game_id).trim();
+    }
+    if (["string", "number"].includes(typeof row.category_id))
+      product.categoryExternalId ??= String(row.category_id);
+    if (typeof row.category === "string" && row.category.trim())
+      product.categoryName ??= row.category.trim();
+    if (isPlainObject(row.category)) {
+      if (!product.categoryName && typeof row.category.name === "string")
+        product.categoryName = row.category.name.trim();
+      if (row.category.id != null) product.categoryExternalId ??= String(row.category.id);
+      product.sectionImage = gameMedia(row.category).gameImage;
+    }
     if (row.$relationGame) {
       product.game = row.$relationGame.name;
       product.parentExternalId = row.$relationGame.id;
@@ -1549,6 +1563,7 @@ export function normalizeProductsDetailed(payload, source) {
     if (row.$relationSection) {
       product.categoryName = row.$relationSection.name;
       product.categoryExternalId = row.$relationSection.id;
+      product.sectionImage = gameMedia(row.$relationSection).gameImage ?? product.sectionImage;
     }
     if (source.autoDetect) {
       for (const [key, aliases] of Object.entries({

@@ -63,8 +63,9 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
 ];
 
 export const BULKEPIN_SECTION_NAMES: Record<string, string> = {
+  all: "الكل",
   topups: "شحن الألعاب",
-  giftcards: "بطاقات الهدايا",
+  giftcards: "البطاقات والقسائم",
   gamekeys: "مفاتيح الألعاب",
   manual: "خدمات",
   "steam-gift": "هدايا Steam",
@@ -102,6 +103,9 @@ export type CatalogRelation = {
 export type SourceDraft = {
   relations?: CatalogRelation[];
   catalogEndpoint?: string;
+  docsUrl?: string;
+  gamesEndpoint?: string;
+  detailQueryParam?: string;
   id: string;
   provider: ProviderId;
   name: string;
@@ -159,6 +163,7 @@ export type PreviewProduct = {
   game?: string;
   categoryName?: string;
   gameImage?: string;
+  sectionImage?: string;
   gameDescription?: string;
   platform?: string;
   deliveryType?: string;
@@ -177,7 +182,7 @@ export type PreviewProduct = {
 export type BrowseState = {
   kind: string;
   kinds: string[];
-  categories: { id: string; name: string; image?: string; offerCount?: number }[];
+  categories: { id: string; name: string; image?: string; offerCount?: number; sectionCount?: number; serviceType?: string }[];
   category: string;
   offset: number;
   nextOffset: number | null;
@@ -185,6 +190,25 @@ export type BrowseState = {
   total?: number;
   offerOffset: number;
   offerTotal: number;
+};
+
+export type SourceFocusField = keyof SourceMapping | "catalogEndpoint" | "docsUrl";
+
+export type DiscoveryLog = {
+  timestamp: string;
+  step: string;
+  endpoint: string;
+  status?: number;
+  outcome: string;
+  resolution?: string;
+  message: string;
+};
+
+export type DocsDiscovery = {
+  revision: string;
+  settings: Partial<SourceDraft>;
+  products: PreviewProduct[];
+  logs: DiscoveryLog[];
 };
 
 export type DiscoveredField = {

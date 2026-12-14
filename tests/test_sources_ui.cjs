@@ -274,6 +274,22 @@ async function run() {
         erp,
       };
     }
+    if (reqPath.startsWith('/src-2/preview') && method === 'POST') {
+      const next = reqPath.includes('pageToken=game-page-2');
+      return {
+        adapter: 'json', count: 1, nextPageToken: next ? undefined : 'game-page-2', pagePosition: Number(next),
+        products: [{ externalId: next ? 'p2' : 'p1', game: next ? 'Mobile Legends' : 'Free Fire',
+          name: 'Bundle', price: 4, currency: 'USD', gameImage: 'https://cdn.example/game.webp' }],
+      };
+    }
+    if (reqPath === '/src-2/import' && method === 'POST') {
+      return { ok: true, importedCount: 2, source: sources.find(item => item.id === 'src-2'), statuses };
+    }
+    if (reqPath === '/src-new/discover-docs' && method === 'POST') {
+      return { revision: 'test-revision', settings: { docsUrl: body.docsUrl, catalogEndpoint: 'https://custom-games.example/products' },
+        products: [{ externalId: 'sample', name: 'Sample offer', price: 2, currency: 'USD' }],
+        logs: [{ timestamp: '2026-12-14T10:00:00Z', endpoint: '/products', status: 200, message: 'وصل رد الكتالوج.' }] };
+    }
     if (reqPath === '/src-2' && method === 'DELETE') {
       sources = sources.filter((s) => s.id !== 'src-2');
       statuses = statuses.filter((s) => s.source_id !== 'src-2');
@@ -501,12 +517,29 @@ async function run() {
       closeImportBtn.click();
     });
 
+    const gameButton = ([...document.querySelectorAll('button')].filter(b =>
+      b.textContent.includes('تصفح واستيراد المنتجات')))[1];
+    const dialogButton = text => [...document.querySelectorAll('[role="dialog"] button')]
+      .find(button => button.textContent.includes(text));
+    await act(async () => { gameButton.click(); });
+    await act(async () => { dialogButton('تحديد كل الألعاب الظاهرة').click(); });
+    assert.ok(dialogButton('Free Fire ×'), 'whole games selected by title also appear in removable chips');
+    await act(async () => { dialogButton('الصفحة التالية').click(); });
+    assert.ok(dialogButton('Free Fire ×'), 'selected game survives page change');
+    await act(async () => { dialogButton('تحديد كل الألعاب الظاهرة').click(); });
+    assert.ok(dialogButton('Mobile Legends ×'));
+    await act(async () => { dialogButton('استيراد المحدد الآن').click(); });
+    const flatImport = requests.find(request => request.path === '/src-2/import');
+    assert.deepEqual(flatImport.body.categories.map(game => game.id), ['game:free fire', 'game:mobile legends']);
+    assert.equal(flatImport.body.placement.mode, 'auto_by_game');
+    await act(async () => { dialogButton('إغلاق').click(); });
+
     // 3. Delete Epinby platform via inline confirm
     const deleteBtns = [...document.querySelectorAll('button')].filter(
       (b) => b.textContent.trim() === 'حذف',
     );
     await act(async () => {
-      deleteBtns[1].click();
+      deleteBtns.find(button => button.closest("article").textContent.includes("Epinby")).click();
     });
     const confirmDeleteBtn = [...document.querySelectorAll('button')].find((b) =>
       b.textContent.includes('تأكيد الحذف'),
@@ -616,6 +649,19 @@ async function run() {
       (b) => b.textContent.trim() === 'إلغاء',
     );
     await act(async () => { closeAfterFocus.click(); });
+
+    await act(async () => { newBrowseBtn.click(); });
+    await act(async () => { dialogButton('حل المشكلة عبر رابط التوثيق (AI)').click(); });
+    const docsInput = document.querySelector('[data-focus-field="docsUrl"]');
+    assert.ok(docsInput.closest('details').open);
+    await act(async () => { setInputValue(docsInput, 'https://demo.example/docs'); });
+    await act(async () => { dialogButton('تحليل التوثيق واكتشاف المسارات').click(); });
+    assert.ok(document.querySelector('[aria-label="سجل التشخيص والتصحيح التلقائي"]'));
+    assert.ok(document.body.textContent.includes('Sample offer'));
+    await act(async () => { dialogButton('اعتماد وحفظ المسارات المكتشفة').click(); });
+    assert.ok(requests.some(request => request.body?.expectedRevision === 'test-revision' &&
+      request.body.catalogEndpoint === 'https://custom-games.example/products'));
+    await act(async () => { dialogButton('إلغاء').click(); });
 
     // 5. Switch to Comparison tab and verify statuses, ERP errors, currency/USD, and manual linking
     const comparisonTab = [...document.querySelectorAll('[role="tab"]')].find((b) =>

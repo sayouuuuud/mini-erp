@@ -68,6 +68,7 @@ test("detectMapping handles non-standard container names like games, offers, res
   assert.equal(products.length, 2);
   assert.deepEqual(products[0], {
     externalId: "g-1",
+    parentExternalId: "g-1",
     name: "PUBG Mobile 60 UC",
     price: 0.99,
     currency: "USD",

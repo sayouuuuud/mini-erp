@@ -1,3 +1,4 @@
+import { discoverSupplierDocs } from "./docs-discovery.mjs";
 import { isReloadlyEndpoint } from "./reloadly.mjs";
 import { isBulkepinEndpoint, readBulkepinOffer } from "./bulkepin.mjs";
 import { supplierImageUrl } from "./catalog-media.mjs";
@@ -21,12 +22,16 @@ export function createApp({
   covers,
   offerReader = readBulkepinOffer,
   ai,
+  docsDiscovery = discoverSupplierDocs,
 }) {
   const previewPages = new Map();
   const previews = new Map();
+  const previewDiscovery = new Map();
+  const activeDiscovery = new Set();
   const quoteThrottle = new Map();
   const activeQuotes = new Set();
   function cancelPreviews(id) {
+    previewDiscovery.delete(id);
     for (const controller of previews.get(id) || []) controller.abort();
   }
   return createServer(async (req, res) => {
@@ -130,6 +135,50 @@ export function createApp({
               return send(409, { error: "المصدر اتغير أثناء التحليل. أعد المحاولة." });
             return send(200, { proposal });
           } catch (error) { return send(502, { error: error.message }); }
+        }
+        const docsMatch = /^\/api\/sources\/([^/]+)\/(discover-docs|logs)$/.exec(url.pathname);
+        if (docsMatch) {
+          const source = store.get(decodeURIComponent(docsMatch[1]));
+          if (!source) return send(404, { error: "المصدر غير موجود." });
+          if (docsMatch[2] === "logs" && req.method === "GET")
+            return send(200, { logs: catalog.discoveryLogs(source.id) });
+          if (docsMatch[2] === "discover-docs" && req.method === "POST") {
+            if (activeDiscovery.has(source.id))
+              return send(409, { error: "تحليل توثيق المورد جارٍ بالفعل." });
+            let body = "";
+            for await (const chunk of req) {
+              body += chunk;
+              if (Buffer.byteLength(body) > 4096) return send(413, { error: "بيانات كبيرة." });
+            }
+            let docsUrl;
+            try { ({ docsUrl } = JSON.parse(body || "{}")); }
+            catch { return send(400, { error: "بيانات غير صالحة." }); }
+            if (activeDiscovery.has(source.id) || activeDiscovery.size >= 4)
+              return send(409, { error: "انتظر انتهاء تحليل التوثيق الجاري." });
+            const controller = new AbortController();
+            const onClose = () => controller.abort();
+            activeDiscovery.add(source.id);
+            res.once("close", onClose);
+            const logs = () => catalog.discoveryLogs(source.id);
+            try {
+              const result = await docsDiscovery({ ...source, docsUrl: docsUrl || source.docsUrl }, {
+                signal: controller.signal,
+                rank: ai?.status()?.enabled ? ai.rankDocs : undefined,
+                suggestMapping: ai?.status()?.enabled ? (page, payload, signal) => ai.suggest(page, payload, { signal }) : undefined,
+                log: entry => {
+                  if (store.get(source.id)?.revision === source.revision) catalog.addDiscoveryLog(source.id, entry);
+                },
+              });
+              if (store.get(source.id)?.revision !== source.revision)
+                return send(409, { error: "إعدادات المصدر اتغيرت أثناء التحليل. أعد المحاولة." });
+              return send(200, { ...result, logs: logs(), revision: source.revision });
+            } catch (error) {
+              return send(502, { error: error.message, logs: logs() });
+            } finally {
+              activeDiscovery.delete(source.id);
+              res.off("close", onClose);
+            }
+          }
         }
         const buildStatuses = () => {
           const states = new Map(
@@ -311,6 +360,7 @@ export function createApp({
                   : undefined,
               image: supplierImageUrl(item.image),
               gameImage: supplierImageUrl(item.gameImage),
+              sectionImage: supplierImageUrl(item.sectionImage),
               gameDescription: typeof item.gameDescription === "string"
                 ? item.gameDescription.slice(0, 2000) : undefined,
               stock:
@@ -551,6 +601,12 @@ export function createApp({
                 ? value
                 : undefined;
             };
+            let metadata = previewDiscovery.get(source.id);
+            if (metadata?.revision !== source.revision) {
+              if (previewDiscovery.size >= 100) previewDiscovery.delete(previewDiscovery.keys().next().value);
+              metadata = { revision: source.revision };
+              previewDiscovery.set(source.id, metadata);
+            }
             const {
               products,
               mapping,
@@ -571,6 +627,7 @@ export function createApp({
               preview: true,
               signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
               continuation: navigation?.continuation,
+              discoveryCache: metadata,
               browse: {
                 gamesFirst: url.searchParams.get("view") === "games",
                 kind: (url.searchParams.get("kind") || "").slice(0, 30),

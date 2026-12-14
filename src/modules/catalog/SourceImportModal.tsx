@@ -22,7 +22,7 @@ import {
   type PreviewProduct,
   type PreviewResponse,
   type SavedSource,
-  type SourceMapping,
+  type SourceFocusField,
   type SourceStatus,
 } from "./sourceTypes";
 
@@ -31,7 +31,7 @@ interface SourceImportModalProps {
   source: SavedSource | null;
   rateUSD_EGP?: number | null;
   onClose: () => void;
-  onReviewSource?: (focusField?: keyof SourceMapping | "catalogEndpoint") => void;
+  onReviewSource?: (focusField?: SourceFocusField) => void;
   onImported: (result: {
     source: SavedSource;
     statuses?: SourceStatus[];
@@ -106,7 +106,7 @@ export function SourceImportModal({
   }, [browse]);
 
   async function loadPreview(
-    filters: Record<string, string | number> = {},
+    filters: Record<string, string | number | undefined> = {},
     history: string[] = [],
   ) {
     if (!source) return;
@@ -143,6 +143,15 @@ export function SourceImportModal({
       }
     }
   }
+
+  useEffect(() => {
+    if (!isOpen || preview?.adapter !== "epinby" || !browse || searchInput.trim() === browse.search)
+      return;
+    const timeout = setTimeout(() => void loadPreview({
+      kind: browse.kind, search: searchInput.trim(), offset: 0,
+    }), 300);
+    return () => clearTimeout(timeout);
+  }, [isOpen, preview?.adapter, browse?.kind, browse?.search, searchInput]);
 
   function cancelPreview() {
     previewRequest.current?.abort();
@@ -194,7 +203,7 @@ export function SourceImportModal({
     if (
       scopeMode === "all" ||
       scopeMode === "kind" ||
-      selectedCategories.size > 1
+      selectedCategories.size > 0
     ) {
       setPlacementMode("auto_by_game");
     }
@@ -233,15 +242,15 @@ export function SourceImportModal({
     });
   }
 
-  function toggleAllVisibleCategories() {
-    if (!browse?.categories.length) return;
+  function toggleAllVisibleCategories(categories: { id: string; name: string }[]) {
+    if (!categories.length) return;
     setScopeMode("selective");
-    const allSelected = browse.categories.every((c) =>
+    const allSelected = categories.every((c) =>
       selectedCategories.has(c.id),
     );
     setSelectedCategories((prev) => {
       const next = new Map(prev);
-      for (const cat of browse.categories) {
+      for (const cat of categories) {
         if (allSelected) next.delete(cat.id);
         else next.set(cat.id, { id: cat.id, name: cat.name });
       }
@@ -390,7 +399,9 @@ export function SourceImportModal({
   }
 
   const pageProducts = preview?.products || [];
-  const gameKey = (product: PreviewProduct) => product.parentExternalId || product.game || "";
+  const gameKey = (product: PreviewProduct) => product.parentExternalId || (product.game
+    ? "game:" + product.game.normalize("NFKC").trim().toLocaleLowerCase("en").replace(/\s+/g, " ")
+    : "");
   const visibleProducts = openedGame ? pageProducts.filter(product => gameKey(product) === openedGame) : pageProducts;
   const showOffers = browse ? Boolean(browse.category) : Boolean(openedGame) || pageProducts.some(product => !gameKey(product));
   const activeCategoryChecked =
@@ -407,9 +418,10 @@ export function SourceImportModal({
     const map = new Map<string, { id: string; name: string }>();
     if (browse) return map;
     for (const p of visibleProducts) {
-      if (p.parentExternalId && !map.has(p.parentExternalId)) {
-        map.set(p.parentExternalId, {
-          id: p.parentExternalId,
+      const id = gameKey(p);
+      if (id && !map.has(id)) {
+        map.set(id, {
+          id,
           name: p.game || p.name.split(" — ")[0] || p.name,
         });
       }
@@ -476,7 +488,7 @@ export function SourceImportModal({
     };
   }, [erpGames, placementMode, currentGame, newSectionInExisting, targetSectionId, customGameName, customSectionName, selectedCategories, selectedMap, scopeMode, review]);
 
-  function reviewActionFor(reason: string): { label: string; field: keyof SourceMapping | "catalogEndpoint" } {
+  function reviewActionFor(reason: string): { label: string; field: SourceFocusField } {
     if (reason === "parent_summary") return { label: "أضف رابط التفاصيل", field: "catalogEndpoint" };
     if (reason === "invalid_cost") return { label: "حدد حقل التكلفة", field: "price" };
     if (reason === "missing_name") return { label: "حدد حقل الاسم", field: "name" };
@@ -512,7 +524,7 @@ export function SourceImportModal({
               >
                 اختيار ألعاب أو باقات محددة
               </button>
-              {browse?.kind && (
+              {browse?.kind && browse.kind !== "all" && (
                 <button
                   type="button"
                   disabled={importing}
@@ -552,6 +564,20 @@ export function SourceImportModal({
           )}
         </div>
 
+        {selectedCategories.size > 0 && scopeMode === "selective" && (
+          <section aria-label="الألعاب المحددة" className="sticky top-0 z-10 space-y-2 rounded-xl border bg-white p-2 dark:bg-zinc-900">
+            <p className="text-xs font-bold">الألعاب المحددة ({selectedCategories.size})</p>
+            <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+              {[...selectedCategories.values()].map(game => (
+                <button key={game.id} type="button" onClick={() => toggleCategory(game)}
+                  aria-label={"إزالة " + game.name} className="rounded-full bg-orange-500/15 px-2 py-1 text-xs">
+                  {game.name} ×
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Top Controls: Bulkepin Kinds + Search */}
         <div className="space-y-3 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3">
           {browse && browse.kinds.length > 1 && (
@@ -571,6 +597,7 @@ export function SourceImportModal({
                     disabled={loading}
                     onClick={() => {
                       setSearchInput("");
+                      if (kind === "all" && scopeMode === "kind") setScopeMode("selective");
                       void loadPreview({ kind, offset: 0 });
                     }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
@@ -643,6 +670,14 @@ export function SourceImportModal({
           </div>
         )}
 
+        {onReviewSource && Boolean(error || review?.examples.length ||
+          browse?.categories.some(game => !game.image) || (!browse && pageProducts.length > 0 &&
+            pageProducts.every(product => !product.gameImage && !product.image))) && (
+          <Button type="button" size="sm" variant="outline" onClick={() => onReviewSource("docsUrl")}>
+            حل المشكلة عبر رابط التوثيق (AI)
+          </Button>
+        )}
+
         {!!review?.examples.length && (
           <section className="space-y-2 rounded-xl border border-amber-400/60 p-3" aria-label="مراجعة الباقات المستبعدة">
             <p className="text-sm font-bold">باقات تحتاج مراجعة</p>
@@ -712,7 +747,7 @@ export function SourceImportModal({
                   <button
                     type="button"
                     disabled={!browse.categories.length}
-                    onClick={toggleAllVisibleCategories}
+                    onClick={() => toggleAllVisibleCategories(browse.categories)}
                     className="text-orange-600 dark:text-orange-400 font-bold hover:underline cursor-pointer disabled:opacity-40"
                   >
                     {allVisibleCategoriesChecked
@@ -766,20 +801,17 @@ export function SourceImportModal({
                               : ""
                           }`}
                         >
-                          {cat.image ? (
-                            <img
-                              src={cat.image}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="w-7 h-7 rounded-lg object-cover shrink-0"
-                            />
-                          ) : (
-                            <Package className="w-4 h-4 text-zinc-400 shrink-0" />
-                          )}
-                          <span className="truncate">{cat.name}</span>
-                          {cat.offerCount !== undefined && (
-                            <span className="text-[10px] text-zinc-500 shrink-0">({cat.offerCount} باقة)</span>
-                          )}
+                          <SupplierArtwork image={cat.image} />
+                          <span className="min-w-0">
+                            <span className="block truncate">{cat.name}</span>
+                            <span className="block truncate text-[10px] text-zinc-500">
+                              {[
+                                cat.sectionCount === undefined ? null : cat.sectionCount + " أقسام",
+                                cat.offerCount === undefined ? null : "(" + cat.offerCount + " باقة)",
+                                cat.serviceType && BULKEPIN_SECTION_NAMES[cat.serviceType],
+                              ].filter(Boolean).join(" · ")}
+                            </span>
+                          </span>
                         </button>
                         {catChecked && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500 text-white shrink-0">
@@ -832,31 +864,54 @@ export function SourceImportModal({
             )}
 
             {!browse && !openedGame && visibleGames.size > 0 && (
-              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label="أغلفة الألعاب">
-                {[...visibleGames].map(([key, { product, count }]) => (
-                  <li key={key} className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
-                    <button type="button" className="flex w-full min-w-0 items-center gap-2 text-right"
-                      onClick={() => setOpenedGame(key)}>
-                      <SupplierArtwork image={product.gameImage} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-bold">{product.game || product.name}</span>
-                        <span className="block truncate text-xs text-zinc-500">
-                          {[product.categoryName, `${count} باقة متاحة`].filter(Boolean).join(" · ")}
+              <section className="space-y-2" aria-label="أغلفة الألعاب">
+                <Button type="button" size="sm" variant="outline" disabled={scopeMode !== "selective"}
+                  onClick={() => toggleAllVisibleCategories([...visibleParentEntries.values()])}>
+                  {[...visibleGames.keys()].every(id => selectedCategories.has(id))
+                    ? "إلغاء كل الظاهر" : "تحديد كل الألعاب الظاهرة"}
+                </Button>
+                <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {[...visibleGames].map(([key, { product, count }]) => (
+                    <li key={key} className={"rounded-lg border p-2 " + (selectedCategories.has(key)
+                      ? "border-orange-500 bg-orange-500/10" : "border-zinc-200 dark:border-zinc-800")}>
+                      <button type="button" className="flex w-full min-w-0 items-center gap-2 text-right"
+                        onClick={() => setOpenedGame(key)}>
+                        <SupplierArtwork image={product.gameImage || product.sectionImage || product.image} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-bold">{product.game || product.name}</span>
+                          <span className="block truncate text-xs text-zinc-500">{count} باقة في الصفحة</span>
                         </span>
-                      </span>
-                    </button>
-                    {product.parentExternalId && (
+                      </button>
                       <label className="mt-2 flex items-center gap-2 text-xs">
-                        <input type="checkbox" checked={selectedCategories.has(product.parentExternalId)}
+                        <input type="checkbox" checked={selectedCategories.has(key) || scopeMode === "all"}
                           disabled={scopeMode !== "selective"} onChange={() => toggleCategory({
-                            id: product.parentExternalId!, name: product.game || product.name,
+                            id: key, name: product.game || product.name,
                           })} />
                         اختيار اللعبة كاملة
+                        {selectedCategories.has(key) && <span className="rounded bg-orange-500 px-1 text-white">كاملة</span>}
                       </label>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {!browse && !showOffers && (preview.nextPageToken || pageHistory.length > 0 || preview.page) && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" size="sm" variant="outline"
+                  disabled={loading || (!pageHistory.length && preview.page?.previous == null)}
+                  onClick={() => {
+                    const history = pageHistory.slice(0, -1);
+                    void loadPreview({ search: searchInput.trim(), pageToken: history.at(-1),
+                      offset: preview.page?.previous ?? undefined }, history);
+                  }}>الصفحة السابقة</Button>
+                <Button type="button" size="sm" variant="outline"
+                  disabled={loading || (!preview.nextPageToken && preview.page?.next == null)}
+                  onClick={() => {
+                    const token = preview.nextPageToken;
+                    void loadPreview({ search: searchInput.trim(), pageToken: token,
+                      offset: preview.page?.next ?? undefined }, token ? [...pageHistory, token] : []);
+                  }}>الصفحة التالية</Button>
+              </div>
             )}
             {browse && !browse.kind && (preview.nextPageToken || pageHistory.length > 0) && (
               <div className="flex flex-wrap items-center gap-2">
@@ -984,8 +1039,7 @@ export function SourceImportModal({
                         const coveredByWhole =
                           scopeMode !== "selective" ||
                           activeCategoryChecked ||
-                          (!!product.parentExternalId &&
-                            selectedCategories.has(product.parentExternalId));
+                          (!!gameKey(product) && selectedCategories.has(gameKey(product)));
                         const checked =
                           coveredByWhole || selectedMap.has(product.externalId);
                         const estEgp =

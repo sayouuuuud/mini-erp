@@ -8,6 +8,7 @@ import {
   randomUUID,
 } from "node:crypto";
 import { detectProvider, validateSource } from "./connectors.mjs";
+import { isEpinbyEndpoint } from "./epinby.mjs";
 
 export function createSourceStore(file, secret) {
   const encryptionKey = Buffer.from(secret || "", "hex");
@@ -20,6 +21,15 @@ export function createSourceStore(file, secret) {
   db.exec(
     "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, config TEXT NOT NULL, encrypted_key TEXT NOT NULL, updated_at TEXT NOT NULL)",
   );
+  const repairEpinby = db.prepare("UPDATE sources SET config=? WHERE id=?");
+  for (const row of db.prepare("SELECT id, config FROM sources WHERE encrypted_key <> ''").all()) {
+    const config = JSON.parse(row.config);
+    if (isEpinbyEndpoint(config.endpoint) && !config.gamesEndpoint &&
+        (!config.catalogEndpoint || isEpinbyEndpoint(config.catalogEndpoint)) &&
+        (config.provider !== "epinby" || config.authType !== "header" || config.headerName !== "X-API-KEY")) {
+      repairEpinby.run(JSON.stringify({ ...config, provider: "epinby", authType: "header", headerName: "X-API-KEY" }), row.id);
+    }
+  }
   const encrypt = (value) => {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", encryptionKey, iv);
@@ -98,10 +108,14 @@ export function createSourceStore(file, secret) {
         throw new Error("رقم المصدر غير صالح.");
       const previous = this.get(id);
       if (input.id && !previous) throw new Error("المصدر غير موجود.");
+      if (input.expectedRevision && previous?.revision !== input.expectedRevision)
+        throw new Error("المصدر اتغير بعد اختبار المسارات. حلل التوثيق مرة أخرى.");
       // Credentials belong to one endpoint. Changing it requires a new key.
       const sameEndpoint = previous?.endpoint === config.endpoint;
       const sameCatalog = sameEndpoint &&
         previous?.catalogEndpoint === config.catalogEndpoint &&
+        previous?.gamesEndpoint === config.gamesEndpoint &&
+        previous?.detailQueryParam === config.detailQueryParam &&
         previous?.provider === config.provider &&
         previous?.autoDetect === config.autoDetect &&
         previous?.currency === config.currency &&

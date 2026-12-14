@@ -23,7 +23,7 @@ function resolveGroupPlacement(group) {
       group.game || group.name?.split(" — ")[0] || DEFAULT_GAME_NAME,
     ).trim();
     const sectionLabel =
-      SERVICE_LABELS[group.serviceType || ""] || group.categoryName || "باقات الموردين";
+      group.categoryName?.trim() || SERVICE_LABELS[group.serviceType || ""] || "باقات الموردين";
     const gameHash = createHash("sha256")
       .update(gameLabel.toLocaleLowerCase("en"))
       .digest("hex")
@@ -79,6 +79,7 @@ export function collectTreeMediaHashes(tree) {
     extract(game?.image);
     extract(game?.supplierImage?.url);
     extract(game?.supplierImageSuggestion?.url);
+    for (const section of game?.sections || []) extract(section.image);
     for (const product of game?.products || []) {
       extract(product?.image);
     }
@@ -279,6 +280,18 @@ export function buildErpCatalog(
       continue;
     }
     const best = group.best;
+    if (group.placement?.gameId === "__auto_by_game__" &&
+        (!target.section.image || target.section.image === target.section.supplierImage)) {
+      const artwork = [best, ...(group.offers || [])].find(offer =>
+        offer.mediaCurrent !== false && gameLabel(offer.categoryName) === gameLabel(target.section.name) &&
+        (offer.cachedSectionImage || offer.sectionImage));
+      const sectionImage = /^\/supplier-media\/[a-f0-9]{64}\.webp$/.test(artwork?.cachedSectionImage || "")
+        ? artwork.cachedSectionImage : supplierImageUrl(artwork?.sectionImage);
+      if (sectionImage) {
+        target.section.image = sectionImage;
+        target.section.supplierImage = sectionImage;
+      }
+    }
     product.costUSD = best.usdPrice;
     product.supplierSourceId = best.sourceId;
     product.supplierExternalId = best.externalId;

@@ -46,6 +46,9 @@ export function matchesSelectedId(selectedIds, product) {
     (!!product.legacyExternalId && selectedIds.includes(product.legacyExternalId)) ||
     (!!product.parentExternalId &&
       selectedIds.includes(product.parentExternalId)) ||
+    (typeof product.parentExternalId === "string" && product.parentExternalId.startsWith("catalog:game:") &&
+      selectedIds.includes(product.legacyParentExternalId)) ||
+    (!!product.game && selectedIds.includes(`game:${normalizedText(product.game)}`)) ||
     (!!product.serviceType && selectedIds.includes(`${product.serviceType}:*`))
   );
 }
@@ -67,7 +70,26 @@ export function createCatalogStore(store) {
   db.exec("CREATE TABLE IF NOT EXISTS supplier_group_ids (identity TEXT PRIMARY KEY, stable_id TEXT NOT NULL)");
   db.exec("CREATE TABLE IF NOT EXISTS supplier_game_aliases (alias TEXT PRIMARY KEY, canonical TEXT NOT NULL)");
   db.exec("CREATE TABLE IF NOT EXISTS supplier_sync_runs (source_id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+  db.exec("CREATE TABLE IF NOT EXISTS supplier_discovery_logs (id INTEGER PRIMARY KEY, source_id TEXT NOT NULL, data TEXT NOT NULL)");
+  db.exec("CREATE INDEX IF NOT EXISTS supplier_discovery_logs_source ON supplier_discovery_logs(source_id, id)");
   return {
+    addDiscoveryLog(sourceId, entry) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        db.prepare("INSERT INTO supplier_discovery_logs (source_id,data) VALUES (?,?)")
+          .run(sourceId, JSON.stringify(entry));
+        db.prepare("DELETE FROM supplier_discovery_logs WHERE source_id=? AND id NOT IN " +
+          "(SELECT id FROM supplier_discovery_logs WHERE source_id=? ORDER BY id DESC LIMIT 50)").run(sourceId, sourceId);
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    discoveryLogs(sourceId) {
+      return db.prepare("SELECT data FROM supplier_discovery_logs WHERE source_id=? ORDER BY id DESC LIMIT 50")
+        .all(sourceId).map(row => JSON.parse(row.data));
+    },
     recordRun(source, metrics) {
       if (store.get(source.id)?.revision !== source.revision) return;
       db.prepare("INSERT OR REPLACE INTO supplier_sync_runs VALUES (?, ?)").run(source.id, JSON.stringify(metrics));
@@ -114,7 +136,7 @@ export function createCatalogStore(store) {
       for (const row of db.prepare("SELECT data FROM supplier_offers").all()) {
         try {
           const parsed = JSON.parse(row.data);
-          for (const field of [parsed.cachedGameImage, parsed.gameImage, parsed.image]) {
+          for (const field of [parsed.cachedGameImage, parsed.cachedSectionImage, parsed.gameImage, parsed.image]) {
             const match = /^\/supplier-media\/([a-f0-9]{64})\.webp$/.exec(field || "");
             if (match) hashes.add(match[1]);
           }
@@ -139,6 +161,7 @@ export function createCatalogStore(store) {
       }
     },
     removeSource(sourceId) {
+      db.prepare("DELETE FROM supplier_discovery_logs WHERE source_id=?").run(sourceId);
       db.exec("BEGIN IMMEDIATE");
       try {
         db.prepare("DELETE FROM supplier_offers WHERE source_id=?").run(
@@ -411,6 +434,7 @@ export function createCatalogStore(store) {
           (product.parentExternalId
             ? placements.get(`${row.source_id}\0${product.parentExternalId}`)
             : undefined) ||
+          (product.game ? placements.get(`${row.source_id}\0game:${normalizedText(product.game)}`) : undefined) ||
           (product.serviceType
             ? placements.get(`${row.source_id}\0${product.serviceType}:*`)
             : undefined) ||
@@ -493,12 +517,14 @@ export function createCatalogStore(store) {
         if (resolvedPlacement && !group.placement) {
           group.placement = resolvedPlacement;
         }
+        group.categoryName ??= offer.categoryName;
         group.offers.push(offer);
         const previousWinner = winners.get(group.id);
         const preferredTie = group.best && offer.usdPrice === group.best.usdPrice &&
           offer.sourceId === previousWinner?.source_id && offer.externalId === previousWinner?.external_id;
         if (eligible && (!group.best || offer.usdPrice < group.best.usdPrice || preferredTie)) {
           group.best = offer;
+
           if (resolvedPlacement) {
             group.placement = resolvedPlacement;
           }

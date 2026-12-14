@@ -26,28 +26,24 @@ const source = {
     price: "pricing.cost",
   },
 };
-test("Epinby base URLs use the documented catalog path and key header", async () => {
-  const config = validateSource({ endpoint: "https://epinby.com/api/v1" });
-  const result = await readSource(config, "example-key", undefined, {
-    preview: true,
-    browse: { offset: 2 },
-    jsonReader: async (effective, key) => {
-      assert.equal(
-        effective.endpoint,
-        "https://epinby.com/api/v1/products?page=2&per_page=100",
-      );
-      assert.equal(effective.headerName, "X-API-KEY");
-      assert.equal(key, "example-key");
-      return {
-        success: true,
-        data: [{ id: 101, name: "Product", price: "2.35" }],
-        meta: { total: 101, current_page: 2, per_page: 100, last_page: 2 },
-      };
+test("Epinby base URLs use the documented games and products routes with the key header", async () => {
+  const source = validateSource({ endpoint: "https://epinby.com/api/v1", authType: "bearer" });
+  const endpoints = [];
+  const result = await readSource(source, "key-fixture", undefined, {
+    preview: true, wait: async () => {},
+    jsonReader: async (request, key) => {
+      endpoints.push(request.endpoint);
+      assert.equal(request.authType, "header");
+      assert.equal(request.headerName, "X-API-KEY");
+      assert.equal(key, "key-fixture");
+      return endpoints.length === 1
+        ? { success: true, data: [{ id: 1, name: "Game", type: "TOPUP" }] }
+        : { success: true, data: [{ id: 8, game_id: 1, name: "Pack", price: "2.25", currency: "USD" }],
+            meta: { current_page: 1, last_page: 1, total: 1 } };
     },
   });
-  assert.equal(result.products[0].price, 2.35);
-  assert.equal(result.page.previous, 1);
-  assert.equal(result.page.next, null);
+  assert.deepEqual(endpoints, ["https://epinby.com/api/v1/games", "https://epinby.com/api/v1/products?game_id=1&page=1&per_page=100"]);
+  assert.equal(result.products[0].price, 2.25);
 });
 
 test("the generic reader follows advertised skip and limit or rejects a partial feed", async () => {

@@ -145,20 +145,26 @@ export function createSupplierCovers(database, { fetchImage = fetchRaster, now =
       return deleted;
     },
     async prepare(products, signal) {
-      const budget = AbortSignal.any([signal, AbortSignal.timeout(7500)]);
-      const urls = [...new Set(products.map(product => product.gameImage).filter(Boolean))];
+      const budget = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
+      const urls = [...new Set(products.flatMap(product => [product.gameImage, product.sectionImage]).filter(Boolean))];
       const saved = new Map();
       let index = 0;
-      await Promise.all(Array.from({ length: Math.min(urls.length, 4) }, async () => {
+      await Promise.all(Array.from({ length: Math.min(urls.length, 8) }, async () => {
         while (!budget.aborted && index < urls.length) {
           const url = urls[index++];
           const local = await resolve(url, budget);
           if (local) saved.set(url, local);
         }
       }));
-      return products.map(({ gameImage, ...product }) => ({
+      return products.map(({ gameImage, sectionImage, ...product }) => ({
         ...product,
-        ...(saved.has(gameImage) && { cachedGameImage: saved.get(gameImage) }),
+        ...(saved.has(gameImage)
+          ? { cachedGameImage: saved.get(gameImage) }
+          : { gameImage: supplierImageUrl(gameImage) }),
+        ...(saved.has(sectionImage)
+          ? { cachedSectionImage: saved.get(sectionImage),
+              ...(product.image === sectionImage && { image: saved.get(sectionImage) }) }
+          : { sectionImage: supplierImageUrl(sectionImage) }),
       }));
     },
   };

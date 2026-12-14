@@ -16,6 +16,9 @@ import {
   detectProviderFromUrl,
   type DiscoveredContainer,
   type DiscoveredField,
+  type DiscoveryLog,
+  type DocsDiscovery,
+  type SourceFocusField,
   type PreviewProduct,
   type PreviewResponse,
   type ProviderId,
@@ -94,7 +97,7 @@ const MAPPING_FIELD_LABELS: {
 interface SourceConfigModalProps {
   isOpen: boolean;
   editingSource: SavedSource | null;
-  focusField?: keyof SourceMapping | "catalogEndpoint";
+  focusField?: SourceFocusField;
   onClose: () => void;
   onSaved: (
     source: SavedSource,
@@ -121,6 +124,9 @@ export function SourceConfigModal({
   const [aiAliases, setAiAliases] = useState<{ alias: string; canonical: string; reason?: string; approved?: boolean }[]>([]);
 
   const [error, setError] = useState("");
+  const [docsProposal, setDocsProposal] = useState<DocsDiscovery>();
+  const [docsLogs, setDocsLogs] = useState<DiscoveryLog[]>([]);
+  const [docsBusy, setDocsBusy] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [discoveredFields, setDiscoveredFields] = useState<DiscoveredField[]>(
     [],
@@ -141,6 +147,8 @@ export function SourceConfigModal({
   useEffect(() => {
     if (!isOpen) return;
     setAiPreview([]);
+    setDocsProposal(undefined);
+    setDocsLogs([]);
     setAiAliases([]);
     setError("");
     setSavedNotice(null);
@@ -159,7 +167,7 @@ export function SourceConfigModal({
         reloadlyEnv: isSandbox ? "sandbox" : "production",
         pagination: { ...base.pagination, ...editingSource.pagination },
         mapping: { ...base.mapping, ...editingSource.mapping },
-        autoDetect: focusField && focusField !== "catalogEndpoint" ? false : editingSource.autoDetect,
+        autoDetect: focusField && focusField !== "catalogEndpoint" && focusField !== "docsUrl" ? false : editingSource.autoDetect,
         apiKey: "",
         clientId: "",
         clientSecret: "",
@@ -219,6 +227,46 @@ export function SourceConfigModal({
     }
   }
 
+  async function inspectDocs() {
+    if (!draft.id || !draft.docsUrl?.trim()) return;
+    setDocsBusy(true);
+    setDocsProposal(undefined);
+    setError("");
+    try {
+      const proposal = await sourceRequest("/" + encodeURIComponent(draft.id) + "/discover-docs", {
+        method: "POST", body: JSON.stringify({ docsUrl: draft.docsUrl.trim() }),
+      });
+      setDocsProposal(proposal);
+      setDocsLogs(proposal.logs);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تحليل التوثيق.");
+      setDocsLogs((cause as { logs?: DiscoveryLog[] })?.logs ?? []);
+    } finally {
+      setDocsBusy(false);
+    }
+  }
+
+  async function adoptDocs() {
+    if (!docsProposal) return;
+    setDocsBusy(true);
+    setError("");
+    try {
+      const applied = { ...draft, ...docsProposal.settings };
+      const data = await sourceRequest("", {
+        method: "POST",
+        body: JSON.stringify({ ...applied, expectedRevision: docsProposal.revision }),
+      });
+      setDraft({ ...applied, apiKey: "" });
+      setDocsProposal(undefined);
+      setSavedNotice({ source: data.source, testedOk: true, message: "تم اعتماد مسارات الكتالوج المختبرة." });
+      onSaved(data.source, data.statuses, false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر اعتماد المسارات.");
+    } finally {
+      setDocsBusy(false);
+    }
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -249,6 +297,9 @@ export function SourceConfigModal({
           "منصة منتجات",
         endpoint: draft.endpoint.trim(),
         catalogEndpoint: draft.catalogEndpoint?.trim(),
+        docsUrl: draft.docsUrl?.trim(),
+        gamesEndpoint: draft.gamesEndpoint?.trim(),
+        detailQueryParam: draft.detailQueryParam?.trim(),
         authType: draft.authType,
         headerName: draft.headerName,
         apiKey: apiKeyToSend,
@@ -763,6 +814,82 @@ export function SourceConfigModal({
               </details>
             </div>
           )}
+
+          <details open={focusField === "docsUrl" || undefined}
+            className="space-y-3 rounded-xl border border-zinc-200 p-3.5 dark:border-zinc-800">
+            <summary className="cursor-pointer text-sm font-bold">توثيق المورد ومسارات الكتالوج</summary>
+            <label className="block text-xs">
+              رابط التوثيق (اختياري لاكتشاف المسار الصحيح تلقائيًا)
+              <input data-focus-field="docsUrl" type="url" dir="ltr" maxLength={2048} className={inputClass}
+                value={draft.docsUrl || ""} onChange={event => {
+                  setDraft({ ...draft, docsUrl: event.target.value });
+                  setDocsProposal(undefined);
+                }} />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" loading={docsBusy}
+                disabled={busy || !draft.id || !draft.docsUrl?.trim()} onClick={() => void inspectDocs()}>
+                تحليل التوثيق واكتشاف المسارات (AI)
+              </Button>
+              {draft.id && <Button type="button" size="sm" variant="outline" disabled={docsBusy}
+                onClick={async () => {
+                  try {
+                    const data = await sourceRequest("/" + encodeURIComponent(draft.id) + "/logs");
+                    setDocsLogs(data.logs);
+                  } catch (cause) {
+                    setError(cause instanceof Error ? cause.message : "تعذر تحميل سجل التشخيص.");
+                  }
+                }}>عرض سجل التشخيص</Button>}
+            </div>
+            {!draft.id && <p className="text-xs text-zinc-500">احفظ إعدادات المصدر أولًا لتجربة المسارات بالمفتاح المحفوظ.</p>}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="text-xs">
+                رابط قائمة الألعاب
+                <input dir="ltr" maxLength={2048} className={inputClass} value={draft.gamesEndpoint || ""}
+                  onChange={event => setDraft({ ...draft, gamesEndpoint: event.target.value })} />
+              </label>
+              <label className="text-xs">
+                معامل ربط الباقات باللعبة
+                <input dir="ltr" maxLength={64} placeholder="game_id" className={inputClass} value={draft.detailQueryParam || ""}
+                  onChange={event => setDraft({ ...draft, detailQueryParam: event.target.value })} />
+              </label>
+              {(draft.provider !== "custom" || !advancedOpen) && <label className="text-xs sm:col-span-2">
+                رابط قائمة الباقات
+                <input dir="ltr" maxLength={2048} className={inputClass} value={draft.catalogEndpoint || ""}
+                  onChange={event => setDraft({ ...draft, catalogEndpoint: event.target.value })} />
+              </label>}
+            </div>
+            {docsProposal && (
+              <section className="space-y-2 rounded-lg border p-2 text-xs" aria-label="معاينة المسارات المكتشفة">
+                {[docsProposal.settings.gamesEndpoint, docsProposal.settings.catalogEndpoint].filter(Boolean).map(endpoint => (
+                  <p key={endpoint} dir="ltr" className="break-all text-left">{endpoint}</p>
+                ))}
+                {docsProposal.products.map(product => (
+                  <div key={product.externalId} className="flex items-center gap-2">
+                    {(product.image || product.gameImage) && <img src={product.image || product.gameImage} alt=""
+                      referrerPolicy="no-referrer" className="h-8 w-8 rounded object-cover" />}
+                    <span>{product.name} · {product.price} {product.currency}</span>
+                  </div>
+                ))}
+                <Button type="button" size="sm" loading={docsBusy} disabled={busy} onClick={() => void adoptDocs()}>
+                  اعتماد وحفظ المسارات المكتشفة
+                </Button>
+              </section>
+            )}
+            {docsLogs.length > 0 && (
+              <section className="space-y-2 rounded-lg border p-2 text-xs" aria-label="سجل التشخيص والتصحيح التلقائي">
+                <p className="font-bold">سجل التشخيص والتصحيح التلقائي</p>
+                <ul className="max-h-40 space-y-1 overflow-y-auto">
+                  {docsLogs.map((entry, index) => (
+                    <li key={entry.timestamp + index} className="break-all">
+                      <time>{new Date(entry.timestamp).toLocaleString("ar-EG")}</time>{" · "}
+                      <code dir="ltr">{entry.endpoint}</code>{entry.status ? " · HTTP " + entry.status : ""}{" · "}{entry.message}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </details>
 
           <div className="rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
