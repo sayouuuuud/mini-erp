@@ -46,35 +46,41 @@ function indexGames(rows, base) {
 
 function normalizeOffer(row, games, base, source) {
   const id = idOf(row.id);
-  const game = games.get(idOf(row.game_id));
+  const gameId = idOf(row.game_id);
+  const game = games.get(gameId);
+  const serviceType = game?.kind || kinds[row.type];
   const sectionId = idOf(row.category_id);
   const section = game?.sections.get(sectionId);
   const name = typeof row.name === "string" ? row.name.trim() : "";
   const price = parsePriceValue(row.price);
   const currency = String(row.currency ?? source.currency ?? "USD").toUpperCase();
-  if (!id || !game || !name || !Number.isFinite(price) || price <= 0 || !/^[A-Z]{3}$/.test(currency))
+  if (!id || !serviceType || !name || !Number.isFinite(price) || price <= 0 || !/^[A-Z]{3}$/.test(currency))
     return null;
+  const categoryName = section?.name ?? (typeof row.category === "string" ? row.category.trim() : row.category?.name);
+  const gameName = game?.name || (typeof row.game === "string" ? row.game.trim() : "") ||
+    categoryName || (serviceType === "giftcards" ? "بطاقات Epinby" : "شحن Epinby");
   const sectionImage = section?.image || supplierImageUrl(row.category?.image, base);
   const stock = parseStockValue(row.stock_count);
   const stockStatus = String(row.stock_status || "").toUpperCase();
   const available = ["INFINITE", "IN_STOCK"].includes(stockStatus)
-    ? true : stockStatus === "OUT_OF_STOCK" ? false : undefined;
+    ? true : stockStatus === "OUT_OF_STOCK" ? false
+      : stockStatus === "FINITE" && stock !== undefined ? stock > 0 : undefined;
   return {
     externalId: offerPrefix + id,
     legacyExternalId: id,
     name,
     price,
     currency,
-    game: game.name,
-    parentExternalId: gamePrefix + game.id,
-    gameImage: game.image,
-    gameDescription: game.description,
+    game: gameName,
+    parentExternalId: gameId ? gamePrefix + gameId : undefined,
+    gameImage: game?.image,
+    gameDescription: game?.description,
     categoryExternalId: sectionId ? "epinby:section:" + sectionId : undefined,
-    categoryName: section?.name ?? (typeof row.category === "string" ? row.category.trim() : undefined),
+    categoryName,
     sectionImage,
     image: supplierImageUrl(row.image ?? row.image_url, base) ?? sectionImage,
     description: typeof row.description === "string" ? row.description.slice(0, 2000) : undefined,
-    serviceType: game.kind,
+    serviceType,
     ...(available !== undefined && { available }),
     ...(stockStatus !== "INFINITE" && stock !== undefined && { stock }),
   };

@@ -46,8 +46,7 @@ export function matchesSelectedId(selectedIds, product) {
     (!!product.legacyExternalId && selectedIds.includes(product.legacyExternalId)) ||
     (!!product.parentExternalId &&
       selectedIds.includes(product.parentExternalId)) ||
-    (typeof product.parentExternalId === "string" && product.parentExternalId.startsWith("catalog:game:") &&
-      selectedIds.includes(product.legacyParentExternalId)) ||
+    (!!product.legacyParentExternalId && selectedIds.includes(product.legacyParentExternalId)) ||
     (!!product.game && selectedIds.includes(`game:${normalizedText(product.game)}`)) ||
     (!!product.serviceType && selectedIds.includes(`${product.serviceType}:*`))
   );

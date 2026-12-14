@@ -98,3 +98,24 @@ test("diagnostics stop when the provider rate-limits and retain 50 entries per s
     store.close();
   }
 });
+
+
+test("HTML base URLs resolve shorthand catalog paths and merge parameters from full endpoint examples", async () => {
+  const hits = [];
+  const result = await discoverSupplierDocs(source, {
+    getDocument: async () => `
+      <p>Base URL: https://supplier.example/api/v1</p>
+      <nav>GET /categories GET /games GET /products</nav>
+      <section>GET https://supplier.example/api/v1/games</section>
+      <section>GET https://supplier.example/api/v1/products &nbsp; game_id</section>
+    `,
+    getJson: async page => {
+      const url = new URL(page.endpoint);
+      hits.push(url.pathname + url.search);
+      if (url.pathname.endsWith("/games")) return { data: [{ id: 8, name: "Game" }] };
+      return products;
+    },
+  });
+  assert.deepEqual(hits, ["/api/v1/games", "/api/v1/products?game_id=8"]);
+  assert.equal(result.settings.catalogEndpoint, "https://supplier.example/api/v1/products");
+});

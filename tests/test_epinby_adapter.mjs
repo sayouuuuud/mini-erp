@@ -29,8 +29,9 @@ function fixture({ failure, invalid = false } = {}) {
     const game = Number(url.searchParams.get("game_id"));
     const page = Number(url.searchParams.get("page"));
     if (game === failure) throw Object.assign(new Error("unavailable"), { statusCode: 500 });
-    if (!game) return { success: true, data: [item(1001, 1), item(12001, 120)],
-      meta: { current_page: page, last_page: 1, total: 2 } };
+    if (!game) return { success: true, data: [item(1001, 1), item(12001, 120),
+      { ...item(17001, 0), category: "Standalone Vouchers", type: "VOUCHER", stock_status: "FINITE", stock_count: 4 }],
+      meta: { current_page: page, last_page: 1, total: 3 } };
     const total = game === 1 ? 2 : 1;
     return { success: true, data: [item(game * 100 + page, game, invalid ? "wrong" : "1.500")],
       meta: { current_page: page, last_page: total, total } };
@@ -75,7 +76,9 @@ test("selected games are fetched independently and an incomplete parent is isola
   assert.equal(result.failedParents[0].id, "epinby:game:2");
   assert.ok(calls.slice(1).every(call => call.includes("game_id=")));
   const section = await fixture().run({ selectedIds: ["giftcards:*"] });
-  assert.deepEqual(section.products.map(row => row.game), ["Game 120"]);
+  assert.deepEqual(section.products.map(row => row.game), ["Game 120", "Standalone Vouchers"]);
+  assert.equal(section.products[1].stock, 4);
+  assert.equal(section.products[1].available, true);
   const invalid = await fixture({ invalid: true }).run({ selectedIds: ["epinby:game:1"] }, { allowPartial: true });
   assert.equal(invalid.products.length, 0);
   assert.equal(invalid.failedParents.length, 1);

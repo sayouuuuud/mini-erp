@@ -6,7 +6,7 @@ const limit = 4;
 const pathWords = /(?:^|\/|[-_])(catalogs?|products?|offers?|packages?|items?|games|categories|variants|listings|topups?|giftcards?|vouchers?)(?=$|\/|[-_])/i;
 const actionWords = /(?:order|buy|purchase|checkout|balance|withdraw|payment|pay|transaction|create|delete|update|redeem|submit|account|user|cancel|webhook|auth|secret)/i;
 const allowedHeader = /^(?:x-)?(?:[a-z0-9]+-)*api-?key$/i;
-const gameParameter = /^(?:game[_-]?id|game|game[_-]?key)$/i;
+const gameParameter = /^(?:game[_-]?id|game[_-]?key)$/i;
 const parameterName = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 
 function safeCatalogRoute(value, supplierBase) {
@@ -58,11 +58,13 @@ function parseOperations(spec, text, base) {
   const entries = new Map();
   const add = (path, params, auth) => {
     const url = safeCatalogRoute(path, base);
-    if (!url || entries.has(url) || entries.size >= 64) return;
-    const names = [...new Set(params)].filter(name => typeof name === "string" && parameterName.test(name));
+    if (!url || (!entries.has(url) && entries.size >= 64)) return;
+    const previous = entries.get(url);
+    const names = [...new Set([...(previous?.params || []), ...params])]
+      .filter(name => typeof name === "string" && parameterName.test(name));
     const leaf = new URL(url).pathname.split("/").filter(Boolean).at(-1);
     const role = /^(?:games|titles|categories)(?:[-_](?:list|catalog))?$/i.test(leaf) ? "games" : "offers";
-    entries.set(url, { url, role, params: names.slice(0, 16), auth });
+    entries.set(url, { url, role, params: names.slice(0, 16), auth: auth ?? previous?.auth });
   };
   if (spec?.paths && typeof spec.paths === "object") {
     const schemes = spec.components?.securitySchemes ?? spec.securityDefinitions ?? {};
@@ -90,15 +92,24 @@ function parseOperations(spec, text, base) {
     }
   } else {
     const visible = text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&");
+      .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
     const auth = authFromText(visible);
+    const advertisedBase = /\b(?:api\s+)?base\s+url\s*:?\s+(https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[a-z0-9/_-]*)?)/i.exec(visible)?.[1];
+    let mount = "";
+    if (advertisedBase) {
+      try { mount = new URL(supplierLink(advertisedBase, base)).pathname.replace(/\/$/, ""); }
+      catch { /* An external base cannot be used for authenticated probes. */ }
+    }
     const pattern = /\bGET\s+[\x60"' ]*((?:https:\/\/[a-z0-9.-]+(?::\d+)?)?\/[a-z0-9/_-]+)(\?[a-z0-9_=&.%{}-]+)?/gi;
     const matches = [...visible.matchAll(pattern)].slice(0, 150);
     matches.forEach((match, index) => {
       const group = visible.slice(match.index, Math.min(matches[index + 1]?.index ?? visible.length, match.index + 600));
       const names = [...new URLSearchParams(match[2] || "").keys()];
       names.push(...(group.match(/\b(?:game_id|gameId|page|per_page|page_size|limit|offset)\b/g) || []));
-      add(match[1], names, auth);
+      const path = match[1];
+      if (visible[match.index + match[0].length] === "{") return;
+      const hasMount = mount && (path === mount || path.startsWith(mount + "/"));
+      add(path.startsWith("/") && !hasMount ? mount + path : path, names, auth);
     });
   }
   return [...entries.values()];
@@ -134,6 +145,7 @@ export async function discoverSupplierDocs(source, {
   const record = (step, endpoint, status, outcome, resolution, message) => {
     let pathname = new URL(endpoint).pathname;
     if (source.apiKey && pathname.includes(source.apiKey)) pathname = "/";
+    if (source.apiKey && message.includes(source.apiKey)) message = "تم تسجيل نتيجة المحاولة.";
     log({ timestamp: new Date().toISOString(), step, endpoint: pathname, status, outcome, resolution, message });
   };
   let operations;
@@ -151,7 +163,8 @@ export async function discoverSupplierDocs(source, {
     record("docs", docsUrl.href, error.statusCode, "failed", "", "تعذر قراءة ملف التوثيق العام.");
     throw new Error("تعذر قراءة ملف التوثيق. راجع الرابط وإمكانية الوصول العام.");
   }
-  const games = operations.filter(row => row.role === "games");
+  const games = operations.filter(row => row.role === "games").sort((a, b) =>
+    Number(/\/games\/?$/i.test(b.url)) - Number(/\/games\/?$/i.test(a.url)));
   const offers = operations.filter(row => row.role === "offers").sort((a, b) =>
     Number(/\/products\/?$/i.test(b.url)) - Number(/\/products\/?$/i.test(a.url)));
   if (!offers.length) throw new Error("لم يعرض التوثيق مسار GET موثقًا لقائمة الباقات.");
@@ -196,7 +209,9 @@ export async function discoverSupplierDocs(source, {
         try {
           lastPayload = await getJson(page, key, signal);
           cache.set(cacheKey, lastPayload);
-          record("probe", url.href, 200, "success", auth.authType, "وصل رد الكتالوج.");
+          record("probe", url.href, 200, "success", auth.authType,
+            auth.authType === "header" ? "وصل رد الكتالوج باستخدام ترويسة " + auth.headerName + "."
+              : auth.authType === "bearer" ? "وصل رد الكتالوج باستخدام مصادقة Bearer." : "وصل رد الكتالوج العام.");
           return lastPayload;
         } catch (error) {
           record("probe", url.href, error.statusCode, "failed",
