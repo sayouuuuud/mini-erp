@@ -107,3 +107,19 @@ test("each imported game has its own cover and real sections preserve manual ima
   assert.equal((moved.tree ?? moved).find(game => game.id === first.id).sections[1].image, first.sections[1].image);
   assert.equal(tree.find(game => game.name === "Game 3").products.length, 1);
 });
+
+
+test("confirming the documented Epinby routes keeps the adapter and stable offer IDs", async () => {
+  const { run, calls } = fixture();
+  const config = validateSource({
+    ...source,
+    gamesEndpoint: "/api/v1/games",
+    catalogEndpoint: "/api/v1/products",
+    detailQueryParam: "game_id",
+    selectedIds: ["epinby:game:1"],
+  });
+  const result = await run(config);
+  assert.equal(result.adapter, "epinby");
+  assert.equal(result.products[0].externalId, "epinby:offer:101");
+  assert.ok(calls.slice(1).every(call => call.includes("game_id=1")));
+});

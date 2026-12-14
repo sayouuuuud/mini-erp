@@ -864,6 +864,15 @@ export async function readSource(
     if (reloadly) postReader = count(postReader || ((url, body, headers) =>
       requestPublicJson(url, { method: "POST", body, headers, resolver, signal })));
   }
+  const epinbyEndpoint = source.catalogEndpoint || source.endpoint;
+  const canonicalEpinbyDirectory = !source.gamesEndpoint ||
+    (isEpinbyEndpoint(source.gamesEndpoint) && /\/games\/?$/.test(new URL(source.gamesEndpoint).pathname) &&
+      source.detailQueryParam === "game_id");
+  if (!source._readingGameDetail && !source._docsProbe && canonicalEpinbyDirectory && isEpinbyEndpoint(epinbyEndpoint)) {
+    return readEpinby({ ...source, endpoint: epinbyEndpoint }, key, jsonReader ||
+      ((page, token) => requestSourceJson(page, token, resolver, signal)),
+    { signal, preview, wait, browse, allowPartial, discoveryCache });
+  }
   if (source.gamesEndpoint && !source._readingGameDetail) {
     source = { ...source, endpoint: source.gamesEndpoint, _readingGameDirectory: true };
   } else if (source.catalogEndpoint && !source._readingGameDetail) {
@@ -905,11 +914,6 @@ export async function readSource(
       wait,
       allowPartial,
     });
-  }
-  if (!source._readingGameDetail && !source._readingGameDirectory && !source._docsProbe && isEpinbyEndpoint(source.endpoint)) {
-    return readEpinby(source, key, jsonReader ||
-      ((page, token) => requestSourceJson(page, token, resolver, signal)),
-    { signal, preview, wait, browse, allowPartial, discoveryCache });
   }
   source = { ...source, _allowPartial: allowPartial };
   const pause = wait || ((ms) => delay(ms, undefined, { signal }));
