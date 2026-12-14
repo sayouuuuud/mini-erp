@@ -6,7 +6,7 @@ import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { isBulkepinEndpoint, readBulkepin } from "./bulkepin.mjs";
-import { catalogLink, describeCatalog, findGameDetails, nextPage, supplierLink } from "./catalog-discovery.mjs";
+import { catalogLink, describeCatalog, detectPagePagination, findGameDetails, nextPage, supplierLink } from "./catalog-discovery.mjs";
 import { isReloadlyEndpoint, readReloadly } from "./reloadly.mjs";
 import {
   fieldAt,
@@ -195,6 +195,7 @@ export function validateSource(input) {
   const currency = String(input.currency || "USD").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency))
     throw new Error("رمز العملة مطلوب، مثل USD.");
+  const allowFreeOffers = input.allowFreeOffers === true;
   return {
     name,
     provider,
@@ -206,6 +207,7 @@ export function validateSource(input) {
     relations: validateRelations(input.relations),
     currency,
     autoDetect,
+    allowFreeOffers,
     syncEnabled,
     intervalSeconds,
     selectedIds: normalizedSelectedIds,
@@ -227,9 +229,23 @@ export function parseRetryAfter(value, now = Date.now()) {
   return 60;
 }
 
+const BLOCKED_REDIRECT_RE = /\/(?:blocked|challenge|captcha|cdn-cgi\/)/i;
+
+function resolveSafeRedirect(location, baseUrl) {
+  if (!location || typeof location !== "string") return null;
+  if (BLOCKED_REDIRECT_RE.test(location)) {
+    const err = new Error(
+      "المورد أو جدار الحماية (Cloudflare) حظر عنوان الخادم الحالي وحوّل الطلب إلى صفحة حظر. تواصل مع المورد لإضافة IP الخادم لقائمة السماح.",
+    );
+    err.blocked = true;
+    throw err;
+  }
+  return supplierLink(location, baseUrl);
+}
+
 export async function requestPublicJson(
   urlString,
-  { method = "GET", headers = {}, body, resolver = lookup, signal } = {},
+  { method = "GET", headers = {}, body, resolver = lookup, signal, _redirects = 0 } = {},
 ) {
   const url = new URL(urlString);
   if (url.protocol !== "https:")
@@ -270,6 +286,20 @@ export async function requestPublicJson(
           : AbortSignal.timeout(25000),
       },
       (res) => {
+        if ([301, 302, 307, 308].includes(res.statusCode) && method === "GET" && _redirects < 2) {
+          res.resume();
+          try {
+            const nextUrl = resolveSafeRedirect(res.headers.location, url.href);
+            if (nextUrl && nextUrl !== url.href) {
+              resolve(requestPublicJson(nextUrl, { method, headers, body, resolver, signal, _redirects: _redirects + 1 }));
+              return;
+            }
+          } catch (err) {
+            err.statusCode = res.statusCode;
+            reject(err);
+            return;
+          }
+        }
         if (res.statusCode < 200 || res.statusCode >= 300) {
           res.resume();
           const error = new Error(`المصدر رجّع HTTP ${res.statusCode}.`);
@@ -342,6 +372,7 @@ export async function requestSourceJson(
   key,
   resolver = lookup,
   signal,
+  options = {},
 ) {
   const url = new URL(source.endpoint);
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
@@ -358,6 +389,9 @@ export async function requestSourceJson(
   };
   if (source.authType === "bearer") headers.Authorization = `Bearer ${key}`;
   if (source.authType === "header") headers[source.headerName] = key;
+  if (options?.conditional?.etag) headers["If-None-Match"] = options.conditional.etag;
+  if (options?.conditional?.lastModified) headers["If-Modified-Since"] = options.conditional.lastModified;
+  const redirects = options._redirects || 0;
   const payload = await new Promise((resolve, reject) => {
     const req = request(
       url,
@@ -374,6 +408,32 @@ export async function requestSourceJson(
           : AbortSignal.timeout(25000),
       },
       (res) => {
+        if (res.statusCode === 304 && options?.conditional) {
+          res.resume();
+          resolve({
+            _notModified: true,
+            etag: res.headers.etag || options.conditional.etag,
+            lastModified: res.headers["last-modified"] || options.conditional.lastModified,
+          });
+          return;
+        }
+        if ([301, 302, 307, 308].includes(res.statusCode) && redirects < 2) {
+          res.resume();
+          try {
+            const nextUrl = resolveSafeRedirect(res.headers.location, url.href);
+            if (nextUrl && nextUrl !== url.href) {
+              resolve(requestSourceJson({ ...source, endpoint: nextUrl }, key, resolver, signal, {
+                ...options,
+                _redirects: redirects + 1,
+              }));
+              return;
+            }
+          } catch (err) {
+            err.statusCode = res.statusCode;
+            reject(err);
+            return;
+          }
+        }
         if (res.statusCode !== 200) {
           res.resume();
           const error = new Error(`المصدر رجّع HTTP ${res.statusCode}.`);
@@ -399,6 +459,12 @@ export async function requestSourceJson(
           }
           reject(error);
           return;
+        }
+        if (options?.onCacheHeaders && (res.headers.etag || res.headers["last-modified"])) {
+          options.onCacheHeaders({
+            etag: res.headers.etag,
+            lastModified: res.headers["last-modified"],
+          });
         }
         let size = 0;
         const chunks = [];
@@ -457,6 +523,16 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
   signal?.throwIfAborted();
   const payload = await (jsonReader || requestSourceJson)(source, key, resolver, signal);
   signal?.throwIfAborted();
+  if (payload?._notModified) {
+    return {
+      notModified: true,
+      products: [],
+      skippedCount: 0,
+      totalRows: 0,
+      etag: payload.etag,
+      lastModified: payload.lastModified,
+    };
+  }
   if (payload?.success === false || payload?.ok === false)
     throw new Error("المورد رجّع رسالة خطأ بدل قائمة المنتجات.");
   const paging = nextPage(payload, source.endpoint);
@@ -481,7 +557,9 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
       const endpoint = supplierLink(references[index].value, source.endpoint);
       const media = gameMedia(game);
       if (media.gameImage) media.gameImage = supplierImageUrl(media.gameImage, source.endpoint);
-      return { externalId, name: name.trim(), endpoint, media };
+      const countRaw = Number(game.offers_count ?? game.packages_count ?? game.products_count ?? game.variants_count);
+      const offerCount = Number.isSafeInteger(countRaw) && countRaw >= 0 ? countRaw : undefined;
+      return { externalId, name: name.trim(), endpoint, media, offerCount };
     });
     const products = [];
     let skippedCount = 0;
@@ -536,6 +614,7 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
     const directory = grid ? {
       kind: "", kinds: [], categories: pageGames.map(game => ({
         id: game.externalId, name: game.name, image: game.media.gameImage,
+        ...(game.offerCount !== undefined ? { offerCount: game.offerCount } : {}),
       })),
       offset: gameOffset, search: browse.search || "", category: chosen?.externalId || "",
       nextOffset: null, offerOffset, offerTotal: products.length,
@@ -607,6 +686,7 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
     throw new Error("رد المصدر يحتوي على بيانات اعتماد.");
   const inspected = inspectPayload(payload, mapping.items, key);
   const total = totals();
+  const pagePagination = detectPagePagination(payload, source.endpoint);
   return {
     products: products.map((product) => ({
       ...product,
@@ -616,6 +696,9 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
     skippedCount: detailed.skippedCount,
     excludedReasons: detailed.excludedReasons,
     review: safeReview(detailed.review, source, key),
+    provenance: detailed.provenance,
+    layers: detailed.layers,
+    classifications: detailed.classifications,
     totalRows: mapping.items?.includes("[].")
       ? (fieldAt(payload, mapping.items.split("[].")[0])?.length ?? detailed.totalRows)
       : detailed.totalRows,
@@ -634,6 +717,7 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
       total !== undefined
         ? { skip: payload.skip, limit: payload.limit }
         : undefined,
+    pagePagination,
   };
 }
 
@@ -657,6 +741,7 @@ export async function collectSourcePages(
   let totalRows = 0;
   const excludedReasons = {};
   const failedParents = [];
+  const provenance = {};
   let readCount = 0;
   for (let page = 0; page < pagination.maxPages; page++) {
     signal?.throwIfAborted();
@@ -666,6 +751,7 @@ export async function collectSourcePages(
     advertisedTotal ??= result.total;
     skippedCount += result.skippedCount || 0;
     readCount += result.readCount ?? result.products.length + (result.skippedCount || 0);
+    if (result.provenance) Object.assign(provenance, result.provenance);
     if (result.failedParents) failedParents.push(...result.failedParents);
     for (const [reason, count] of Object.entries(result.excludedReasons || {}))
       excludedReasons[reason] = (excludedReasons[reason] || 0) + count;
@@ -680,11 +766,12 @@ export async function collectSourcePages(
     }
     if (
       !(result.totalRows ?? result.products.length) ||
-      (advertisedTotal !== undefined && totalRows >= advertisedTotal)
+      (advertisedTotal !== undefined && totalRows >= advertisedTotal) ||
+      (pagination.mode === "page" && result.pagePagination && result.pagePagination.currentPage >= result.pagePagination.lastPage)
     ) {
       if (advertisedTotal !== undefined && totalRows < advertisedTotal)
         throw new Error("المورد أنهى الصفحات قبل اكتمال العدد المعلن. لم تُحفظ لقطة جزئية.");
-      return { products, mapping, skippedCount, totalRows, discovery, excludedReasons, failedParents, readCount };
+      return { products, mapping, skippedCount, totalRows, discovery, excludedReasons, failedParents, provenance, readCount };
     }
     position +=
       pagination.mode === "page"
@@ -712,7 +799,7 @@ export async function readSource(
   source,
   key,
   resolver = lookup,
-  { signal, preview = false, jsonReader, postReader, wait, browse, continuation, aiAssist, metrics, allowPartial = false, discoveryCache } = {},
+  { signal, preview = false, jsonReader, postReader, wait, browse, continuation, aiAssist, metrics, allowPartial = false, discoveryCache, conditional, onCacheHeaders } = {},
 ) {
   if (metrics) {
     const count = reader => (...args) => {
@@ -722,7 +809,10 @@ export async function readSource(
     const reloadly = isReloadlyEndpoint(source.catalogEndpoint || source.endpoint);
     jsonReader = reloadly
       ? count(jsonReader || ((url, headers) => requestPublicJson(url, { headers, resolver, signal })))
-      : count(jsonReader || ((page, token) => requestSourceJson(page, token, resolver, signal)));
+      : count(jsonReader || ((page, token) => requestSourceJson(page, token, resolver, signal, {
+          conditional: page.endpoint === (source.catalogEndpoint || source.endpoint) && !preview ? conditional : undefined,
+          onCacheHeaders: page.endpoint === (source.catalogEndpoint || source.endpoint) && !preview ? onCacheHeaders : undefined,
+        })));
     if (reloadly) postReader = count(postReader || ((url, body, headers) =>
       requestPublicJson(url, { method: "POST", body, headers, resolver, signal })));
   }
@@ -796,6 +886,7 @@ export async function readSource(
       ? { ...source, endpoint: supplierLink(continuation.url, source.endpoint), _gameOffset: continuation.gameOffset }
       : source;
     const first = await read(previewSource, key);
+    if (first.notModified) return first;
     if (preview && (first.nextLink || first.nextGameOffset !== undefined || continuation)) {
       const position = continuation?.position ?? 0;
       const pageEndpoint = first.pageEndpoint || previewSource.endpoint;
@@ -889,6 +980,31 @@ export async function readSource(
               first.offsetPagination.skip + first.totalRows < first.total
                 ? first.offsetPagination.skip + first.totalRows
                 : null,
+          },
+        };
+    } else if (first.pagePagination) {
+      source = {
+        ...source,
+        pagination: {
+          maxPages: 5000,
+          delayMs: 1500,
+          ...source.pagination,
+          mode: "page",
+          parameter: first.pagePagination.parameter,
+          sizeParameter: first.pagePagination.sizeParameter,
+          start: 1,
+          pageSize: first.pagePagination.perPage,
+        },
+      };
+      if (!preview)
+        return collectSourcePages(source, key, read, pause, signal, first.pagePagination.currentPage === 1 ? first : undefined);
+      if (!browse?.offset)
+        return {
+          ...first,
+          page: {
+            position: first.pagePagination.currentPage,
+            previous: first.pagePagination.currentPage > 1 ? first.pagePagination.currentPage - 1 : null,
+            next: first.pagePagination.currentPage < first.pagePagination.lastPage ? first.pagePagination.currentPage + 1 : null,
           },
         };
     } else {

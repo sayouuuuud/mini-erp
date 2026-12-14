@@ -460,6 +460,8 @@ test("catalog parent totals and starting prices are not saleable offers", () => 
     {id:1,name:"PUBG",price:1000,has_variants:true},
     {id:1,name:"PUBG",price:1000,packages:[{id:"a",name:"60 UC"}]},
     {id:1,name:"PUBG",min_price:100},
+    {id:968,name:"Ace Racer (PH )",from_price:12925,denom_count:5},
+    {id:969,name:"Ace Racer Summary",from_price:12925},
     {id:1,name:"PUBG",face_value:100},
     {id:1,name:"PUBG",price:0},
   ]) {
@@ -516,4 +518,120 @@ test("nested package identifiers stay stable when another game appears on a late
   assert.equal(normalize(first)[0].externalId, "pubg:p");
   assert.equal(normalize(second)[0].externalId, "pubg:p");
   assert.equal(normalize(second)[1].externalId, "ff:p");
+});
+
+test("returns 4-layer model, field provenance, classifications, and enforces zero-price & parent-total rules end-to-end into ERP catalog", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createSourceStore } = await import("../server/source-store.mjs");
+  const { createCatalogStore } = await import("../server/catalog-store.mjs");
+  const { buildErpCatalog } = await import("../server/erp-catalog.mjs");
+
+  const payload = {
+    games: [
+      {
+        id: "pubg",
+        name: "PUBG Mobile",
+        image: "https://cdn.example/pubg-cover.png",
+        total_price: 1000,
+        packages: [
+          { id: "p1", name: "60 UC", price: 100 },
+          { id: "p2", name: "600 UC", price: 900 },
+          { id: "p_noprice", name: "300 UC" },
+          { id: "p_zero", name: "Free Bonus", price: 0 },
+        ],
+      },
+      {
+        id: "standalone-valid",
+        name: "Standalone 1000 Offer",
+        price: 1000,
+      },
+      {
+        id: "gift-card",
+        name: "Gift 100",
+        face_value: 100,
+        cost: 92,
+      },
+    ],
+  };
+
+  // Nested path test for PUBG 1000 summary + unpriced children + zero price rejection
+  const nestedSource = validateSource({
+    endpoint: "https://supplier.example/nested",
+    authType: "none",
+    currency: "EGP",
+    autoDetect: true,
+    syncEnabled: true,
+  });
+  const nestedMapping = detectMapping({ games: [payload.games[0]] });
+  const nestedDetailed = normalizeProductsDetailed({ games: [payload.games[0]] }, { ...nestedSource, mapping: nestedMapping });
+  assert.deepEqual(nestedDetailed.products.map(p => [p.name, p.price]), [["60 UC", 100], ["600 UC", 900]]);
+  assert.equal(nestedDetailed.skippedCount, 2); // p_noprice and p_zero rejected
+  assert.equal(nestedDetailed.layers.games.length, 1);
+  assert.equal(nestedDetailed.layers.games[0].name, "PUBG Mobile");
+  assert.equal(nestedDetailed.layers.packages.length, 2);
+  assert.equal(nestedDetailed.layers.offers.length, 2);
+  assert.equal(nestedDetailed.provenance["pubg:p1"].price.origin, "imported");
+  assert.equal(nestedDetailed.provenance["pubg:p1"].game.path, "$parent.name");
+
+  // Explicit free offer rule allows 0 only when confirmed
+  const freeEnabled = normalizeProductsDetailed(
+    { games: [{ id: "g1", name: "PUBG", packages: [{ id: "f1", name: "Promo Pack", price: 0, is_free: true }] }] },
+    { ...nestedSource, allowFreeOffers: true, mapping: nestedMapping },
+  );
+  assert.equal(freeEnabled.products.length, 1);
+  assert.equal(freeEnabled.products[0].isFree, true);
+
+  // End-to-end into CatalogStore -> buildErpCatalog: standalone 1000 and face_value 100 / cost 92
+  const standalonePayload = {
+    items: [
+      { id: "s1", name: "Standalone 1000 Offer", price: 1000 },
+    ],
+  };
+  const giftPayload = {
+    items: [
+      { id: "g1", name: "Gift Card $100", face_value: 100, cost: 92 },
+    ],
+  };
+  const standaloneDetailed = normalizeProductsDetailed(standalonePayload, { ...nestedSource, mapping: detectMapping(standalonePayload) });
+  const giftMapping = detectMapping(giftPayload);
+  assert.equal(giftMapping.price, "cost");
+  const giftDetailed = normalizeProductsDetailed(giftPayload, { ...nestedSource, mapping: giftMapping });
+  assert.deepEqual([...standaloneDetailed.products, ...giftDetailed.products].map(p => p.price), [1000, 92]);
+
+  const dir = mkdtempSync(join(tmpdir(), "phase1-e2e-"));
+  const store = createSourceStore(join(dir, "db.sqlite"), "cd".repeat(32));
+  const catalog = createCatalogStore(store);
+  try {
+    const saved = store.save(nestedSource);
+    const now = Date.now();
+    catalog.success(
+      store.get(saved.id),
+      [...nestedDetailed.products, ...standaloneDetailed.products, ...giftDetailed.products],
+      now,
+      { provenance: { ...nestedDetailed.provenance, ...standaloneDetailed.provenance, ...giftDetailed.provenance } },
+    );
+    const groups = catalog.catalog(50, now);
+    const tree = buildErpCatalog([], groups, {
+      rateUSD_EGP: 50,
+      manualFixedCostEGP: 0,
+      defaultProfitMarginPercent: 0,
+      cashbackPercent: 0,
+      referralPercent: 0,
+      reservePercent: 0,
+      developmentPercent: 0,
+      offersPercent: 0,
+    });
+    const allPrices = tree.flatMap(g => g.products.map(p => [p.name, p.calculatedPriceEGP]));
+    assert.ok(allPrices.some(([n, p]) => n === "60 UC" && p === 100));
+    assert.ok(allPrices.some(([n, p]) => n === "600 UC" && p === 900));
+    assert.ok(allPrices.some(([n, p]) => n === "Standalone 1000 Offer" && p === 1000));
+    assert.ok(allPrices.some(([n, p]) => n === "Gift Card $100" && p === 92));
+    assert.ok(!allPrices.some(([n]) => n === "300 UC" || n === "Free Bonus"));
+    assert.ok(groups[0].offers[0].provenance?.price);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

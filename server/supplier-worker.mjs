@@ -9,6 +9,7 @@ export function createSupplierWorker(
   const runningRevision = new Map();
   const controllers = new Map();
   const discoveryCache = new Map();
+  const httpCache = new Map();
   const throttledUntil = new Map();
   let timer;
   let stopping = false;
@@ -44,10 +45,28 @@ export function createSupplierWorker(
     runningRevision.set(id, source.revision);
     const operation = (async () => {
       try {
-        const { products, skippedCount = 0, discovery, failedParents = [], readCount, excludedReasons } =
-          await reader(source, source.apiKey, undefined, {
-            signal: controller.signal, metrics, allowPartial: true, discoveryCache: metadata,
-          });
+        const cachedHttp = httpCache.get(id);
+        const conditional = cachedHttp?.revision === source.revision ? cachedHttp : undefined;
+        const result = await reader(source, source.apiKey, undefined, {
+          signal: controller.signal,
+          metrics,
+          allowPartial: true,
+          discoveryCache: metadata,
+          conditional,
+          onCacheHeaders: (headers) => {
+            httpCache.set(id, { revision: source.revision, ...headers });
+          },
+        });
+        if (result.notModified) {
+          controller.signal.throwIfAborted();
+          const applied = catalog.touch?.(source, now()) ?? false;
+          if (applied) {
+            record({ outcome: "success", cached: true });
+            await afterSync();
+          }
+          return { count: catalog.offerCounts?.().get(id) || 0, applied, failedParents: 0, notModified: true };
+        }
+        const { products, skippedCount = 0, discovery, failedParents = [], readCount, excludedReasons, provenance } = result;
         metrics.read = readCount ?? products.length + skippedCount;
         metrics.excluded = skippedCount;
         metrics.excludedReasons = excludedReasons;
@@ -65,7 +84,7 @@ export function createSupplierWorker(
         controller.signal.throwIfAborted();
         metrics.selected = prepared.length;
         metrics.coverCount = prepared.filter(product => product.cachedGameImage || product.gameImage).length;
-        const applied = catalog.success(source, prepared, now(), { failedParents });
+        const applied = catalog.success(source, prepared, now(), { failedParents, provenance });
         if (applied) {
           record({ outcome: failedParents.length ? "partial" : "success", failedParents });
           store.recordDiscovery?.(source, discovery);

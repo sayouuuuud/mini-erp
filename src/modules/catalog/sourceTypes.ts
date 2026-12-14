@@ -10,6 +10,7 @@ export type ProviderPreset = {
   authType: "bearer" | "header" | "oauth2" | "none";
   headerName: string;
   currency: string;
+  recommendedIntervalSeconds: number;
 };
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
@@ -22,6 +23,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     authType: "bearer",
     headerName: "",
     currency: "USD",
+    recommendedIntervalSeconds: 300,
   },
   {
     id: "epinby",
@@ -32,6 +34,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     authType: "header",
     headerName: "X-API-KEY",
     currency: "USD",
+    recommendedIntervalSeconds: 300,
   },
   {
     id: "reloadly",
@@ -43,6 +46,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     authType: "oauth2",
     headerName: "",
     currency: "USD",
+    recommendedIntervalSeconds: 900,
   },
   {
     id: "custom",
@@ -54,6 +58,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     authType: "bearer",
     headerName: "X-API-Key",
     currency: "USD",
+    recommendedIntervalSeconds: 300,
   },
 ];
 
@@ -172,7 +177,7 @@ export type PreviewProduct = {
 export type BrowseState = {
   kind: string;
   kinds: string[];
-  categories: { id: string; name: string; image?: string }[];
+  categories: { id: string; name: string; image?: string; offerCount?: number }[];
   category: string;
   offset: number;
   nextOffset: number | null;
@@ -199,10 +204,11 @@ export type SupplierReview = {
 
 export const SUPPLIER_REVIEW_REASONS: Record<string, string> = {
   invalid_row: "صيغة سجل غير مدعومة",
-  parent_summary: "السجل لعبة أو قسم، افتح الباقات التابعة له",
+  parent_summary: "أسعار الباقات غير متاحة مباشرة — افتح رابط التفاصيل",
   invalid_cost: "لا يوجد سعر شراء صالح، راجع حقل التكلفة",
   missing_name: "اسم الباقة ناقص، راجع حقل الاسم",
   missing_id: "المعرّف ناقص، راجع حقل المعرّف",
+  ambiguous: "حالة غامضة تحتاج مراجعة ربط اللعبة أو السعر",
 };
 export type PreviewResponse = {
   review?: SupplierReview;
@@ -263,7 +269,7 @@ export function createEmptyDraft(provider: ProviderId = "bulkepin"): SourceDraft
     currency: preset.currency,
     autoDetect: true,
     syncEnabled: false,
-    intervalSeconds: 300,
+    intervalSeconds: preset.recommendedIntervalSeconds || 300,
     selectedIds: null,
     pagination: {
       mode: "none",

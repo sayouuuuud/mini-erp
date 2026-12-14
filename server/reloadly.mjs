@@ -1,4 +1,5 @@
 import { gameMedia, supplierImageUrl } from "./catalog-media.mjs";
+import { isValidPurchaseCost } from "./catalog-model.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 
 const AUTH_URL = "https://auth.reloadly.com/oauth/token";
@@ -50,7 +51,7 @@ export function parseReloadlyCredentials(key) {
   throw new Error("بيانات اعتماد Reloadly تحتاج Client ID و Client Secret.");
 }
 
-export function expandReloadlyProduct(item, fetchedAt = new Date().toISOString()) {
+export function expandReloadlyProduct(item, fetchedAt = new Date().toISOString(), source = null) {
   if (!item || typeof item !== "object" || item.productId === undefined)
     return [];
   const productId = String(item.productId);
@@ -102,6 +103,7 @@ export function expandReloadlyProduct(item, fetchedAt = new Date().toISOString()
       const cost =
         Math.round((rawSender * discountFactor + (Number.isFinite(fee) ? fee : 0)) * 10000) /
         10000;
+      if (!isValidPurchaseCost(cost, item, source)) continue;
       const denomLabel =
         rec !== undefined
           ? `${rec} ${recipientCurrency}`
@@ -111,6 +113,7 @@ export function expandReloadlyProduct(item, fetchedAt = new Date().toISOString()
         parentExternalId: `reloadly:${productId}`,
         name: `${productName} — ${denomLabel}`,
         price: cost,
+        ...(cost === 0 && { isFree: true }),
         currency: senderCurrency,
         game,
         variant: denomLabel,
@@ -135,6 +138,7 @@ export function expandReloadlyProduct(item, fetchedAt = new Date().toISOString()
     const cost =
       Math.round((minSender * discountFactor + (Number.isFinite(fee) ? fee : 0)) * 10000) /
       10000;
+    if (!isValidPurchaseCost(cost, item, source)) return offers;
     const rangeLabel = Number.isFinite(maxSender)
       ? `${minSender}–${maxSender} ${senderCurrency}`
       : `${minSender} ${senderCurrency}`;
@@ -143,6 +147,7 @@ export function expandReloadlyProduct(item, fetchedAt = new Date().toISOString()
       parentExternalId: `reloadly:${productId}`,
       name: `${productName} — (${rangeLabel})`,
       price: cost,
+      ...(cost === 0 && { isFree: true }),
       currency: senderCurrency,
       game,
       variant: rangeLabel,
@@ -223,7 +228,7 @@ export async function readReloadly(
         ? payload.content
         : [];
     const products = items.flatMap((item) =>
-      expandReloadlyProduct(item, fetchedAt),
+      expandReloadlyProduct(item, fetchedAt, source),
     );
     const totalPages = Number(payload?.totalPages ?? 1);
     const totalElements = Number(payload?.totalElements ?? items.length);
@@ -268,7 +273,7 @@ export async function readReloadly(
         const item = await getJson(`${baseUrl}/products/${encodeURIComponent(productId)}`, headers);
         if (String(item?.productId) !== productId)
           throw new Error("المورد لم يرجع بيانات المنتج المطلوب.");
-        batch = expandReloadlyProduct(item, fetchedAt);
+        batch = expandReloadlyProduct(item, fetchedAt, source);
         if (!batch.length) throw new Error("المورد لم يرجع أسعارًا صالحة للمنتج.");
       } catch (error) {
         if (!allowPartial || signal?.aborted || error?.retryAfterSeconds ||
@@ -300,7 +305,7 @@ export async function readReloadly(
         ? payload.content
         : [];
     for (const item of items) {
-      products.push(...expandReloadlyProduct(item, fetchedAt));
+      products.push(...expandReloadlyProduct(item, fetchedAt, source));
     }
     const totalPages = Number(payload?.totalPages ?? 1);
     if (!items.length || payload?.last === true || page >= totalPages) break;

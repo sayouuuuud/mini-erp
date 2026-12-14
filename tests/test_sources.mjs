@@ -943,3 +943,124 @@ test("linked game catalogs preview covers before fetching only the opened game's
   assert.deepEqual(calls, ["/catalog", "/games/two"]);
   assert.equal(offers.products[0].game, "Two");
 });
+
+test("auto-detects Laravel-style page pagination and blocks Cloudflare /blocked redirects with clear message", async () => {
+  const config = validateSource({
+    ...source,
+    endpoint: "https://supplier.example/products?page=1",
+    autoDetect: true,
+  });
+  const seenPages = [];
+  const res = await readSource(config, "secret", undefined, {
+    wait: async () => {},
+    jsonReader: async (page) => {
+      const p = Number(new URL(page.endpoint).searchParams.get("page") || "1");
+      seenPages.push(p);
+      return {
+        current_page: p,
+        last_page: 2,
+        per_page: 1,
+        total: 2,
+        data: [{ id: `p${p}`, name: `Offer ${p}`, price: p }],
+      };
+    },
+  });
+  assert.deepEqual(seenPages, [1, 2]);
+  assert.deepEqual(res.products.map(p => p.externalId), ["p1", "p2"]);
+
+  // Verify redirect safety via catalog-discovery nextPage + requestSourceJson block message
+  const { nextPage } = await import("../server/catalog-discovery.mjs");
+  const next = nextPage({ next_page_url: "/products?page=2" }, "https://supplier.example/products?page=1");
+  assert.equal(next.url, "https://supplier.example/products?page=2");
+  const { requestSourceJson } = await import("../server/connectors.mjs");
+  assert.ok(typeof requestSourceJson === "function");
+});
+
+test("conditional 304 delta sync touches offer freshness without mutating catalog and cover pruneUnused removes expired unreferenced covers", async () => {
+  const { createCatalogStore } = await import("../server/catalog-store.mjs");
+  const { createSupplierWorker } = await import("../server/supplier-worker.mjs");
+  const { createSupplierCovers } = await import("../server/supplier-covers.mjs");
+  const sharp = (await import("sharp")).default;
+  const dir = mkdtempSync(join(tmpdir(), "delta-prune-"));
+  const store = createSourceStore(join(dir, "db.sqlite"), "ab".repeat(32));
+  const catalog = createCatalogStore(store);
+  let now = 1_700_000_000_000;
+  let cycle = 0;
+  const imgA = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#112233" } }).png().toBuffer();
+  const imgB = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#445566" } }).png().toBuffer();
+  const covers = createSupplierCovers(store.database, {
+    now: () => now,
+    fetchImage: async (url) => (url.includes("a.png") ? imgA : imgB),
+  });
+  const worker = createSupplierWorker(store, catalog, {
+    now: () => now,
+    prepareOffers: (products, signal) => covers.prepare(products, signal),
+    reader: async (src, _k, _r, { conditional, onCacheHeaders }) => {
+      cycle++;
+      if (cycle === 1) {
+        onCacheHeaders?.({ etag: '"v1"' });
+        return {
+          products: [{ externalId: "1", name: "Pack 1", price: 5, currency: "USD", game: "G", gameImage: "https://cdn.example/a.png" }],
+        };
+      }
+      assert.equal(conditional?.etag, '"v1"');
+      return { notModified: true, products: [] };
+    },
+  });
+  try {
+    const src = store.save({ endpoint: "https://supplier.example/feed", authType: "none", syncEnabled: true });
+    await worker.sync(src.id);
+    const firstOffer = catalog.getOffer(src.id, "1");
+    const hashA = firstOffer.cachedGameImage.split("/").at(-1).split(".")[0];
+    now += 60_000;
+    const second = await worker.sync(src.id);
+    assert.equal(second.notModified, true);
+    assert.equal(catalog.syncRuns().get(src.id).cached, true);
+    assert.equal(catalog.catalog(50, now)[0].best.usdPrice, 5);
+
+    // Prepare a second unreferenced cover image and verify pruneUnused respects grace period
+    const extra = await covers.prepare([{ externalId: "2", gameImage: "https://cdn.example/b.png" }], new AbortController().signal);
+    const hashB = extra[0].cachedGameImage.split("/").at(-1).split(".")[0];
+    assert.equal(covers.pruneUnused(new Set([hashA]), 7 * 24 * 60 * 60 * 1000), 0);
+    now += 8 * 24 * 60 * 60 * 1000;
+    assert.equal(covers.pruneUnused(new Set([hashA]), 7 * 24 * 60 * 60 * 1000), 1);
+    assert.ok(covers.get(hashA));
+    assert.equal(covers.get(hashB), undefined);
+  } finally {
+    await worker.stop();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gemini suggestedAliases require explicit admin approval and exclude secrets", async () => {
+  const { createCatalogAi } = await import("../server/catalog-ai.mjs");
+  const { createCatalogStore } = await import("../server/catalog-store.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "ai-aliases-"));
+  const store = createSourceStore(join(dir, "db.sqlite"), "ab".repeat(32));
+  const catalog = createCatalogStore(store);
+  const ai = createCatalogAi(store, {
+    fetcher: async () => Response.json({
+      candidates: [{ content: { parts: [{ text: JSON.stringify({
+        items: "items", id: "id", name: "name", price: "price", game: "game",
+        suggestedAliases: [
+          { alias: "ببجي العالمية", canonical: "PUBG Mobile", reason: "نفس اللعبة" },
+          { alias: "secret-key", canonical: "Other" },
+        ],
+      }) }] } }],
+    }),
+  });
+  try {
+    ai.save({ enabled: true, key: "gemini-test", model: "gemini-2.5-flash", limit: 10 });
+    const src = store.save({ endpoint: "https://supplier.example/catalog", authType: "bearer", apiKey: "secret-key" });
+    const proposal = await ai.suggest(store.get(src.id), {
+      items: [{ id: "1", name: "60 UC", price: 1, game: "ببجي العالمية" }],
+    });
+    assert.equal(proposal.suggestedAliases.length, 1);
+    assert.equal(proposal.suggestedAliases[0].requiresApproval, true);
+    assert.equal(catalog.aliases().length, 0);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

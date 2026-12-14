@@ -65,15 +65,19 @@ async function thumbnail(input) {
 export function createSupplierCovers(database, { fetchImage = fetchRaster, now = Date.now } = {}) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS supplier_cover_images (
-      digest TEXT PRIMARY KEY, data BLOB NOT NULL
+      digest TEXT PRIMARY KEY, data BLOB NOT NULL, last_referenced_at INTEGER
     );
     CREATE TABLE IF NOT EXISTS supplier_cover_urls (
       url_digest TEXT PRIMARY KEY, image_digest TEXT, attempted_at INTEGER NOT NULL, valid INTEGER NOT NULL
     );
   `);
+  if (!database.prepare("PRAGMA table_info(supplier_cover_images)").all().some(col => col.name === "last_referenced_at")) {
+    database.exec("ALTER TABLE supplier_cover_images ADD COLUMN last_referenced_at INTEGER");
+  }
   const byUrl = database.prepare("SELECT * FROM supplier_cover_urls WHERE url_digest=?");
   const saveUrl = database.prepare("INSERT OR REPLACE INTO supplier_cover_urls VALUES (?,?,?,?)");
-  const saveImage = database.prepare("INSERT OR IGNORE INTO supplier_cover_images VALUES (?,?)");
+  const saveImage = database.prepare("INSERT INTO supplier_cover_images (digest, data, last_referenced_at) VALUES (?,?,?) ON CONFLICT(digest) DO UPDATE SET last_referenced_at=excluded.last_referenced_at");
+  const touchImage = database.prepare("UPDATE supplier_cover_images SET last_referenced_at=? WHERE digest=?");
   const findImage = database.prepare("SELECT data FROM supplier_cover_images WHERE digest=?");
   const active = new Map();
 
@@ -84,8 +88,10 @@ export function createSupplierCovers(database, { fetchImage = fetchRaster, now =
     const existing = byUrl.get(urlDigest);
     const currentTime = now();
     const existingPath = existing?.image_digest && COVER_PATH + existing.image_digest + ".webp";
-    if (existing && currentTime - existing.attempted_at < (existing.valid ? FRESH_FOR : RETRY_AFTER))
+    if (existing && currentTime - existing.attempted_at < (existing.valid ? FRESH_FOR : RETRY_AFTER)) {
+      if (existing.image_digest) touchImage.run(currentTime, existing.image_digest);
       return existingPath || undefined;
+    }
     if (!active.has(urlDigest)) {
       active.set(urlDigest, (async () => {
         try {
@@ -93,11 +99,16 @@ export function createSupplierCovers(database, { fetchImage = fetchRaster, now =
           const bytes = await thumbnail(await fetchImage(safe, imageSignal));
           imageSignal.throwIfAborted();
           const hash = digest(bytes);
-          saveImage.run(hash, bytes);
-          saveUrl.run(urlDigest, hash, now(), 1);
+          const stamp = now();
+          saveImage.run(hash, bytes, stamp);
+          saveUrl.run(urlDigest, hash, stamp, 1);
           return COVER_PATH + hash + ".webp";
         } catch {
-          if (!signal.aborted) saveUrl.run(urlDigest, existing?.image_digest ?? null, now(), 0);
+          if (!signal.aborted) {
+            const stamp = now();
+            saveUrl.run(urlDigest, existing?.image_digest ?? null, stamp, 0);
+            if (existing?.image_digest) touchImage.run(stamp, existing.image_digest);
+          }
           return existingPath || undefined;
         } finally {
           active.delete(urlDigest);
@@ -110,6 +121,28 @@ export function createSupplierCovers(database, { fetchImage = fetchRaster, now =
   return {
     get(hash) {
       return /^[a-f0-9]{64}$/.test(hash) ? findImage.get(hash)?.data : undefined;
+    },
+    pruneUnused(referencedHashes, gracePeriodMs = 7 * 24 * 60 * 60 * 1000) {
+      const keep = new Set([...(referencedHashes || [])].filter(h => /^[a-f0-9]{64}$/.test(h)));
+      const currentTime = now();
+      const rows = database.prepare("SELECT digest, last_referenced_at FROM supplier_cover_images").all();
+      let deleted = 0;
+      for (const row of rows) {
+        if (keep.has(row.digest)) {
+          touchImage.run(currentTime, row.digest);
+          continue;
+        }
+        if (row.last_referenced_at == null) {
+          touchImage.run(currentTime, row.digest);
+          continue;
+        }
+        if (currentTime - row.last_referenced_at >= gracePeriodMs) {
+          database.prepare("DELETE FROM supplier_cover_images WHERE digest=?").run(row.digest);
+          database.prepare("DELETE FROM supplier_cover_urls WHERE image_digest=?").run(row.digest);
+          deleted++;
+        }
+      }
+      return deleted;
     },
     async prepare(products, signal) {
       const budget = AbortSignal.any([signal, AbortSignal.timeout(7500)]);

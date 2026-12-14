@@ -69,6 +69,23 @@ function applyGameMedia(game, offers) {
   }
 }
 
+export function collectTreeMediaHashes(tree) {
+  const hashes = new Set();
+  const extract = value => {
+    const match = /^\/supplier-media\/([a-f0-9]{64})\.webp$/.exec(value || "");
+    if (match) hashes.add(match[1]);
+  };
+  for (const game of Array.isArray(tree) ? tree : []) {
+    extract(game?.image);
+    extract(game?.supplierImage?.url);
+    extract(game?.supplierImageSuggestion?.url);
+    for (const product of game?.products || []) {
+      extract(product?.image);
+    }
+  }
+  return hashes;
+}
+
 export const ERP_KEYS = [
   "games_tree",
   "nzm_jkr_games_tree",
@@ -345,7 +362,7 @@ export function buildErpCatalog(
   return result;
 }
 
-export function createErpCatalogWriter({ url, key, catalog, fetcher = fetch }) {
+export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fetch }) {
   let running = null;
   let lastError = "";
   let lastSuccess = null;
@@ -406,6 +423,11 @@ export function createErpCatalogWriter({ url, key, catalog, fetcher = fetch }) {
           ? (await api("expenses?select=data")).map((row) => row.data)
           : [];
       const next = buildErpCatalog(tree, groups, config, expenses);
+      if (covers?.pruneUnused) {
+        const keep = collectTreeMediaHashes(next);
+        for (const h of catalog.referencedCoverHashes?.() || []) keep.add(h);
+        covers.pruneUnused(keep);
+      }
       const nextJson = JSON.stringify(next);
       if (
         nextJson === JSON.stringify(values.get("nzm_jkr_games_tree")) &&

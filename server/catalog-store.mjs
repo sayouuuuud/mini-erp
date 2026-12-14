@@ -109,6 +109,35 @@ export function createCatalogStore(store) {
           .map((row) => [row.source_id, Number(row.count || 0)]),
       );
     },
+    referencedCoverHashes() {
+      const hashes = new Set();
+      for (const row of db.prepare("SELECT data FROM supplier_offers").all()) {
+        try {
+          const parsed = JSON.parse(row.data);
+          for (const field of [parsed.cachedGameImage, parsed.gameImage, parsed.image]) {
+            const match = /^\/supplier-media\/([a-f0-9]{64})\.webp$/.exec(field || "");
+            if (match) hashes.add(match[1]);
+          }
+        } catch { /* ignore malformed row */ }
+      }
+      return hashes;
+    },
+    touch(source, now = Date.now()) {
+      const current = store.get(source.id);
+      if (!current || current.revision !== source.revision) return false;
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        db.prepare("UPDATE supplier_offers SET fetched_at=? WHERE source_id=?").run(now, source.id);
+        db.prepare(
+          "INSERT INTO supplier_sync VALUES (?,?,?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET attempted_at=excluded.attempted_at,succeeded_at=excluded.succeeded_at,error=NULL,retry_at=NULL,revision=excluded.revision",
+        ).run(source.id, now, now, null, null, source.revision);
+        db.exec("COMMIT");
+        return true;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
     removeSource(sourceId) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -230,7 +259,7 @@ export function createCatalogStore(store) {
       return products.map(product => counts.get(product.legacyExternalId) > 1
         ? { ...product, legacyExternalId: undefined } : product);
     },
-    success(source, products, now = Date.now(), { failedParents = [] } = {}) {
+    success(source, products, now = Date.now(), { failedParents = [], provenance = {} } = {}) {
       const current = store.get(source.id);
       if (!current || current.revision !== source.revision) return false;
       db.exec("BEGIN IMMEDIATE");
@@ -280,6 +309,7 @@ export function createCatalogStore(store) {
             product.externalId,
             JSON.stringify({
               ...product,
+              ...(provenance?.[product.externalId] && { _provenance: provenance[product.externalId] }),
               _endpoint: source.endpoint,
               _revision: source.revision,
             }),
@@ -412,9 +442,10 @@ export function createCatalogStore(store) {
           product.available !== false &&
           (product.stock === undefined || product.stock > 0) &&
           usdPrice !== null;
-        const { _endpoint, _revision, _partialError, ...publicProduct } = product;
+        const { _endpoint, _revision, _partialError, _provenance, ...publicProduct } = product;
         const offer = {
           ...publicProduct,
+          ...(_provenance && { provenance: _provenance }),
           sourceId: source.id,
           sourceName: source.name,
           matchKey: row.match_key || "",

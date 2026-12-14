@@ -1,5 +1,13 @@
 import { joinCatalogRelations } from "./catalog-relations.mjs";
 import { gameMedia } from "./catalog-media.mjs";
+import {
+  buildFieldProvenance,
+  buildFourLayerModel,
+  classifyCatalogRecord,
+  hasDetailReference,
+  isFreeOfferConfirmed,
+  isValidPurchaseCost,
+} from "./catalog-model.mjs";
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -137,33 +145,33 @@ const PRICE_SYNONYMS = new Map([
   ["price_usd", 99],
   ["usd_price", 99],
   ["unit_price", 98],
+  ["cost_price", 98],
+  ["wholesale_price", 98],
+  ["buy_price", 97],
+  ["reseller_price", 97],
   ["sale_price", 96],
   ["selling_price", 96],
   ["sell_price", 96],
   ["final_price", 96],
-  ["net_price", 95],
-  ["wholesale_price", 95],
-  ["reseller_price", 95],
-  ["buy_price", 94],
-  ["cost_price", 94],
   ["cost_usd", 96],
-  ["cost", 92],
-  ["amount", 88],
-  ["price_amount", 96],
-  ["price_value", 94],
   ["pricing_price", 96],
   ["pricing_usd", 96],
+  ["price_amount", 96],
+  ["net_price", 95],
+  ["cost", 95],
+  ["price_value", 94],
   ["price_egp", 94],
   ["egp_price", 94],
-  ["retail_price", 92],
   ["current_price", 92],
   ["offer_price", 92],
   ["discount_price", 90],
   ["base_price", 90],
   ["fixed_price", 90],
-  ["list_price", 85],
+  ["amount", 88],
   ["usd", 86],
+  ["retail_price", 82],
   ["egp", 82],
+  ["list_price", 80],
 ]);
 
 const PRICE_DISQUALIFY = new Set([
@@ -218,7 +226,7 @@ const PRICE_DISQUALIFY = new Set([
   "min_quantity",
   "max_quantity",
   "version",
-  "min_price", "total_price", "face_value", "fee", "rate", "value",
+  "min_price", "total_price", "from_price", "starting_price", "min_cost", "total_cost", "face_value", "fee", "rate", "value",
 ]);
 
 const IMAGE_SYNONYMS = new Map([
@@ -1284,29 +1292,42 @@ export function detectMapping(payload) {
   return top.mapping;
 }
 
-function detectCurrency(row, price, fallback) {
+function detectCurrencyMeta(row, price, fallback) {
   const codes = new Set();
-  for (const value of [row.currency, row.currency_code, row.pricing?.currency]) {
-    if (typeof value === "string" && /^[A-Za-z]{3}$/.test(value.trim())) codes.add(value.trim().toUpperCase());
+  let path = "";
+  for (const [candidatePath, value] of [
+    ["currency", row.currency],
+    ["currency_code", row.currency_code],
+    ["pricing.currency", row.pricing?.currency],
+  ]) {
+    if (typeof value === "string" && /^[A-Za-z]{3}$/.test(value.trim())) {
+      codes.add(value.trim().toUpperCase());
+      if (!path) path = candidatePath;
+    }
   }
   if (typeof price === "string") {
     for (const code of price.match(/\b(?:USD|EGP|EUR|GBP|SAR|AED|TRY|INR|CAD|AUD)\b/gi) || []) codes.add(code.toUpperCase());
     if (price.includes("€")) codes.add("EUR");
     if (price.includes("£")) codes.add("GBP");
     if (price.includes("ج.م")) codes.add("EGP");
+    if (codes.size && !path) path = "$price";
   }
   if (codes.size > 1) throw new Error("عملة السعر تتعارض مع عملة المنتج. راجع بيانات المصدر.");
-  return [...codes][0] || fallback;
+  if (codes.size === 1) {
+    return { currency: [...codes][0], source: "detected", path };
+  }
+  return { currency: fallback, source: "fallback", path: "" };
 }
 
 // Category totals and starting prices are not purchase costs.
 function hasChildProducts(row) {
-  const countKeys = ["variants_count", "variant_count", "packages_count", "package_count", "products_count", "children_count", "offers_count"];
+  const countKeys = ["variants_count", "variant_count", "packages_count", "package_count", "products_count", "children_count", "offers_count", "denom_count", "denominations_count", "items_count"];
   const flagKeys = ["has_variants", "has_packages", "has_children", "has_products"];
   const listKeys = ["variants", "packages", "products", "children", "offers", "denominations", "games", "sections", "categories"];
   return countKeys.some(k => Number(row[k]) > 0) ||
     flagKeys.some(k => row[k] === true || row[k] === 1 || row[k] === "true") ||
-    listKeys.some(k => Array.isArray(row[k]) && row[k].length > 0);
+    listKeys.some(k => Array.isArray(row[k]) && row[k].length > 0) ||
+    hasDetailReference(row);
 }
 
 export function normalizeProductsDetailed(payload, source) {
@@ -1317,7 +1338,14 @@ export function normalizeProductsDetailed(payload, source) {
   const { flattened } = extracted;
   const rows = joinCatalogRelations(payload, extracted.rows, source.relations, { extractRows, fieldAt });
   if (!rows.length) {
-    return { products: [], skippedCount: 0, totalRows: 0 };
+    return {
+      products: [],
+      skippedCount: 0,
+      totalRows: 0,
+      layers: buildFourLayerModel([], {}, source?.id),
+      provenance: {},
+      classifications: { game: 0, section: 0, package: 0, standalone_offer: 0, ambiguous: 0 },
+    };
   }
 
   let gameById = null;
@@ -1339,11 +1367,14 @@ export function normalizeProductsDetailed(payload, source) {
     }
   }
   const products = [];
+  const provenance = {};
+  const classifications = { game: 0, section: 0, package: 0, standalone_offer: 0, ambiguous: 0 };
   const rowMappings = new Map();
   let skippedCount = 0;
   const excludedReasons = {};
   const examples = [];
-  function skip(reason, row) {
+  function skip(reason, row, role = "ambiguous") {
+    classifications[role] = (classifications[role] || 0) + 1;
     skippedCount++;
     excludedReasons[reason] = (excludedReasons[reason] || 0) + 1;
     if (examples.length >= 5 || !isPlainObject(row)) return;
@@ -1362,19 +1393,26 @@ export function normalizeProductsDetailed(payload, source) {
 
   for (const row of rows) {
     if (!isPlainObject(row)) {
-      skip("invalid_row", row);
+      skip("invalid_row", row, "ambiguous");
       continue;
     }
-    if (hasChildProducts(row)) {
-      skip("parent_summary", row);
+    const isParentRecord = hasChildProducts(row);
+    if (isParentRecord) {
+      const parentClass = classifyCatalogRecord(row, {
+        hasChildren: true,
+        hasDetailLink: hasDetailReference(row),
+        isSectionHint: Array.isArray(row.games),
+      });
+      skip(parentClass.reason || "parent_summary", row, parentClass.role);
       continue;
     }
     const mapping = { ...source.mapping };
     const priceLeaf = normalizeKeyName(mapping.price?.split(".").at(-1) || "");
     if (PRICE_DISQUALIFY.has(priceLeaf) || mapping.price?.startsWith("$parent.") || mapping.id?.startsWith("$parent.")) {
-      skip("invalid_cost", row);
+      skip("invalid_cost", row, "ambiguous");
       continue;
     }
+    const autoDetectedKeys = new Set();
     if (source.autoDetect) {
       // Resolve missing or renamed fields only when automatic detection is enabled.
       const leaves = [];
@@ -1388,7 +1426,10 @@ export function normalizeProductsDetailed(payload, source) {
       for (const key of ["id", "name", "image", "description", "game", "variant", "region", "stock", "available"]) {
         const current = fieldAt(row, mapping[key]);
         if (!mapping[key] || current === undefined || current === null || current === "") {
-          if (local[key]) mapping[key] = local[key];
+          if (local[key]) {
+            mapping[key] = local[key];
+            autoDetectedKeys.add(key);
+          }
         }
       }
     }
@@ -1397,15 +1438,15 @@ export function normalizeProductsDetailed(payload, source) {
     const rawPrice = fieldAt(row, mapping.price);
     const price = parsePriceValue(rawPrice);
     const name = typeof rawName === "string" ? rawName.trim() : "";
+    const validCost = isValidPurchaseCost(price, row, source);
 
     if (
       !["string", "number"].includes(typeof id) ||
       String(id).trim() === "" ||
       !name ||
-      !Number.isFinite(price) ||
-      price <= 0
+      !validCost
     ) {
-      skip(!name ? "missing_name" : !Number.isFinite(price) || price <= 0 ? "invalid_cost" : "missing_id", row);
+      skip(!name ? "missing_name" : !validCost ? "invalid_cost" : "missing_id", row, "ambiguous");
       continue;
     }
 
@@ -1420,11 +1461,13 @@ export function normalizeProductsDetailed(payload, source) {
       externalId = `${encodeURIComponent(parentExternalId)}:${encodeURIComponent(externalId)}`;
     }
 
+    const currencyMeta = detectCurrencyMeta(row, rawPrice, source.currency);
     const product = {
       externalId,
       name,
       price,
-      currency: detectCurrency(row, rawPrice, source.currency),
+      currency: currencyMeta.currency,
+      ...(price === 0 && isFreeOfferConfirmed(row, source) && { isFree: true }),
       ...(parentExternalId && { parentExternalId }),
       ...(flattened && externalId !== String(id).trim() && { legacyExternalId: String(id).trim() }),
     };
@@ -1485,11 +1528,17 @@ export function normalizeProductsDetailed(payload, source) {
       product.parentExternalId = String(parent.id ?? parent.game_id);
       if (parent.category_id != null) product.categoryExternalId = String(parent.category_id);
     }
+    let regexInferredGame = false;
+    let regexInferredVariant = false;
     if (source.autoDetect && !product.game) {
       const match = /^(.*?)\s+(?:[—–-]\s*)?(\d[\d,.]*\s+(?:UC|VP|CP|diamonds?|robux|months?|days?))$/i.exec(name);
       if (match && match[1].trim()) {
         product.game = match[1].replace(/\s+[—–-]$/, "").trim();
-        product.variant ??= match[2];
+        regexInferredGame = true;
+        if (!product.variant) {
+          product.variant = match[2];
+          regexInferredVariant = true;
+        }
       }
     }
     if (row.$relationGame) {
@@ -1522,16 +1571,41 @@ export function normalizeProductsDetailed(payload, source) {
       if (row.image_role === "game_cover" && image === product.image) delete product.image;
       if (typeof image === "string" && image.trim()) product.gameImage = image.trim();
     }
+    const recordClass = classifyCatalogRecord(row, {
+      hasParentContext: Boolean(parentExternalId || row.$relationGame || gameById),
+      hasGameField: Boolean(product.game),
+    });
+    classifications[recordClass.role] = (classifications[recordClass.role] || 0) + 1;
+    provenance[externalId] = buildFieldProvenance(mapping, {
+      source,
+      autoDetectedKeys,
+      hasRelationGame: Boolean(row.$relationGame),
+      hasRelationSection: Boolean(row.$relationSection),
+      flattened,
+      regexInferredGame,
+      regexInferredVariant,
+      currencySource: currencyMeta.source,
+      currencyPath: currencyMeta.path,
+    });
     products.push(product);
   }
 
   if (rows.length > 0 && products.length === 0) {
     const error = new Error("أحد المنتجات يحتوي على رقم أو اسم أو سعر غير صالح. راجع ربط الحقول.");
-    error.review = { examples, excludedReasons, skippedCount, totalRows: rows.length };
+    error.review = { examples, excludedReasons, skippedCount, totalRows: rows.length, classifications };
     throw error;
   }
 
-  return { products, skippedCount, totalRows: rows.length, ...(skippedCount && { excludedReasons, review: { examples } }) };
+  const layers = buildFourLayerModel(products, provenance, source?.id);
+  return {
+    products,
+    skippedCount,
+    totalRows: rows.length,
+    layers,
+    provenance,
+    classifications,
+    ...(skippedCount && { excludedReasons, review: { examples, classifications } }),
+  };
 }
 
 export function normalizeProducts(payload, source) {

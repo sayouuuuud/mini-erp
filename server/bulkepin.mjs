@@ -1,4 +1,5 @@
 import { supplierImageUrl, gameMedia } from "./catalog-media.mjs";
+import { isValidPurchaseCost } from "./catalog-model.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 
 const BASE = "https://bulkepin.com/api/public/v1";
@@ -24,7 +25,7 @@ export function isBulkepinEndpoint(endpoint) {
   }
 }
 
-function normalizeOffer(kind, category, parentId, offer, ids, key) {
+function normalizeOffer(kind, category, parentId, offer, ids, key, source = null) {
   const offerId =
     offer.offer_id ??
     offer.card_id ??
@@ -48,8 +49,7 @@ function normalizeOffer(kind, category, parentId, offer, ids, key) {
   if (
     !["string", "number"].includes(typeof rawPrice) ||
     String(rawPrice).trim() === "" ||
-    !Number.isFinite(price) ||
-    price < 0
+    !isValidPurchaseCost(price, offer, source)
   )
     throw new Error("المورد رجع باقة بدون سعر دولار صالح. لم تُحفظ لقطة جزئية.");
   const image = supplierImageUrl(offer.imageurl, BASE);
@@ -60,6 +60,7 @@ function normalizeOffer(kind, category, parentId, offer, ids, key) {
     parentExternalId: parentId,
     name: `${category.name} — ${offer.name}`,
     price,
+    ...(price === 0 && { isFree: true }),
     currency: "USD",
     game: category.name,
     variant: offer.name,
@@ -96,7 +97,7 @@ function categoryId(kind, category) {
   return id;
 }
 
-async function browseBulkepin(get, allowedKinds, request, key) {
+async function browseBulkepin(get, allowedKinds, request, key, source) {
   const kind =
     request.kind ||
     (allowedKinds.includes("topups") ? "topups" : allowedKinds[0]);
@@ -125,10 +126,12 @@ async function browseBulkepin(get, allowedKinds, request, key) {
     );
   const categories = rows.map(({ category, id }) => {
     const image = supplierImageUrl(category.imageurl, BASE);
+    const offerCount = Number(category.offers_count ?? category.products_count ?? category.packages_count);
     return {
       id,
       name: category.name,
       ...(image ? { image } : {}),
+      ...(Number.isSafeInteger(offerCount) && offerCount >= 0 ? { offerCount } : {}),
     };
   });
   if (key && JSON.stringify(categories).includes(key))
@@ -140,7 +143,7 @@ async function browseBulkepin(get, allowedKinds, request, key) {
     if (!Array.isArray(offers))
       throw new Error("المورد لم يرجع قائمة الباقات المتوقعة.");
     products = offers.map((offer) =>
-      normalizeOffer(kind, chosen.category, chosen.id, offer, ids, key),
+      normalizeOffer(kind, chosen.category, chosen.id, offer, ids, key, source),
     );
   }
   const offerOffset = request.offerOffset ?? 0;
@@ -219,6 +222,7 @@ export async function readBulkepin(
       requestedKind ? [requestedKind] : discovery.product_kinds,
       browse,
       key,
+      source,
     );
   const selected =
     preview || source.selectedIds === null || source.selectedIds === undefined
@@ -261,7 +265,7 @@ export async function readBulkepin(
         throw new Error("المورد لم يرجع قائمة الباقات المتوقعة.");
       readCount += offers.offers.length;
       const batch = offers.offers.map(offer =>
-        normalizeOffer(kind, category, parentId, offer, ids, key));
+        normalizeOffer(kind, category, parentId, offer, ids, key, source));
       for (const product of batch) {
         if (selected && !kindSelected && !selected.has(parentId) && !selected.has(product.externalId)) continue;
         products.push(product);
@@ -360,6 +364,6 @@ export async function readBulkepinOffer(source, key, offer, reader) {
   const ids = new Set();
   const options = data.offers.map(item =>
     normalizeOffer(kind, { name: offer.game || "", region: offer.region },
-      offer.parentExternalId, item, ids, key));
+      offer.parentExternalId, item, ids, key, source));
   return options.find(item => item.externalId === offer.externalId);
 }

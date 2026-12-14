@@ -22,6 +22,7 @@ import {
   type PreviewProduct,
   type PreviewResponse,
   type SavedSource,
+  type SourceMapping,
   type SourceStatus,
 } from "./sourceTypes";
 
@@ -30,7 +31,7 @@ interface SourceImportModalProps {
   source: SavedSource | null;
   rateUSD_EGP?: number | null;
   onClose: () => void;
-  onReviewSource?: () => void;
+  onReviewSource?: (focusField?: keyof SourceMapping | "catalogEndpoint") => void;
   onImported: (result: {
     source: SavedSource;
     statuses?: SourceStatus[];
@@ -416,12 +417,71 @@ export function SourceImportModal({
     return map;
   }, [browse, visibleProducts]);
 
-  const visibleGames = new Map<string, PreviewProduct>();
+  const visibleGames = new Map<string, { product: PreviewProduct; count: number }>();
   for (const product of pageProducts) {
     const key = gameKey(product);
-    if (key && (!visibleGames.has(key) || (!visibleGames.get(key)?.gameImage && product.gameImage))) {
-      visibleGames.set(key, product);
+    if (!key) continue;
+    const existing = visibleGames.get(key);
+    if (!existing) {
+      visibleGames.set(key, { product, count: 1 });
+    } else {
+      existing.count++;
+      if (!existing.product.gameImage && product.gameImage) {
+        existing.product = product;
+      }
     }
+  }
+
+  const destinationSummary = useMemo(() => {
+    const existingNames = new Set(erpGames.map((g) => g.name.trim().toLowerCase()));
+    const waitingDetails = review?.examples.length || 0;
+    if (placementMode === "existing" && currentGame) {
+      return {
+        destination: `${currentGame.name} ← ${newSectionInExisting.trim() || currentGame.sections.find((s) => s.id === targetSectionId)?.name || "القسم المختار"}`,
+        existingLinks: selectedCategories.size + selectedMap.size || (scopeMode !== "selective" ? 1 : 0),
+        newCreates: newSectionInExisting.trim() ? 1 : 0,
+        waitingDetails,
+      };
+    }
+    if (placementMode === "new") {
+      return {
+        destination: `${customGameName.trim() || "شجرة مخصصة"} ← ${customSectionName.trim() || "باقات الموردين"}`,
+        existingLinks: 0,
+        newCreates: selectedCategories.size + selectedMap.size || (scopeMode !== "selective" ? 1 : 0),
+        waitingDetails,
+      };
+    }
+    if (placementMode === "auto_by_game") {
+      const selectedGameNames = new Set<string>();
+      for (const c of selectedCategories.values()) selectedGameNames.add(c.name.trim().toLowerCase());
+      for (const o of selectedMap.values()) if (o.game) selectedGameNames.add(o.game.trim().toLowerCase());
+      let matched = 0;
+      let created = 0;
+      for (const name of selectedGameNames) {
+        if (existingNames.has(name)) matched++;
+        else created++;
+      }
+      return {
+        destination: "تنظيم تلقائي باسم كل لعبة",
+        existingLinks: matched,
+        newCreates: created,
+        waitingDetails,
+      };
+    }
+    return {
+      destination: "منتجات المنصات ← منتجات الموردين",
+      existingLinks: existingNames.has("منتجات المنصات") ? 1 : 0,
+      newCreates: existingNames.has("منتجات المنصات") ? 0 : 1,
+      waitingDetails,
+    };
+  }, [erpGames, placementMode, currentGame, newSectionInExisting, targetSectionId, customGameName, customSectionName, selectedCategories, selectedMap, scopeMode, review]);
+
+  function reviewActionFor(reason: string): { label: string; field: keyof SourceMapping | "catalogEndpoint" } {
+    if (reason === "parent_summary") return { label: "أضف رابط التفاصيل", field: "catalogEndpoint" };
+    if (reason === "invalid_cost") return { label: "حدد حقل التكلفة", field: "price" };
+    if (reason === "missing_name") return { label: "حدد حقل الاسم", field: "name" };
+    if (reason === "missing_id") return { label: "حدد حقل المعرّف", field: "id" };
+    return { label: "اختر اللعبة / راجع الربط", field: "game" };
   }
   return (
     <Modal
@@ -579,7 +639,7 @@ export function SourceImportModal({
             className="rounded-xl border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/40 p-3 text-sm text-red-700 dark:text-red-300"
           >
             {error}
-            {onReviewSource && <button type="button" className="mr-3 underline" onClick={onReviewSource}>راجع إعدادات المورد</button>}
+            {onReviewSource && <button type="button" className="mr-3 underline" onClick={() => onReviewSource()}>راجع إعدادات المورد</button>}
           </div>
         )}
 
@@ -587,18 +647,34 @@ export function SourceImportModal({
           <section className="space-y-2 rounded-xl border border-amber-400/60 p-3" aria-label="مراجعة الباقات المستبعدة">
             <p className="text-sm font-bold">باقات تحتاج مراجعة</p>
             <ul className="space-y-2 text-xs">
-              {review.examples.map((item, index) => (
-                <li key={index} className="flex items-center gap-2">
-                  <SupplierArtwork image={item.image} />
-                  <div>
-                    <p className="font-semibold">{[item.game, item.name].filter(Boolean).join(" · ") || "باقة بدون اسم"}</p>
-                    {item.price !== undefined && <p>السعر الوارد {item.price} {item.currency}</p>}
-                    <p>{SUPPLIER_REVIEW_REASONS[item.reason] || "راجع ربط حقول المورد"}</p>
-                  </div>
-                </li>
-              ))}
+              {review.examples.map((item, index) => {
+                const action = reviewActionFor(item.reason);
+                return (
+                  <li key={index} className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <SupplierArtwork image={item.image} />
+                      <div className="min-w-0">
+                        <p className="font-semibold truncate">{[item.game, item.name].filter(Boolean).join(" · ") || "باقة بدون اسم"}</p>
+                        {item.price !== undefined && item.reason !== "parent_summary" && (
+                          <p>السعر الوارد {item.price} {item.currency}</p>
+                        )}
+                        <p className="text-amber-700 dark:text-amber-300">
+                          {item.reason === "parent_summary"
+                            ? "أسعار الباقات غير متاحة — يلزم رابط تفاصيل الباقات"
+                            : SUPPLIER_REVIEW_REASONS[item.reason] || "راجع ربط حقول المورد"}
+                        </p>
+                      </div>
+                    </div>
+                    {onReviewSource && (
+                      <Button type="button" size="sm" variant="outline" onClick={() => onReviewSource(action.field)}>
+                        {action.label}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
-            {onReviewSource && <Button type="button" size="sm" variant="outline" onClick={onReviewSource}>تصحيح ربط الحقول</Button>}
+            {onReviewSource && <Button type="button" size="sm" variant="outline" onClick={() => onReviewSource()}>تصحيح ربط الحقول</Button>}
           </section>
         )}
 
@@ -701,6 +777,9 @@ export function SourceImportModal({
                             <Package className="w-4 h-4 text-zinc-400 shrink-0" />
                           )}
                           <span className="truncate">{cat.name}</span>
+                          {cat.offerCount !== undefined && (
+                            <span className="text-[10px] text-zinc-500 shrink-0">({cat.offerCount} باقة)</span>
+                          )}
                         </button>
                         {catChecked && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500 text-white shrink-0">
@@ -754,14 +833,16 @@ export function SourceImportModal({
 
             {!browse && !openedGame && visibleGames.size > 0 && (
               <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label="أغلفة الألعاب">
-                {[...visibleGames].map(([key, product]) => (
+                {[...visibleGames].map(([key, { product, count }]) => (
                   <li key={key} className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
                     <button type="button" className="flex w-full min-w-0 items-center gap-2 text-right"
                       onClick={() => setOpenedGame(key)}>
                       <SupplierArtwork image={product.gameImage} />
-                      <span className="min-w-0">
+                      <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-bold">{product.game || product.name}</span>
-                        {product.categoryName && <span className="block truncate text-xs text-zinc-500">{product.categoryName}</span>}
+                        <span className="block truncate text-xs text-zinc-500">
+                          {[product.categoryName, `${count} باقة متاحة`].filter(Boolean).join(" · ")}
+                        </span>
                       </span>
                     </button>
                     {product.parentExternalId && (
@@ -1285,6 +1366,19 @@ export function SourceImportModal({
               سيتم إنشاء لعبة في شجرة المنتجات تلقائيًا باسم كل لعبة مستوردة (مثلاً
               PUBG Mobile، Free Fire...) وتنظيم باقاتها بداخلها.
             </p>
+          )}
+
+          {hasSelection && (
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/70 px-3 py-2 text-xs flex flex-wrap items-center gap-x-4 gap-y-1 text-zinc-600 dark:text-zinc-300">
+              <span><strong>الوجهة:</strong> {destinationSummary.destination}</span>
+              <span><strong>سيُربط بموجود:</strong> {destinationSummary.existingLinks}</span>
+              <span><strong>سيُضاف جديدًا:</strong> {destinationSummary.newCreates}</span>
+              {destinationSummary.waitingDetails > 0 && (
+                <span className="text-amber-600 dark:text-amber-400">
+                  <strong>بانتظار تفاصيل:</strong> {destinationSummary.waitingDetails}
+                </span>
+              )}
+            </div>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">

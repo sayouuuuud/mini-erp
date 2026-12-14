@@ -94,6 +94,7 @@ const MAPPING_FIELD_LABELS: {
 interface SourceConfigModalProps {
   isOpen: boolean;
   editingSource: SavedSource | null;
+  focusField?: keyof SourceMapping | "catalogEndpoint";
   onClose: () => void;
   onSaved: (
     source: SavedSource,
@@ -108,6 +109,7 @@ const inputClass =
 export function SourceConfigModal({
   isOpen,
   editingSource,
+  focusField,
   onClose,
   onSaved,
 }: SourceConfigModalProps) {
@@ -116,6 +118,7 @@ export function SourceConfigModal({
   );
   const [busy, setBusy] = useState(false);
   const [aiPreview, setAiPreview] = useState<{ name: string; game?: string; categoryName?: string; price: number; currency: string }[]>([]);
+  const [aiAliases, setAiAliases] = useState<{ alias: string; canonical: string; reason?: string; approved?: boolean }[]>([]);
 
   const [error, setError] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -138,9 +141,10 @@ export function SourceConfigModal({
   useEffect(() => {
     if (!isOpen) return;
     setAiPreview([]);
+    setAiAliases([]);
     setError("");
     setSavedNotice(null);
-    setAdvancedOpen(false);
+    setAdvancedOpen(Boolean(focusField));
     setDiscoveredFields([]);
     setDiscoveredContainers([]);
     if (editingSource) {
@@ -155,6 +159,7 @@ export function SourceConfigModal({
         reloadlyEnv: isSandbox ? "sandbox" : "production",
         pagination: { ...base.pagination, ...editingSource.pagination },
         mapping: { ...base.mapping, ...editingSource.mapping },
+        autoDetect: focusField && focusField !== "catalogEndpoint" ? false : editingSource.autoDetect,
         apiKey: "",
         clientId: "",
         clientSecret: "",
@@ -162,7 +167,14 @@ export function SourceConfigModal({
     } else {
       setDraft(createEmptyDraft("bulkepin"));
     }
-  }, [isOpen, editingSource]);
+    if (focusField) {
+      const timer = setTimeout(() => {
+        const el = document.querySelector<HTMLElement>(`[data-focus-field="${focusField}"]`);
+        el?.focus();
+      }, 80);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, editingSource, focusField]);
 
   function selectPreset(provider: ProviderId) {
     setAiPreview([]);
@@ -531,6 +543,7 @@ export function SourceConfigModal({
                         try {
                           const { proposal } = await sourceRequest("/" + encodeURIComponent(editingSource.id) + "/ai", { method: "POST" });
                           setAiPreview(proposal.preview || []);
+                          setAiAliases(proposal.suggestedAliases || []);
                           setDraft(previous => ({ ...previous, autoDetect: false,
                             mapping: { ...previous.mapping, ...proposal.mapping }, relations: proposal.relations || [] }));
                           setAdvancedOpen(true);
@@ -566,9 +579,47 @@ export function SourceConfigModal({
                       ))}
                     </div>
                   )}
+                  {!!aiAliases.length && (
+                    <div className="space-y-1.5 rounded border p-2 text-xs" aria-label="مرادفات مقترحة من Gemini">
+                      <p className="font-bold">مرادفات مقترحة للمراجعة (تُعتمد يدويًا فقط)</p>
+                      {aiAliases.map((item, idx) => (
+                        <div key={item.alias + ":" + item.canonical} className="flex flex-wrap items-center justify-between gap-2">
+                          <span>{item.alias} ← {item.canonical}{item.reason ? ` (${item.reason})` : ""}</span>
+                          {item.approved ? (
+                            <span className="text-emerald-600 font-bold">تم الاعتماد</span>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                setError("");
+                                try {
+                                  await sourceRequest("/aliases", {
+                                    method: "POST",
+                                    body: JSON.stringify({ alias: item.alias, canonical: item.canonical }),
+                                  });
+                                  setAiAliases(prev => prev.map((entry, pos) => pos === idx ? { ...entry, approved: true } : entry));
+                                } catch (cause) {
+                                  setError(cause instanceof Error ? cause.message : "تعذر اعتماد المرادف.");
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              اعتماد المرادف
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <label className="block text-xs">
                     رابط الكتالوج الموثق لدى المورد (اختياري)
                     <input
+                      data-focus-field="catalogEndpoint"
                       className={inputClass}
                       value={draft.catalogEndpoint || ""}
                       maxLength={2048}
@@ -683,6 +734,7 @@ export function SourceConfigModal({
                               )}
                             </span>
                             <input
+                              data-focus-field={field.key}
                               className={inputClass}
                               dir="ltr"
                               list={
@@ -725,7 +777,9 @@ export function SourceConfigModal({
                 تفعيل تحديث الأسعار التلقائي في الخلفية
               </label>
               <p className="text-xs text-zinc-500">
-                خمس دقائق بداية مناسبة للمصادر اللي تقدر تراجع أسعارها في الوقت ده. لو المورد بطيء أو بيطلب مهلة، تابع مدة آخر دورة من بطاقة المورد.
+                {draft.pagination.mode !== "none"
+                  ? "يوصى بـ 15–30 دقيقة عند تفعيل تقسيم الصفحات لتفادي حدود طلبات المورد، مع احترام Retry-After تلقائيًا."
+                  : `الفترة المقترحة لهذا القالب: كل ${Math.round((PROVIDER_PRESETS.find((p) => p.id === draft.provider)?.recommendedIntervalSeconds ?? 300) / 60)} دقيقة، مع متابعة مدة آخر دورة من بطاقة المورد.`}
               </p>
               <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
                 كل

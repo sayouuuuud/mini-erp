@@ -21,6 +21,7 @@ import {
   PROVIDER_PRESETS,
   detectProviderFromUrl,
   type SavedSource,
+  type SourceMapping,
   type SourceStatus,
   SUPPLIER_REVIEW_REASONS,
 } from "./sourceTypes";
@@ -44,6 +45,7 @@ export function ProductSourcesTab() {
 
   // Modals
   const [configOpen, setConfigOpen] = useState(false);
+  const [configFocusField, setConfigFocusField] = useState<keyof SourceMapping | "catalogEndpoint" | undefined>();
   const [editingSource, setEditingSource] = useState<SavedSource | null>(null);
   const [importSource, setImportSource] = useState<SavedSource | null>(null);
 
@@ -143,6 +145,7 @@ export function ProductSourcesTab() {
           type="button"
           onClick={() => {
             setEditingSource(null);
+            setConfigFocusField(undefined);
             setConfigOpen(true);
           }}
         >
@@ -418,6 +421,7 @@ export function ProductSourcesTab() {
                         disabled={isBusy}
                         onClick={() => {
                           setEditingSource(source);
+                          setConfigFocusField(undefined);
                           setConfigOpen(true);
                         }}
                       >
@@ -484,7 +488,11 @@ export function ProductSourcesTab() {
       <SourceConfigModal
         isOpen={configOpen}
         editingSource={editingSource}
-        onClose={() => setConfigOpen(false)}
+        focusField={configFocusField}
+        onClose={() => {
+          setConfigFocusField(undefined);
+          setConfigOpen(false);
+        }}
         onSaved={(saved, nextStatuses, openImportAfter) => {
           setSources((current) => [
             saved,
@@ -493,6 +501,7 @@ export function ProductSourcesTab() {
           if (nextStatuses) setStatuses(nextStatuses);
           setCatalogVersion((v) => v + 1);
           if (openImportAfter) {
+            setConfigFocusField(undefined);
             setConfigOpen(false);
             setImportSource(saved);
           }
@@ -505,8 +514,9 @@ export function ProductSourcesTab() {
         source={importSource}
         rateUSD_EGP={erpStatus?.rateUSD_EGP}
         onClose={() => setImportSource(null)}
-        onReviewSource={() => {
+        onReviewSource={(focusField) => {
           setEditingSource(importSource);
+          setConfigFocusField(focusField);
           setImportSource(null);
           setConfigOpen(true);
         }}

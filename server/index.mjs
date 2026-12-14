@@ -20,6 +20,7 @@ const erp = createErpCatalogWriter({
   url: process.env.VITE_SUPABASE_URL,
   key: process.env.SUPABASE_SERVER_KEY,
   catalog,
+  covers,
 });
 const worker = createSupplierWorker(store, catalog, {
   afterSync: () => erp.sync(),

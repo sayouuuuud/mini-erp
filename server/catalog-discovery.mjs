@@ -49,7 +49,10 @@ export function catalogLink(payload) {
 }
 
 export function nextPage(payload, endpoint) {
-  const link = firstField(payload, ["links.next", "pagination.next_url", "next_url", "data.links.next"]);
+  const link = firstField(payload, [
+    "links.next", "pagination.next_url", "next_url", "data.links.next",
+    "next_page_url", "data.next_page_url", "meta.next_page_url", "links.next_page_url",
+  ]);
   if (link) return { url: supplierLink(link.value, endpoint), path: link.path };
   const cursor = firstField(payload, ["pagination.next_cursor", "next_cursor", "nextCursor", "meta.next_cursor",
     "data.next_cursor", "pageInfo.endCursor", "data.pageInfo.endCursor"]);
@@ -69,6 +72,43 @@ export function nextPage(payload, endpoint) {
   const url = new URL(endpoint);
   url.searchParams.set(parameter, String(cursor.value));
   return { url: url.href, path: cursor.path, parameter };
+}
+
+export function detectPagePagination(payload, endpoint) {
+  const currentField = firstField(payload, [
+    "current_page", "meta.current_page", "pagination.current_page", "data.current_page", "page",
+  ]);
+  const lastField = firstField(payload, [
+    "last_page", "meta.last_page", "pagination.last_page", "data.last_page",
+    "total_pages", "totalPages", "meta.total_pages", "pagination.total_pages",
+  ]);
+  const perPageField = firstField(payload, [
+    "per_page", "meta.per_page", "pagination.per_page", "data.per_page", "page_size", "pageSize",
+  ]);
+  const totalField = firstField(payload, ["total", "data.total", "meta.total", "pagination.total"]);
+  const currentPage = Number(currentField?.value);
+  if (!Number.isSafeInteger(currentPage) || currentPage < 1) return null;
+  const lastPage = Number(lastField?.value);
+  const perPage = Number(perPageField?.value);
+  const total = Number(totalField?.value);
+  const computedLast = Number.isSafeInteger(lastPage) && lastPage >= currentPage
+    ? lastPage
+    : Number.isSafeInteger(perPage) && perPage > 0 && Number.isSafeInteger(total) && total > 0
+      ? Math.ceil(total / perPage)
+      : NaN;
+  if (!Number.isSafeInteger(computedLast) || computedLast <= 1) return null;
+  let param = "page";
+  try {
+    const u = new URL(endpoint);
+    if (u.searchParams.has("page")) param = "page";
+  } catch { /* keep default */ }
+  return {
+    currentPage,
+    lastPage: computedLast,
+    perPage: Number.isSafeInteger(perPage) && perPage > 0 ? Math.min(perPage, 1000) : 100,
+    parameter: param,
+    sizeParameter: perPageField ? perPageField.path.split(".").at(-1) : "limit",
+  };
 }
 
 export function describeCatalog(source, { mapping, parentPath, detailPaths, child, paging, catalogLinkPath }) {

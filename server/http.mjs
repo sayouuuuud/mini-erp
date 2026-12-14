@@ -1,6 +1,7 @@
 import { isReloadlyEndpoint } from "./reloadly.mjs";
 import { isBulkepinEndpoint, readBulkepinOffer } from "./bulkepin.mjs";
 import { supplierImageUrl } from "./catalog-media.mjs";
+import { isValidPurchaseCost } from "./catalog-model.mjs";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -277,10 +278,9 @@ export function createApp({
               !item.externalId.trim() ||
               typeof item.name !== "string" ||
               !item.name.trim() ||
-              !Number.isFinite(Number(item.price)) ||
-              Number(item.price) < 0
+              !isValidPurchaseCost(Number(item.price), item, existing)
             )
-              return send(400, { error: "أحد العروض المختارة غير مكتمل البيانات." });
+              return send(400, { error: "أحد العروض المختارة غير مكتمل البيانات أو تكلفته غير صالحة." });
             validOffers.push({
               externalId: item.externalId.trim(),
               parentExternalId:

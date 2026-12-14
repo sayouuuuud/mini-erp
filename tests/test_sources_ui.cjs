@@ -178,6 +178,11 @@ async function run() {
       return {
         count: 2,
         skippedCount: 2,
+        review: {
+          examples: [
+            { reason: 'invalid_cost', name: 'Bad Offer', game: 'PUBG Mobile', price: 0, currency: 'USD' },
+          ],
+        },
         mapping: {
           items: 'games',
           id: 'game_id',
@@ -246,8 +251,8 @@ async function run() {
           kind: 'topups',
           kinds: ['topups', 'giftcards'],
           categories: [
-            { id: 'topups:8ball', name: '8 Ball Pool' },
-            { id: 'topups:pubg', name: 'PUBG Mobile' },
+            { id: 'topups:8ball', name: '8 Ball Pool', offerCount: 14 },
+            { id: 'topups:pubg', name: 'PUBG Mobile', offerCount: 22 },
           ],
           category,
           offset: 0,
@@ -402,6 +407,7 @@ async function run() {
 
     assert.ok(document.querySelector('[role="dialog"]'), 'opens popup modal');
     assert.ok(document.body.textContent.includes('8 Ball Pool'), 'shows first game');
+    assert.ok(document.body.textContent.includes('(14 باقة)'), 'shows package count on game card');
     assert.ok(document.body.textContent.includes('PUBG Mobile'), 'shows second game');
     assert.ok(!document.querySelector('[role="dialog"] table'), 'initial game grid opens without an offer table');
     assert.ok(requests.some(r => r.path === '/src-1/preview?view=games'), 'requests the games-first preview');
@@ -591,6 +597,25 @@ async function run() {
     await act(async () => {
       cancelConfigBtn.click();
     });
+
+    // Verify contextual review action button & destination summary in SourceImportModal
+    const newBrowseBtn = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('تصفح واستيراد المنتجات'),
+    );
+    await act(async () => { newBrowseBtn.click(); });
+    await act(async () => { await Promise.resolve(); });
+    assert.ok(document.body.textContent.includes('باقات تحتاج مراجعة'), 'shows review box on skipped rows');
+    const fixCostBtn = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.includes('حدد حقل التكلفة'),
+    );
+    assert.ok(fixCostBtn, 'shows contextual focus button for invalid_cost');
+    await act(async () => { fixCostBtn.click(); });
+    await act(async () => { await Promise.resolve(); });
+    assert.ok(document.querySelector('[data-focus-field="price"]'), 'opens SourceConfigModal directly focused on price mapping field');
+    const closeAfterFocus = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.trim() === 'إلغاء',
+    );
+    await act(async () => { closeAfterFocus.click(); });
 
     // 5. Switch to Comparison tab and verify statuses, ERP errors, currency/USD, and manual linking
     const comparisonTab = [...document.querySelectorAll('[role="tab"]')].find((b) =>
