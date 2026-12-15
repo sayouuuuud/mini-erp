@@ -29,16 +29,57 @@ export function supplierLink(value, base) {
   return url.href;
 }
 
+const TEMPLATE_PARAM_RE = /\{([A-Za-z_][A-Za-z0-9_-]{0,63})\}/g;
+
+export function extractTemplateParam(value) {
+  if (typeof value !== "string") return "";
+  const decoded = value.replace(/%7B/gi, "{").replace(/%7D/gi, "}");
+  const matches = [...decoded.matchAll(TEMPLATE_PARAM_RE)];
+  return matches.length === 1 ? matches[0][1] : "";
+}
+
+export function supplierTemplateLink(value, base) {
+  if (typeof value !== "string" || !value.trim() || value.length > 2048)
+    throw new Error("رابط الكتالوج المعلن غير صالح.");
+  const trimmed = value.trim();
+  const decoded = trimmed.replace(/%7B/gi, "{").replace(/%7D/gi, "}");
+  const matches = [...decoded.matchAll(TEMPLATE_PARAM_RE)];
+  if (!matches.length) return supplierLink(trimmed, base);
+  if (matches.length > 1) throw new Error("رابط الكتالوج يدعم متغيرًا واحدًا فقط في المسار.");
+  const param = matches[0][1];
+  const probe = decoded.replace(TEMPLATE_PARAM_RE, "__PARAM__");
+  const validated = new URL(supplierLink(probe, base));
+  if (!validated.pathname.includes("__PARAM__") || validated.search.includes("__PARAM__"))
+    throw new Error("رابط الكتالوج المعلن غير صالح.");
+  return validated.href.replace("__PARAM__", `{${param}}`);
+}
+
+export function gameIdentifier(game, paramName = "") {
+  if (!game || typeof game !== "object") return undefined;
+  const preferCode = /^(?:code|game[_-]?code|category[_-]?code|slug)$/i.test(paramName || "");
+  return preferCode
+    ? (game.code ?? game.game_code ?? game.slug ?? game.id ?? game.game_id ?? game.category_id)
+    : (game.id ?? game.game_id ?? game.game_code ?? game.category_id ?? game.code ?? game.slug);
+}
+
 export function findGameDetails(payload, source) {
   if (source?.gamesEndpoint && !source._readingGameDetail) {
+    const templateParam = extractTemplateParam(source.catalogEndpoint || "");
+    const paramName = templateParam || source.detailQueryParam || "";
     for (const path of ["data.games", "games", "data.categories", "categories", "data.items", "items", "data", "results", ""]) {
       const list = fieldAt(payload, path);
       if (!Array.isArray(list)) continue;
       return { path, list, references: list.map(game => {
-        const id = game?.id ?? game?.game_id ?? game?.game_code ?? game?.category_id ?? game?.code ?? game?.slug;
+        const id = gameIdentifier(game, paramName);
         if (!["string", "number"].includes(typeof id) || !String(id).trim()) return null;
+        const cleanId = String(id).trim();
+        if (templateParam) {
+          const decodedTemplate = String(source.catalogEndpoint).replace(/%7B/gi, "{").replace(/%7D/gi, "}");
+          const substituted = decodedTemplate.replace(`{${templateParam}}`, encodeURIComponent(cleanId));
+          return { path: templateParam, value: supplierLink(substituted, source.endpoint) };
+        }
         const url = new URL(supplierLink(source.catalogEndpoint, source.endpoint));
-        url.searchParams.set(source.detailQueryParam, String(id).trim());
+        url.searchParams.set(source.detailQueryParam, cleanId);
         return { path: source.detailQueryParam, value: url.href };
       }) };
     }

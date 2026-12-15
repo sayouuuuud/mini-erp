@@ -22,6 +22,7 @@ const KNOWN_CONTAINERS = new Set([
   "gift_cards",
   "catalog",
   "catalogue",
+  "catalogues",
   "skus",
   "listings",
   "services",

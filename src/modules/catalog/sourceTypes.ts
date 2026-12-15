@@ -1,4 +1,4 @@
-export type ProviderId = "bulkepin" | "epinby" | "reloadly" | "custom";
+export type ProviderId = "bulkepin" | "epinby" | "g2bulk" | "reloadly" | "custom";
 
 export type ProviderPreset = {
   id: ProviderId;
@@ -33,6 +33,17 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     defaultEndpoint: "https://epinby.com/api/v1/products",
     authType: "header",
     headerName: "X-API-KEY",
+    currency: "USD",
+    recommendedIntervalSeconds: 300,
+  },
+  {
+    id: "g2bulk",
+    label: "G2Bulk",
+    badge: "شحن مباشر وبطاقات",
+    subtitle: "أكثر من 230 لعبة شحن مباشر وبطاقات هدايا بصورها — يحتاج مفتاح X-API-Key فقط.",
+    defaultEndpoint: "https://api.g2bulk.com",
+    authType: "header",
+    headerName: "X-API-Key",
     currency: "USD",
     recommendedIntervalSeconds: 300,
   },
@@ -265,6 +276,7 @@ export function detectProviderFromUrl(endpoint: string): ProviderId {
     const host = new URL(endpoint).hostname.toLowerCase();
     if (host === "bulkepin.com") return "bulkepin";
     if (host === "epinby.com" || host === "www.epinby.com") return "epinby";
+    if (host === "api.g2bulk.com") return "g2bulk";
     if (
       host === "giftcards.reloadly.com" ||
       host === "giftcards-sandbox.reloadly.com"

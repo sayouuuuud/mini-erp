@@ -1,18 +1,29 @@
 import { parseDocument } from "yaml";
-import { supplierLink } from "./catalog-discovery.mjs";
+import { extractTemplateParam, supplierLink, supplierTemplateLink } from "./catalog-discovery.mjs";
 import { requestPublicJson, requestSourceJson, readSource, validateSource } from "./connectors.mjs";
 
 const limit = 6;
-const pathWords = /(?:^|\/|[-_])(catalogs?|products?|offers?|packages?|items?|games|categories|variants|listings|topups?|giftcards?|vouchers?)(?=$|\/|[-_])/i;
-const actionWords = /(?:order|buy|purchase|checkout|balance|withdraw|payment|pay|transaction|create|delete|update|redeem|submit|account|user|cancel|webhook|auth|secret|profile)/i;
+const pathWords = /(?:^|\/|[-_])(catalogs?|catalogues?|products?|offers?|packages?|items?|games|categories|category|variants|listings|topups?|giftcards?|vouchers?)(?=$|\/|[-_])/i;
+const actionWords = /(?:order|buy|purchase|checkout|balance|withdraw|payment|pay|transaction|create|delete|update|redeem|submit|account|user|cancel|webhook|auth|secret|profile|export|eta|delivery)/i;
 const allowedHeader = /^(?:x-)?(?:[a-z0-9]+-)*api-?key$/i;
 const allowedQueryParam = /^(?:api[_-]?key|apikey|access[_-]?token|token|key)$/i;
 const gameParameter = /^(?:game[_-]?id|game[_-]?key|game[_-]?code|category[_-]?id|category[_-]?code|slug)$/i;
+const pathGameParameter = /^(?:id|code|slug|game[_-]?id|game[_-]?key|game[_-]?code|category[_-]?id|category[_-]?code)$/i;
 const parameterName = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 const scriptHintWords = /\b(?:endpoint|endpoints|api_?base|baseUrl|base_url|\/products|\/categories|\/games|\/offers|\/catalog)\b/i;
 
 function safeCatalogRoute(value, supplierBase) {
   try {
+    const templateParam = extractTemplateParam(value);
+    if (templateParam) {
+      if (!pathGameParameter.test(templateParam)) return null;
+      const href = supplierTemplateLink(value, supplierBase);
+      const probeUrl = new URL(href.replace(`{${templateParam}}`, "param"));
+      if (!/^\/[a-z0-9/_-]+\/?$/i.test(probeUrl.pathname) || probeUrl.search ||
+          actionWords.test(probeUrl.pathname) || !pathWords.test(probeUrl.pathname)) return null;
+      if (!/\/(?:games?|categories|category|titles)\/param(?:\/|$)/i.test(probeUrl.pathname)) return null;
+      return href;
+    }
     const href = supplierLink(value, supplierBase);
     const url = new URL(href);
     if (!/^\/[a-z0-9/_-]+\/?$/i.test(url.pathname) || url.search ||
@@ -168,13 +179,17 @@ function createOperationCollector(base) {
     const previous = entries.get(url);
     const names = [...new Set([...(previous?.params || []), ...params])]
       .filter(name => typeof name === "string" && parameterName.test(name));
-    const leaf = new URL(url).pathname.split("/").filter(Boolean).at(-1);
-    const inferredRole = /^(?:games|titles|categories)(?:[-_](?:list|catalog))?$/i.test(leaf) ? "games" : "offers";
+    const templateParam = extractTemplateParam(url);
+    const parsedUrl = new URL(templateParam ? url.replace(`{${templateParam}}`, "param") : url);
+    const leaf = parsedUrl.pathname.split("/").filter(Boolean).at(-1);
+    const inferredRole = templateParam
+      ? "offers"
+      : /^(?:games|titles|categories|category)(?:[-_](?:list|catalog))?$/i.test(leaf) ? "games" : "offers";
     const role = explicitRole === "games" || explicitRole === "offers"
       ? explicitRole
       : (previous?.role ?? inferredRole);
     const resolvedAuth = normalizeAuth(auth) ?? authFromParams(names) ?? previous?.auth ?? null;
-    entries.set(url, { url, role, params: names.slice(0, 16), auth: resolvedAuth });
+    entries.set(url, { url, role, params: names.slice(0, 16), auth: resolvedAuth, templateParam: templateParam || previous?.templateParam || "" });
   };
   return { entries, add };
 }
@@ -418,15 +433,29 @@ export async function discoverSupplierDocs(source, {
 
   async function probeCandidates(candidateOffers, candidateGames, maxAttempts) {
     for (const offer of candidateOffers.slice(0, maxAttempts)) {
-      const detailQueryParam = offer.params.find(name => gameParameter.test(name));
-      const gameEndpoint = detailQueryParam ? candidateGames[0]?.url : undefined;
+      const detailQueryParam = offer.templateParam || offer.params.find(name => gameParameter.test(name));
+      const matchedGame = detailQueryParam
+        ? (offer.templateParam
+            ? candidateGames.find(g => offer.url.startsWith(g.url.replace(/\/$/, "") + "/"))
+            : undefined) || candidateGames[0]
+        : undefined;
+      const gameEndpoint = matchedGame?.url;
+      const offerTemplateRegex = offer.templateParam
+        ? new RegExp(
+            "^" +
+              offer.url
+                .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+                .replace(`\\{${offer.templateParam}\\}`, "[^/]+") +
+              "$",
+          )
+        : null;
       const currentAuth = {
         authType: source.authType,
         headerName: source.headerName || "",
         queryParam: source.queryParam || "",
       };
       const authOptions = [currentAuth];
-      const docAuth = offer.auth || candidateGames[0]?.auth;
+      const docAuth = offer.auth || matchedGame?.auth || candidateGames[0]?.auth;
       if (docAuth && (
         docAuth.authType !== currentAuth.authType ||
         (docAuth.headerName || "").toLowerCase() !== currentAuth.headerName.toLowerCase() ||
@@ -454,7 +483,8 @@ export async function discoverSupplierDocs(source, {
           signal.throwIfAborted();
           const url = new URL(supplierLink(page.endpoint, source.endpoint));
           const endpoint = url.origin + url.pathname;
-          if (endpoint !== offer.url && endpoint !== gameEndpoint)
+          const matchesOffer = offerTemplateRegex ? offerTemplateRegex.test(endpoint) : endpoint === offer.url;
+          if (!matchesOffer && endpoint !== gameEndpoint)
             throw new Error("مسار غير موثق ضمن تجربة المورد.");
           const cacheKey = JSON.stringify([url.href, page.authType, page.headerName || "", page.queryParam || ""]);
           lastPage = page;

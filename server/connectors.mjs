@@ -6,8 +6,9 @@ import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { isBulkepinEndpoint, readBulkepin } from "./bulkepin.mjs";
-import { catalogLink, describeCatalog, detectPagePagination, findGameDetails, nextPage, supplierLink } from "./catalog-discovery.mjs";
+import { catalogLink, describeCatalog, detectPagePagination, extractTemplateParam, findGameDetails, gameIdentifier, nextPage, supplierLink, supplierTemplateLink } from "./catalog-discovery.mjs";
 import { isEpinbyEndpoint, readEpinby } from "./epinby.mjs";
+import { isG2BulkEndpoint, readG2Bulk } from "./g2bulk.mjs";
 import { isReloadlyEndpoint, readReloadly } from "./reloadly.mjs";
 import {
   fieldAt,
@@ -30,6 +31,7 @@ export {
 export function detectProvider(endpoint) {
   if (isBulkepinEndpoint(endpoint)) return "bulkepin";
   if (isReloadlyEndpoint(endpoint)) return "reloadly";
+  if (isG2BulkEndpoint(endpoint)) return "g2bulk";
   try {
     const url = new URL(endpoint);
     if (["https://epinby.com", "https://www.epinby.com"].includes(url.origin))
@@ -86,11 +88,14 @@ export function validateSource(input) {
       if (docs.protocol !== "https:" || docs.username || docs.password || docs.hash)
         throw new Error("استخدم رابط HTTPS عامًا للتوثيق.");
       catalogLinks[name] = docs.href;
+    } else if (name === "catalogEndpoint") {
+      catalogLinks[name] = supplierTemplateLink(value.trim(), url.href);
     } else {
       catalogLinks[name] = supplierLink(value.trim(), url.href);
     }
   }
-  const detailQueryParam = input.detailQueryParam || "";
+  const templateParam = extractTemplateParam(catalogLinks.catalogEndpoint || "");
+  const detailQueryParam = input.detailQueryParam || templateParam || "";
   if (detailQueryParam && (typeof detailQueryParam !== "string" ||
       !/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(detailQueryParam)))
     throw new Error("اسم معامل تفاصيل اللعبة غير صالح.");
@@ -100,14 +105,14 @@ export function validateSource(input) {
     throw new Error("حدد رابطين مختلفين للألعاب والباقات ومعامل ربط اللعبة.");
   const name = input.name?.trim() || url.hostname;
   const provider =
-    ["bulkepin", "epinby", "reloadly", "custom"].includes(input.provider)
+    ["bulkepin", "epinby", "g2bulk", "reloadly", "custom"].includes(input.provider)
       ? input.provider
       : detectProvider(url.href);
   const authType =
     input.authType ??
     (provider === "reloadly"
       ? "oauth2"
-      : provider === "epinby"
+      : provider === "epinby" || provider === "g2bulk"
         ? "header"
         : "bearer");
   if (name.length > 100) throw new Error("اسم المصدر مطلوب، بحد أقصى 100 حرف.");
@@ -115,7 +120,7 @@ export function validateSource(input) {
     throw new Error("طريقة تسجيل الدخول غير مدعومة.");
   const headerName =
     authType === "header"
-      ? input.headerName || (provider === "epinby" ? "X-API-KEY" : "")
+      ? input.headerName || (provider === "epinby" ? "X-API-KEY" : provider === "g2bulk" ? "X-API-Key" : "")
       : "";
   if (
     authType === "header" &&
@@ -605,7 +610,7 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
     const { list, path, references } = details;
     const gameIds = new Set();
     const resolved = list.map((game, index) => {
-      const id = game?.id ?? game?.game_id ?? game?.game_code ?? game?.category_id ?? game?.code ?? game?.slug;
+      const id = gameIdentifier(game, source.detailQueryParam);
       const name = game?.name ?? game?.title;
       if (!["string", "number"].includes(typeof id) || !String(id).trim() ||
           typeof name !== "string" || !name.trim() || !references[index])
@@ -932,6 +937,12 @@ export async function readSource(
       source.detailQueryParam === "game_id");
   if (!source._readingGameDetail && !source._docsProbe && canonicalEpinbyDirectory && isEpinbyEndpoint(epinbyEndpoint)) {
     return readEpinby({ ...source, endpoint: epinbyEndpoint }, key, jsonReader ||
+      ((page, token) => requestSourceJson(page, token, resolver, signal)),
+    { signal, preview, wait, browse, allowPartial, discoveryCache });
+  }
+  const g2bulkEndpoint = source.catalogEndpoint || source.endpoint;
+  if (!source._readingGameDetail && !source._docsProbe && !source.gamesEndpoint && isG2BulkEndpoint(g2bulkEndpoint)) {
+    return readG2Bulk({ ...source, endpoint: g2bulkEndpoint }, key, jsonReader ||
       ((page, token) => requestSourceJson(page, token, resolver, signal)),
     { signal, preview, wait, browse, allowPartial, discoveryCache });
   }

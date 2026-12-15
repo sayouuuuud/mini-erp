@@ -9,6 +9,7 @@ import {
 } from "node:crypto";
 import { detectProvider, validateSource } from "./connectors.mjs";
 import { isEpinbyEndpoint } from "./epinby.mjs";
+import { isG2BulkEndpoint } from "./g2bulk.mjs";
 
 export function createSourceStore(file, secret) {
   const encryptionKey = Buffer.from(secret || "", "hex");
@@ -28,6 +29,10 @@ export function createSourceStore(file, secret) {
         (!config.catalogEndpoint || isEpinbyEndpoint(config.catalogEndpoint)) &&
         (config.provider !== "epinby" || config.authType !== "header" || config.headerName !== "X-API-KEY")) {
       repairEpinby.run(JSON.stringify({ ...config, provider: "epinby", authType: "header", headerName: "X-API-KEY" }), row.id);
+    } else if (isG2BulkEndpoint(config.endpoint) && !config.gamesEndpoint &&
+        (!config.catalogEndpoint || isG2BulkEndpoint(config.catalogEndpoint)) &&
+        (config.provider !== "g2bulk" || config.authType !== "header" || config.headerName !== "X-API-Key")) {
+      repairEpinby.run(JSON.stringify({ ...config, provider: "g2bulk", authType: "header", headerName: "X-API-Key" }), row.id);
     }
   }
   const encrypt = (value) => {

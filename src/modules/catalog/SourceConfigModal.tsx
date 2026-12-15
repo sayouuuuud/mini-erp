@@ -570,7 +570,9 @@ export function SourceConfigModal({
                   <KeyRound className="w-3.5 h-3.5 text-orange-500" />
                   {draft.provider === "epinby"
                     ? "مفتاح X-API-KEY من حساب Epinby"
-                    : "مفتاح API الخاص بالمنصة"}
+                    : draft.provider === "g2bulk"
+                      ? "مفتاح X-API-Key من حساب G2Bulk"
+                      : "مفتاح API الخاص بالمنصة"}
                 </span>
                 <input
                   className={inputClass}

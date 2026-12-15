@@ -252,3 +252,60 @@ test("Gemini analyzeDocs fallback recovers non-standard docs while blocking unsa
   assert.equal(result.settings.detailQueryParam, "game_code");
   assert.ok(calls.every(u => u.startsWith("https://api.supplier.example/") && !u.includes("create_order")));
 });
+
+test("OpenAPI path-template game catalogue (/v1/games/{code}/catalogue) pairs with /v1/games and reads catalogues[].amount", async () => {
+  const tplSource = {
+    ...validateSource({
+      endpoint: "https://api.multi.example/v1",
+      docsUrl: "https://api.multi.example/docs",
+      authType: "bearer",
+    }),
+    apiKey: "fixture-path-template-key",
+  };
+  const spec = JSON.stringify({
+    openapi: "3.1.0",
+    servers: [{ url: "https://api.multi.example" }],
+    components: { securitySchemes: { ApiKeyAuth: { type: "apiKey", in: "header", name: "X-API-Key" } } },
+    security: [{ ApiKeyAuth: [] }],
+    paths: {
+      "/v1/games": { get: {} },
+      "/v1/games/{code}/catalogue": { get: {} },
+      "/v1/games/orders/{id}": { get: {} },
+      "/v1/products/{id}": { get: {} },
+    },
+  });
+  const calls = [];
+  const result = await discoverSupplierDocs(tplSource, {
+    getDocument: async url => url.endsWith("/docs")
+      ? '<script>Scalar.createApiReference("#app", { url: "/openapi.json" })</script>'
+      : spec,
+    getJson: async (page) => {
+      const url = new URL(page.endpoint);
+      calls.push([url.pathname, page.authType, page.headerName]);
+      if (page.authType !== "header" || page.headerName !== "X-API-Key")
+        throw Object.assign(new Error("unauthorized"), { statusCode: 401 });
+      if (url.pathname === "/v1/games") {
+        return {
+          success: true,
+          games: [{ id: 277, code: "madout2", name: "MadOut2", image_url: "https://cdn.multi.example/m.png" }],
+        };
+      }
+      if (url.pathname === "/v1/games/madout2/catalogue") {
+        return {
+          success: true,
+          game: { code: "madout2", name: "MadOut2", image_url: "https://cdn.multi.example/m.png" },
+          catalogues: [{ id: 9351, name: "Big Energy Pack", amount: 0.479 }],
+        };
+      }
+      throw Object.assign(new Error("not found"), { statusCode: 404 });
+    },
+  });
+  assert.equal(result.settings.authType, "header");
+  assert.equal(result.settings.headerName, "X-API-Key");
+  assert.equal(result.settings.gamesEndpoint, "https://api.multi.example/v1/games");
+  assert.equal(result.settings.catalogEndpoint, "https://api.multi.example/v1/games/{code}/catalogue");
+  assert.equal(result.settings.detailQueryParam, "code");
+  assert.equal(result.products[0].price, 0.479);
+  assert.equal(result.products[0].gameImage, "https://cdn.multi.example/m.png");
+  assert.ok(calls.every(([p]) => !p.includes("orders")));
+});

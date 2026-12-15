@@ -145,7 +145,7 @@ export function SourceImportModal({
   }
 
   useEffect(() => {
-    if (!isOpen || preview?.adapter !== "epinby" || !browse || searchInput.trim() === browse.search)
+    if (!isOpen || !["epinby", "g2bulk"].includes(preview?.adapter || "") || !browse || searchInput.trim() === browse.search)
       return;
     const timeout = setTimeout(() => void loadPreview({
       kind: browse.kind, search: searchInput.trim(), offset: 0,
