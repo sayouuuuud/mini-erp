@@ -292,6 +292,42 @@ test('Exclusion list & atomic B% >= 80% rejection & server erp-catalog pointsCos
   assert.equal(impact.skippedManualPricingCount, 1);
   assert.equal(impact.affectedProductsCount, 3);
 
+  // Excluding all items in a group/section reports 0 targeted games & 0 affected products
+  const emptyGroupImpact = previewBulkCatalogImpact(
+    tree,
+    { level: 'group', gameId: 'g_mbll', sectionId: 'sec_mbll_prices', groupId: 'grp_weekly' },
+    {
+      excludedIds: ['mb_wp1'],
+      applyWallets: false,
+      applyBenefits: false,
+      applyPricing: true,
+      skipManualPricingProducts: true,
+    }
+  );
+  assert.equal(emptyGroupImpact.targetedGamesCount, 0);
+  assert.equal(emptyGroupImpact.affectedProductsCount, 0);
+
+  // Disabling skipManualPricingProducts converts manual products to auto-pricing cleanly
+  const includeManual = applyBulkCatalogPatch(
+    tree,
+    { level: 'section', gameId: 'g_mbll', sectionId: 'sec_mbll_other' },
+    emptyPatch({
+      applyPricing: true,
+      profitMarginPercent: 12,
+      skipManualPricingProducts: false,
+    }),
+    baseConfig
+  );
+  const convertedManual = includeManual.nextTree.find(g => g.id === 'g_mbll')!.products.find(p => p.id === 'mb_manual')!;
+  assert.equal(convertedManual.autoPricingEnabled, true);
+  assert.equal(convertedManual.useCustomPricing, false);
+  assert.equal(convertedManual.customSellingPriceEGP, undefined);
+  assert.equal(convertedManual.profitMarginPercent, 12);
+  assert.equal(convertedManual.companyNetMarginPercent, 12);
+  assert.equal(convertedManual.costUSD, 5.0);
+  assert.equal(convertedManual.pointsCostPerUnit, 5.0);
+  assert.notEqual(convertedManual.calculatedPriceEGP, 499);
+
   // Reject >= 80% total deductions atomically
   assert.throws(
     () =>

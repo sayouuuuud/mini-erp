@@ -17,6 +17,7 @@ import { JKRProductWalletPrioritySelect } from './wallets/JKRProductWalletPriori
 import {
   BulkCatalogPatch,
   BulkScope,
+  collectDescendantSectionIds,
   getScopeExclusionItems,
   previewBulkCatalogImpact,
 } from '../../services/catalog/bulkCatalogPricing';
@@ -131,6 +132,19 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
 
   const excludedArray = useMemo(() => Array.from(excludedIds), [excludedIds]);
 
+  const implicitlyExcludedIds = useMemo(() => {
+    const implicit = new Set<string>();
+    if (!scope || scope.level !== 'game' || excludedIds.size === 0) return implicit;
+    const game = games.find(g => g.id === scope.gameId);
+    const sections = game?.sections || [];
+    for (const secId of excludedIds) {
+      for (const descId of collectDescendantSectionIds(sections, secId)) {
+        if (descId !== secId) implicit.add(descId);
+      }
+    }
+    return implicit;
+  }, [games, scope, excludedIds]);
+
   const impact = useMemo(() => {
     if (!scope) {
       return {
@@ -195,6 +209,10 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
     setError('');
     if (!applyWallets && !applyBenefits && !applyPricing) {
       setError('فعّل قسمًا واحدًا على الأقل (ربط المحافظ أو مزايا العميل أو نسب التسعير).');
+      return;
+    }
+    if (applyWallets && !primaryWalletId.trim()) {
+      setError('اختر المحفظة الأساسية أولاً عند تفعيل قسم ربط المحافظ.');
       return;
     }
     if (
@@ -313,11 +331,14 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
 
               <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-1">
                 {filteredItems.map(item => {
-                  const checked = !excludedIds.has(item.id);
+                  const isExcludedByParent = implicitlyExcludedIds.has(item.id);
+                  const checked = !excludedIds.has(item.id) && !isExcludedByParent;
                   return (
                     <label
                       key={item.id}
-                      className={`flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer select-none transition-colors ${
+                      className={`flex items-center justify-between gap-2 p-2 rounded-xl border select-none transition-colors ${
+                        isExcludedByParent ? 'cursor-not-allowed' : 'cursor-pointer'
+                      } ${
                         checked
                           ? 'bg-white dark:bg-[#18181B] border-orange-500/30'
                           : 'bg-gray-100/70 dark:bg-zinc-900/40 border-gray-200 dark:border-zinc-800 opacity-60'
@@ -327,6 +348,7 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
                         <input
                           type="checkbox"
                           checked={checked}
+                          disabled={isExcludedByParent}
                           onChange={() => toggleItem(item.id)}
                           className="w-4 h-4 accent-orange-500 shrink-0"
                         />
@@ -335,8 +357,9 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
                         </span>
                       </span>
                       <span className="text-[10px] text-zinc-400 shrink-0 font-mono">
-                        {item.sublabel ? `${item.sublabel} · ` : ''}
-                        {item.kind === 'product' ? 'منتج' : `${item.productCount} منتج`}
+                        {isExcludedByParent
+                          ? 'مستثنى تبعًا للأب'
+                          : `${item.sublabel ? `${item.sublabel} · ` : ''}${item.kind === 'product' ? 'منتج' : `${item.productCount} منتج`}`}
                       </span>
                     </label>
                   );
@@ -368,7 +391,11 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
               primaryWalletId={primaryWalletId}
               onPrimaryWalletChange={id => {
                 setNeedsConfirm(false);
+                setError('');
                 setPrimaryWalletId(id);
+                if (id) {
+                  setAlternativeWalletIds(prev => prev.filter(altId => altId !== id));
+                }
               }}
               alternativeWalletIds={alternativeWalletIds}
               onAlternativeWalletsChange={ids => {

@@ -41,6 +41,9 @@ export const JKRProductWalletPrioritySelect: React.FC<JKRProductWalletPrioritySe
   });
 
   React.useEffect(() => {
+    if (String(pointsCostPerUnit ?? '') === pointsText) {
+      return;
+    }
     const propStr = pointsCostPerUnit === 0 || pointsCostPerUnit === '0' || pointsCostPerUnit === '' ? '' : String(pointsCostPerUnit);
     const propNum = parseFloat(propStr);
     const currentNum = parseFloat(pointsText);

@@ -119,7 +119,9 @@ function resolveTargetedProducts(
       if (excluded.has(p.id)) continue;
       ids.add(p.id);
     }
-    targetedByGame.set(game.id, ids);
+    if (ids.size > 0) {
+      targetedByGame.set(game.id, ids);
+    }
     return targetedByGame;
   }
 
@@ -130,7 +132,9 @@ function resolveTargetedProducts(
       ids.add(p.id);
     }
   }
-  targetedByGame.set(game.id, ids);
+  if (ids.size > 0) {
+    targetedByGame.set(game.id, ids);
+  }
   return targetedByGame;
 }
 

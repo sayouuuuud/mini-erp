@@ -200,7 +200,7 @@ export class PricingEngine {
     if (input.customProfitMarginPercent !== undefined && input.customProfitMarginPercent >= 0) {
       profitMarginPercent = input.customProfitMarginPercent;
     } else if (input.gameId) {
-      const g = db.getGameTree().find(item => item.id === input.gameId);
+      const g = db.getGameTree().find(item => item.id === input.gameId) || db.getFirstShippingGameTree().find(item => item.id === input.gameId);
       if (g && input.productId) {
         const p = (g.products || []).find(prod => prod.id === input.productId);
         if (p?.profitMarginPercent !== undefined && p.profitMarginPercent > 0) {
