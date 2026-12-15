@@ -31,7 +31,7 @@ const docsSchema = {
     gamesPath: { type: "STRING" },
     offersPath: { type: "STRING" },
     detailQueryParam: { type: "STRING" },
-    authType: { type: "STRING", enum: ["bearer", "header", "query", "none", ""] },
+    authType: { type: "STRING", enum: ["bearer", "header", "query", "none", "unknown"] },
     headerName: { type: "STRING" },
     queryParam: { type: "STRING" },
     paginationParam: { type: "STRING" },
