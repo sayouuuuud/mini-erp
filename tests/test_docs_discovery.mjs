@@ -445,3 +445,45 @@ test("Uploaded PDF and Markdown docs extract routes safely and reject secrets or
     /مفتاح المورد/,
   );
 });
+
+test("AI self-diagnosis receives sanitized failed probe feedback, repairs route/auth/currency, and exposes aiSummary", async () => {
+  const src = {
+    ...validateSource({ endpoint: "https://repair.example/v1", docsUrl: "https://repair.example/docs", authType: "bearer" }),
+    apiKey: "fixture-repair-secret",
+  };
+  let seenFeedback = null;
+  const result = await discoverSupplierDocs(src, {
+    getDocument: async () => "GET /v1/products",
+    analyzeDocs: async (_excerpt, _origin, _signal, feedback) => {
+      seenFeedback = feedback;
+      return {
+        baseUrl: "https://repair.example/v1",
+        gamesPath: "/games",
+        offersPath: "/games/{code}/catalogue",
+        detailQueryParam: "code",
+        authType: "header",
+        headerName: "X-API-Key",
+        currency: "USD",
+        summaryAr: "تم اكتشاف مسار الشحن المباشر وتصحيح المصادقة إلى X-API-Key.",
+      };
+    },
+    getJson: async page => {
+      const u = new URL(page.endpoint);
+      if (u.pathname === "/v1/products") return { status: "error", message: "use /v1/games with X-API-Key" };
+      if (page.authType !== "header" || page.headerName !== "X-API-Key")
+        throw Object.assign(new Error("unauthorized"), { statusCode: 401 });
+      if (u.pathname === "/v1/games") return { games: [{ code: "pubg", name: "PUBG Mobile", image_url: "https://cdn.repair.example/p.png" }] };
+      if (u.pathname === "/v1/games/pubg/catalogue") return { catalogues: [{ id: 1, name: "60 UC", amount: 0.92 }] };
+      throw Object.assign(new Error("not found"), { statusCode: 404 });
+    },
+  });
+  assert.ok(Array.isArray(seenFeedback) && seenFeedback.length > 0);
+  assert.ok(!JSON.stringify(seenFeedback).includes(src.apiKey));
+  assert.equal(result.settings.authType, "header");
+  assert.equal(result.settings.headerName, "X-API-Key");
+  assert.equal(result.settings.currency, "USD");
+  assert.equal(result.settings.gamesEndpoint, "https://repair.example/v1/games");
+  assert.equal(result.settings.catalogEndpoint, "https://repair.example/v1/games/{code}/catalogue");
+  assert.ok(result.aiSummary.includes("X-API-Key"));
+  assert.ok(Array.isArray(result.alternatives) && result.alternatives.some(a => a.catalogEndpoint.endsWith("/v1/products")));
+});

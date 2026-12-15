@@ -111,6 +111,29 @@ interface SourceConfigModalProps {
 const inputClass =
   "block w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm mt-1.5 focus:outline-none focus:ring-2 focus:ring-orange-500/40";
 
+const HIDDEN_PRESETS_KEY = "mini_erp_hidden_provider_presets";
+const HIDE_ALL_PRESETS_KEY = "mini_erp_hide_all_provider_presets";
+
+function readHiddenPresets(): ProviderId[] {
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_PRESETS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is ProviderId => typeof id === "string" && id !== "custom")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function readHideAllPresets(): boolean {
+  try {
+    return window.localStorage.getItem(HIDE_ALL_PRESETS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function SourceConfigModal({
   isOpen,
   editingSource,
@@ -139,6 +162,8 @@ export function SourceConfigModal({
   } | null>(null);
   const [pastedDoc, setPastedDoc] = useState("");
   const [showPasteDoc, setShowPasteDoc] = useState(false);
+  const [hiddenPresets, setHiddenPresets] = useState<ProviderId[]>(() => readHiddenPresets());
+  const [hideAllPresets, setHideAllPresets] = useState<boolean>(() => readHideAllPresets());
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [discoveredFields, setDiscoveredFields] = useState<DiscoveredField[]>(
     [],
@@ -189,7 +214,14 @@ export function SourceConfigModal({
         clientSecret: "",
       });
     } else {
-      setDraft(createEmptyDraft("bulkepin"));
+      const nextHidden = readHiddenPresets();
+      const nextHideAll = readHideAllPresets();
+      setHiddenPresets(nextHidden);
+      setHideAllPresets(nextHideAll);
+      const firstVisible = nextHideAll
+        ? "custom"
+        : (PROVIDER_PRESETS.find((p) => !nextHidden.includes(p.id))?.id ?? "custom");
+      setDraft(createEmptyDraft(firstVisible));
     }
     if (focusField) {
       const timer = setTimeout(() => {
@@ -199,6 +231,38 @@ export function SourceConfigModal({
       return () => clearTimeout(timer);
     }
   }, [isOpen, editingSource, focusField]);
+
+  function persistHideAllPresets(next: boolean) {
+    setHideAllPresets(next);
+    try {
+      window.localStorage.setItem(HIDE_ALL_PRESETS_KEY, next ? "1" : "0");
+    } catch { /* ignore */ }
+    if (next) {
+      selectPreset("custom");
+    }
+  }
+
+  function hidePreset(id: ProviderId) {
+    if (id === "custom") return;
+    const next = [...new Set([...hiddenPresets, id])];
+    setHiddenPresets(next);
+    try {
+      window.localStorage.setItem(HIDDEN_PRESETS_KEY, JSON.stringify(next));
+    } catch { /* ignore */ }
+    if (draft.provider === id) {
+      const fallback = PROVIDER_PRESETS.find((p) => !next.includes(p.id))?.id ?? "custom";
+      selectPreset(fallback);
+    }
+  }
+
+  function restoreHiddenPresets() {
+    setHiddenPresets([]);
+    setHideAllPresets(false);
+    try {
+      window.localStorage.removeItem(HIDDEN_PRESETS_KEY);
+      window.localStorage.setItem(HIDE_ALL_PRESETS_KEY, "0");
+    } catch { /* ignore */ }
+  }
 
   function selectPreset(provider: ProviderId) {
     setAiPreview([]);
@@ -510,46 +574,94 @@ export function SourceConfigModal({
     >
       <form onSubmit={handleSubmit} className="space-y-5">
         {!editingSource && (
-          <div className="space-y-2">
-            <p className="text-xs font-bold text-zinc-500">
-              1. اختر نوع المنصة
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {PROVIDER_PRESETS.map((preset) => {
-                const active = draft.provider === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => selectPreset(preset.id)}
-                    className={`text-right rounded-xl border p-3 transition-all cursor-pointer ${
-                      active
-                        ? "border-orange-500 bg-orange-500/10 ring-1 ring-orange-500/30"
-                        : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-sm flex items-center gap-1.5">
-                        {preset.id === "custom" ? (
-                          <Globe className="w-4 h-4 text-zinc-400" />
-                        ) : (
-                          <Sparkles className="w-4 h-4 text-orange-500" />
-                        )}
-                        {preset.label}
-                      </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                        {preset.badge}
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-500 mt-1.5 leading-relaxed">
-                      {preset.subtitle}
-                    </p>
-                  </button>
-                );
-              })}
+          hideAllPresets ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 dark:border-zinc-800 px-3 py-2 text-xs text-zinc-500">
+              <span>الوضع المباشر مفعّل (منصة مخصصة بدون قوالب جاهزة)</span>
+              <button
+                type="button"
+                className="text-orange-600 dark:text-orange-400 font-medium hover:underline cursor-pointer"
+                onClick={() => persistHideAllPresets(false)}
+              >
+                إظهار القوالب الجاهزة
+              </button>
             </div>
-          </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-zinc-500">
+                  1. اختر نوع المنصة
+                </p>
+                <div className="flex items-center gap-3 text-[11px]">
+                  {hiddenPresets.length > 0 && (
+                    <button
+                      type="button"
+                      className="text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+                      onClick={() => restoreHiddenPresets()}
+                    >
+                      استعادة القوالب المخفية ({hiddenPresets.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:underline cursor-pointer"
+                    onClick={() => persistHideAllPresets(true)}
+                  >
+                    إخفاء القوالب الجاهزة
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {PROVIDER_PRESETS.filter((preset) => !hiddenPresets.includes(preset.id)).map((preset) => {
+                  const active = draft.provider === preset.id;
+                  return (
+                    <div key={preset.id} className="relative group">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => selectPreset(preset.id)}
+                        className={`w-full text-right rounded-xl border p-3 transition-all cursor-pointer ${
+                          active
+                            ? "border-orange-500 bg-orange-500/10 ring-1 ring-orange-500/30"
+                            : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 pl-5">
+                          <span className="font-bold text-sm flex items-center gap-1.5">
+                            {preset.id === "custom" ? (
+                              <Globe className="w-4 h-4 text-zinc-400" />
+                            ) : (
+                              <Sparkles className="w-4 h-4 text-orange-500" />
+                            )}
+                            {preset.label}
+                          </span>
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                            {preset.badge}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-500 mt-1.5 leading-relaxed">
+                          {preset.subtitle}
+                        </p>
+                      </button>
+                      {preset.id !== "custom" && (
+                        <button
+                          type="button"
+                          title={`إخفاء قالب ${preset.label}`}
+                          aria-label={`إخفاء قالب ${preset.label}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            hidePreset(preset.id);
+                          }}
+                          className="absolute top-2 left-2 rounded-md p-1 text-zinc-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )
         )}
 
         <div className="space-y-4 border-t border-zinc-200 dark:border-zinc-800 pt-4">
@@ -1094,7 +1206,12 @@ export function SourceConfigModal({
               </label>}
             </div>
             {docsProposal && (
-              <section className="space-y-2 rounded-lg border p-2 text-xs" aria-label="معاينة المسارات المكتشفة">
+              <section className="space-y-2 rounded-lg border p-2.5 text-xs" aria-label="معاينة المسارات المكتشفة">
+                {docsProposal.aiSummary && (
+                  <p className="rounded-md bg-orange-500/10 border border-orange-500/20 px-2 py-1.5 text-orange-700 dark:text-orange-300">
+                    {docsProposal.aiSummary}
+                  </p>
+                )}
                 {[docsProposal.settings.gamesEndpoint, docsProposal.settings.catalogEndpoint].filter(Boolean).map(endpoint => (
                   <p key={endpoint} dir="ltr" className="break-all text-left">{endpoint}</p>
                 ))}
@@ -1110,7 +1227,34 @@ export function SourceConfigModal({
                   {docsProposal.settings.detailQueryParam
                     ? ` · معامل اللعبة: ${docsProposal.settings.detailQueryParam}`
                     : ""}
+                  {docsProposal.settings.currency
+                    ? ` · العملة: ${docsProposal.settings.currency}`
+                    : ""}
                 </p>
+                {!!docsProposal.alternatives?.length && (
+                  <div className="space-y-1 pt-1">
+                    <p className="text-[11px] font-medium text-zinc-500">مسارات كتالوج أخرى مكتشفة في التوثيق:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {docsProposal.alternatives.map((alt) => (
+                        <button
+                          key={alt.catalogEndpoint}
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              gamesEndpoint: alt.gamesEndpoint,
+                              catalogEndpoint: alt.catalogEndpoint,
+                              detailQueryParam: alt.detailQueryParam,
+                            }))
+                          }
+                          className="rounded-md border border-zinc-300 dark:border-zinc-700 px-2 py-1 text-[11px] hover:border-orange-500 cursor-pointer"
+                        >
+                          {alt.label}: <code dir="ltr">{alt.catalogEndpoint.replace(/^https:\/\/[^/]+/, "")}</code>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {docsProposal.products.map(product => (
                   <div key={product.externalId} className="flex items-center gap-2">
                     {(product.image || product.gameImage) && <img src={product.image || product.gameImage} alt=""

@@ -221,6 +221,13 @@ export type DocsDiscovery = {
   settings: Partial<SourceDraft>;
   products: PreviewProduct[];
   logs: DiscoveryLog[];
+  aiSummary?: string;
+  alternatives?: {
+    label: string;
+    gamesEndpoint: string;
+    catalogEndpoint: string;
+    detailQueryParam: string;
+  }[];
 };
 
 export type DiscoveredField = {

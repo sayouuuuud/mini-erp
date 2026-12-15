@@ -657,20 +657,30 @@ export async function discoverSupplierDocs(source, {
   }
 
   let aiDocsUsed = false;
-  async function enrichWithAiDocs() {
+  let aiSummary = "";
+  let aiCurrency = "";
+  const probeFeedback = [];
+  async function enrichWithAiDocs(feedback) {
     if (aiDocsUsed || !analyzeDocs || (!rawText && !pdfBase64)) return false;
     aiDocsUsed = true;
     try {
       const excerpt = rawText ? buildDocExcerptForAi(rawText, source.apiKey) : "";
       const aiPayload = pdfBase64 ? { text: excerpt, pdfBase64 } : excerpt;
-      const aiResult = await analyzeDocs(aiPayload, new URL(source.endpoint).origin, signal);
+      const aiResult = await analyzeDocs(aiPayload, new URL(source.endpoint).origin, signal, feedback);
+      if (typeof aiResult?.summaryAr === "string" && aiResult.summaryAr.trim()) {
+        const cleanSummary = aiResult.summaryAr.replace(/[\r\n\t]+/g, " ").trim().slice(0, 240);
+        if (!source.apiKey || !cleanSummary.includes(source.apiKey)) aiSummary = cleanSummary;
+      }
+      if (typeof aiResult?.currency === "string" && /^[A-Z]{3}$/.test(aiResult.currency.trim().toUpperCase())) {
+        aiCurrency = aiResult.currency.trim().toUpperCase();
+      }
       const aiOps = operationsFromAi(aiResult, source.endpoint, source.apiKey);
       if (aiOps.length) {
         operations = mergeOperations(operations, aiOps);
-        record("ai", docSourceLabel, 200, "success", "gemini_docs", "قرأ Gemini التوثيق واستخرج مسارات الكتالوج والمصادقة.");
+        record("ai", docSourceLabel, 200, "success", "gemini_docs", aiSummary || "قرأ Gemini التوثيق واستخرج مسارات الكتالوج والمصادقة.");
         return true;
       }
-      record("ai", docSourceLabel, undefined, "skipped", "no_safe_routes", "لم يستخرج Gemini مسارات GET آمنة إضافية من التوثيق.");
+      record("ai", docSourceLabel, undefined, "skipped", "no_safe_routes", aiSummary || "لم يستخرج Gemini مسارات GET آمنة إضافية من التوثيق.");
       return false;
     } catch {
       record("ai", docSourceLabel, undefined, "skipped", "local", "تعذر تحليل التوثيق عبر Gemini، استُخدم الفحص المحلي.");
@@ -698,11 +708,13 @@ export async function discoverSupplierDocs(source, {
   };
 
   let { games, offers } = splitAndSort();
-  if (!offers.length && analyzeDocs) {
+  if ((!offers.length || (pdfBase64 && rawText.length < 300)) && analyzeDocs) {
     await enrichWithAiDocs();
     ({ games, offers } = splitAndSort());
   }
-  if (!offers.length) throw new Error("لم يعرض التوثيق مسار GET موثقًا لقائمة الباقات.");
+  if (!offers.length) {
+    throw new Error(aiSummary ? `لم يعرض التوثيق مسار GET موثقًا لقائمة الباقات. ${aiSummary}` : "لم يعرض التوثيق مسار GET موثقًا لقائمة الباقات.");
+  }
   if (rank && offers.length >= 2) {
     try {
       const order = await rank(offers.map(({ url, params }) => ({ path: new URL(url).pathname, params })), signal);
@@ -822,21 +834,53 @@ export async function discoverSupplierDocs(source, {
           if (!response.products.length || response.skippedCount)
             throw new Error("المسار لا يحتوي باقات بأسعار موثوقة.");
           record("validation", offer.url, 200, "success", "ready_to_save", "نجحت معاينة باقات بتكلفة صالحة.");
+          const alternatives = candidateOffers
+            .filter(other => other.url !== offer.url)
+            .slice(0, 4)
+            .map(other => {
+              const otherParam = other.templateParam || other.params.find(name => gameParameter.test(name)) || "";
+              const otherParent = otherParam
+                ? ((other.templateParam
+                    ? operations.find(op => !op.templateParam && other.url.startsWith(op.url.replace(/\/$/, "") + "/"))
+                    : undefined) || candidateGames[0])
+                : undefined;
+              return {
+                label: other.templateParam || otherParam ? "شحن مباشر / ألعاب" : "قائمة منتجات / بطاقات",
+                gamesEndpoint: otherParent?.url || "",
+                catalogEndpoint: other.url,
+                detailQueryParam: otherParent ? otherParam : "",
+              };
+            });
           return {
             settings: {
               ...settings,
+              ...(aiCurrency && { currency: aiCurrency }),
               ...(mappingUsed && {
                 autoDetect: false, mapping: candidate.mapping, relations: candidate.relations ?? [],
               }),
             },
             products: response.products.slice(0, 4),
             attempts,
+            ...(aiSummary && { aiSummary }),
+            ...(alternatives.length && { alternatives }),
           };
         } catch (error) {
           signal.throwIfAborted();
           if (error.blocked || [403, 429].includes(error.statusCode)) {
             throw new Error("المورد حظر الطلبات أو طلب إبطاءها. توقفت المحاولات.");
           }
+          const rawErr = typeof error?.message === "string" ? error.message.slice(0, 140) : "";
+          const safeErr = rawErr && (!source.apiKey || !rawErr.includes(source.apiKey)) ? rawErr : "";
+          const responseKeys = lastPayload && typeof lastPayload === "object" && !Array.isArray(lastPayload)
+            ? Object.keys(lastPayload).filter(k => /^[A-Za-z0-9_-]{1,40}$/.test(k)).slice(0, 10)
+            : undefined;
+          probeFeedback.push({
+            endpoint: (() => { try { return new URL(offer.url).pathname; } catch { return "/"; } })(),
+            status: error.statusCode,
+            authType: auth.authType,
+            error: safeErr,
+            ...(responseKeys?.length && { responseKeys }),
+          });
           record("validation", offer.url, error.statusCode, "failed", "next_documented_option",
             error.supplierError && error.message
               ? error.message
@@ -851,7 +895,7 @@ export async function discoverSupplierDocs(source, {
   if (primaryResult) return primaryResult;
 
   if (!aiDocsUsed && analyzeDocs) {
-    const added = await enrichWithAiDocs();
+    const added = await enrichWithAiDocs(probeFeedback);
     if (added) {
       ({ games, offers } = splitAndSort());
       const aiResult = await probeCandidates(offers, games, limit + 2);
@@ -859,5 +903,17 @@ export async function discoverSupplierDocs(source, {
     }
   }
 
-  throw new Error("المسارات الموثقة لم ترجع باقات بأسعار صالحة. راجع سجل التشخيص.");
+  const all401 = probeFeedback.length > 0 && probeFeedback.every(f => f.status === 401);
+  if (all401) {
+    throw new Error(
+      aiSummary
+        ? `المورد رفض المصادقة (HTTP 401). ${aiSummary}`
+        : "المورد رفض المصادقة (HTTP 401). تأكد من صحة مفتاح الـ API وتفعيل IP السيرفر في قائمة السماح (IP Whitelist) لدى المورد.",
+    );
+  }
+  throw new Error(
+    aiSummary
+      ? `المسارات الموثقة لم ترجع باقات بأسعار صالحة. ${aiSummary}`
+      : "المسارات الموثقة لم ترجع باقات بأسعار صالحة. راجع سجل التشخيص.",
+  );
 }
