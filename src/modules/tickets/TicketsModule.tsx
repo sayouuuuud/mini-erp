@@ -13,6 +13,7 @@ import { db } from '../../database/db';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { recordUndoableAction } from '../../context/HistoryContext';
+import { TicketCart } from './TicketCart';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
@@ -115,6 +116,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
   // MODALS STATE
   // -------------------------------------------------------------
   const [isNewTicketModalOpen, setIsNewTicketModalOpen] = useState(false);
+  const [isSavingTicket, setIsSavingTicket] = useState(false);
+  const [cashierFeedback, setCashierFeedback] = useState<{ title: string; message: string }>();
   const [editingTicket, setEditingTicket] = useState<CustomerTicket | null>(null);
   const [isCouponCheckerOpen, setIsCouponCheckerOpen] = useState(false);
   const [isCustomerInspectorOpen, setIsCustomerInspectorOpen] = useState(false);
@@ -1213,6 +1216,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
   // Handle open modal
   const handleOpenNewTicketModal = () => {
+    setCashierFeedback(undefined);
     setEditingTicket(null);
     setIsModalOpen(true);
     setIsReferralRateOverridden(false);
@@ -1263,6 +1267,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
   // Handle open modal in Edit Mode (التحكم الكامل وإعادة تحميل بيانات التذكرة)
   const handleOpenEditTicket = (tkt: CustomerTicket) => {
+    setCashierFeedback(undefined);
     setEditingTicket(tkt);
     setTicketType(tkt.ticketType || 'regular');
     setPlatformSource(tkt.platformSource || 'whatsapp');
@@ -1504,8 +1509,17 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     });
   }, [ticketType, isDealer, games, effectiveTicketReferralPercent, resolvedCustomerCashbackRate, matchedCustomer?.cashbackRate]);
 
+  const notifyCashier: typeof showToast = (type, title, message) => {
+    if (type === 'error' || type === 'warning') {
+      setCashierFeedback({ title, message });
+      return;
+    }
+    showToast(type, title, message);
+  };
+
   // Anti-fraud First Shipping Switcher Check
   const handleSelectTicketType = (type: TicketShippingType) => {
+    setCashierFeedback(undefined);
     if (type === 'first_shipping') {
       const allPlayerIds = [
         linePlayerGameId.trim(),
@@ -1514,7 +1528,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       const check = checkFirstShippingIneligibility(customerPhone, matchedCustomer, allPlayerIds);
 
       if (!check.eligible) {
-        showToast(
+        notifyCashier(
           'error',
           'مرفوض — تم استهلاك العرض مسبقاً',
           check.reason || 'لا يمكن فتح تذكرة أول شحنة لأن العميل أو الـ ID سبق له التعامل معنا وسداد طلبات سابقة.'
@@ -1527,6 +1541,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
   // Select Autocomplete suggestion
   const handleSelectPhoneSuggestion = (cust: Customer) => {
+    setCashierFeedback(undefined);
     setCustomerPhone(cust.phone);
     setIsPhoneDropdownOpen(false);
 
@@ -1537,24 +1552,25 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       ];
       const check = checkFirstShippingIneligibility(cust.phone, cust, allPlayerIds);
       if (!check.eligible) {
-        showToast('error', '⚠️ تحويل تلقائي لشحنة عادية', `${check.reason || 'العميل غير مؤهل لأول شحنة'}`);
+        notifyCashier('error', '⚠️ تحويل تلقائي لشحنة عادية', `${check.reason || 'العميل غير مؤهل لأول شحنة'}`);
         setTicketType('regular');
         return;
       }
     }
 
-    showToast('info', 'تم تحديد العميل', `تم اختيار بروفايل: ${cust.name} (${cust.phone})`);
+    notifyCashier('info', 'تم تحديد العميل', `تم اختيار بروفايل: ${cust.name} (${cust.phone})`);
   };
 
   // Add Line item
   const handleAddLineItem = () => {
+    setCashierFeedback(undefined);
     if (!selectedGameId || !selectedProductId) {
-      showToast('error', 'اختر باقة', 'يرجى اختيار اللعبة والباقة المراد إضافتها');
+      notifyCashier('error', 'اختر باقة', 'يرجى اختيار اللعبة والباقة المراد إضافتها');
       return;
     }
 
     if (!linePlayerGameId.trim()) {
-      showToast('error', 'معرف اللاعب مطلوب', 'يرجى إدخال Player ID أو اسم حساب اللاعب');
+      notifyCashier('error', 'معرف اللاعب مطلوب', 'يرجى إدخال Player ID أو اسم حساب اللاعب');
       return;
     }
 
@@ -1564,7 +1580,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       matchedCustomer?.id
     );
     if (!ownershipCheck.isAllowed) {
-      showToast(
+      notifyCashier(
         'error',
         '⛔ معرف اللعبة مسجل لعميل آخر',
         `معرف اللاعب (${linePlayerGameId.trim()}) مسجل مسبقاً للعميل "${ownershipCheck.conflictCustomerName}" (${ownershipCheck.conflictCustomerPhone}) ولا يمكن استخدامه لعميل آخر.`
@@ -1582,7 +1598,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     const qty = Math.max(1, lineQuantity);
     const maxAllowedToAdd = getProductMaxQuantity(p);
     if (maxAllowedToAdd <= 0) {
-      showToast(
+      notifyCashier(
         'error',
         'لا يمكن تنفيذ العملية',
         'تم استنفاذ كامل الرصيد/الكمية المتاحة لهذا المنتج في هذه التذكرة بالفعل.'
@@ -1590,7 +1606,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       return;
     }
     if (qty > maxAllowedToAdd) {
-      showToast(
+      notifyCashier(
         'error',
         'الكمية المطلوبة أكبر من المتاح',
         `الكمية المتبقية المتاحة للإضافة هي ${maxAllowedToAdd} فقط.`
@@ -1600,7 +1616,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
     const avail = db.checkProductAvailability(p, qty);
     if (!avail.isAvailable) {
-      showToast(
+      notifyCashier(
         'error',
         'المنتج غير متاح حالياً',
         avail.reason || 'المنتج غير متاح حاليًا لعدم توفر رصيد كافٍ في مصادره.'
@@ -1676,13 +1692,13 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
     if (unitPrice < costPrice) {
       const loss = Math.round((costPrice - unitPrice) * qty * 100) / 100;
-      showToast(
+      notifyCashier(
         'warning',
         '⚠️ تنبيه للإدارة: بيع بأقل من التكلفة الفعلية (FIFO)',
         `سعر البيع الحالي (${unitPrice} ج) أقل من تكلفة المنتج الفعلية (${costPrice} ج). سيتم تسجيل هذه العملية بخسارة قدرها: ${loss} جنيه.`
       );
     } else {
-      showToast(
+      notifyCashier(
         'success',
         'تمت إضافة الباقة',
         isDealer
@@ -1697,6 +1713,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
   };
 
   const handleUpdateItemQuantity = (id: string, newQty: number) => {
+    setCashierFeedback(undefined);
     const targetItem = ticketItems.find(it => it.id === id);
     if (!targetItem) return;
 
@@ -1704,7 +1721,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     const maxAllowed = prod ? getProductMaxQuantity(prod, id) : 999999;
 
     if (newQty > maxAllowed) {
-      showToast(
+      notifyCashier(
         'error',
         'تم الوصول للحد الأقصى المتاح',
         `الكمية المتاحة في الرصيد لهذا المنتج هي ${maxAllowed} فقط، ولا يمكن زيادة الكمية فوق ذلك.`
@@ -1741,19 +1758,20 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
   // Validate coupon
   const handleValidateCoupon = () => {
+    setCashierFeedback(undefined);
     const code = couponCodeInput.trim().toUpperCase();
     if (!code) {
-      showToast('error', 'ادخل الكود', 'يرجى كتابة كود الكوبون أولاً');
+      notifyCashier('error', 'ادخل الكود', 'يرجى كتابة كود الكوبون أولاً');
       return;
     }
 
     if (ticketType === 'first_shipping') {
-      showToast('error', 'غير متاح لأول شحنة', 'كوبونات الخصم لا تعمل مع عروض وتذاكر أول شحنة المخفضة أصلاً');
+      notifyCashier('error', 'غير متاح لأول شحنة', 'كوبونات الخصم لا تعمل مع عروض وتذاكر أول شحنة المخفضة أصلاً');
       return;
     }
 
     if (matchedCustomer && (matchedCustomer.isFrozen || matchedCustomer.status === 'suspended')) {
-      showToast('error', 'حساب مجمد', 'هذا الحساب مجمد ولا يمكن التعامل معه.');
+      notifyCashier('error', 'حساب مجمد', 'هذا الحساب مجمد ولا يمكن التعامل معه.');
       return;
     }
 
@@ -1766,7 +1784,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     });
 
     if (!valResult.valid || !valResult.coupon) {
-      showToast('error', 'كوبون غير صالح', valResult.message);
+      notifyCashier('error', 'كوبون غير صالح', valResult.message);
       return;
     }
 
@@ -1776,14 +1794,14 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     if (coupon.applicableGameId && coupon.applicableGameId !== 'all') {
       const match = ticketItems.some(it => it.gameId === coupon.applicableGameId);
       if (!match) {
-        showToast('error', 'كوبون مخصص للعبة أخرى', `هذا الكوبون مخصص للعبة [${coupon.applicableGameName || 'محددة'}] فقط`);
+        notifyCashier('error', 'كوبون مخصص للعبة أخرى', `هذا الكوبون مخصص للعبة [${coupon.applicableGameName || 'محددة'}] فقط`);
         return;
       }
     }
 
     setAppliedCouponDiscount(valResult.discountAmount);
     setAppliedCouponCode(coupon.code);
-    showToast(
+    notifyCashier(
       'success',
       'تم تطبيق الكوبون بنجاح',
       `تم تطبيق خصم بقيمة ${valResult.discountAmount} جنيه على الفاتورة (${coupon.title})`
@@ -1942,20 +1960,24 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     e.preventDefault();
     if (ticketSaveLock.current) return;
     ticketSaveLock.current = true;
+    setIsSavingTicket(true);
+    setCashierFeedback(undefined);
     try {
 
     if (!customerPhone.trim()) {
-      showToast('error', 'رقم الهاتف مطلوب', 'يرجى إدخال رقم هاتف العميل');
+      document.getElementById('cashier-phone')?.focus();
+      notifyCashier('error', 'رقم الهاتف مطلوب', 'يرجى إدخال رقم هاتف العميل');
       return;
     }
 
     if (ticketItems.length === 0) {
-      showToast('error', 'الفاتورة فارغة', 'يرجى إضافة منتج وباقة واحدة على الأقل للتذكرة');
+      document.getElementById('cashier-products')?.focus();
+      notifyCashier('error', 'الفاتورة فارغة', 'يرجى إضافة منتج وباقة واحدة على الأقل للتذكرة');
       return;
     }
 
     if (matchedCustomer && (matchedCustomer.isFrozen || matchedCustomer.status === 'suspended')) {
-      showToast('error', 'حساب مجمد', 'هذا الحساب مجمد ولا يمكن التعامل معه.');
+      notifyCashier('error', 'حساب مجمد', 'هذا الحساب مجمد ولا يمكن التعامل معه.');
       return;
     }
 
@@ -1967,7 +1989,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       ];
       const check = checkFirstShippingIneligibility(customerPhone, matchedCustomer, allPlayerIds);
       if (!check.eligible) {
-        showToast('error', '⛔ مرفوض — تم استهلاك العرض', check.reason || 'العميل غير مؤهل لأول شحنة. تم تحويل التذكرة لشحنة عادية.');
+        notifyCashier('error', '⛔ مرفوض — تم استهلاك العرض', check.reason || 'العميل غير مؤهل لأول شحنة. تم تحويل التذكرة لشحنة عادية.');
         setTicketType('regular');
         return;
       }
@@ -1982,7 +2004,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     for (const pId of allPlayerIdsToCheck) {
       const check = db.checkPlayerGameIdOwnership(pId, customerPhone, matchedCustomer?.id);
       if (!check.isAllowed) {
-        showToast(
+        notifyCashier(
           'error',
           '⛔ عملية مرفوضة — معرف اللعبة مسجل لعميل آخر',
           `معرف اللاعب (${pId}) مرتبط ومسجل نهائياً بحساب العميل "${check.conflictCustomerName}" (${check.conflictCustomerPhone})، ولا يُسمح بالحفظ لعميل آخر.`
@@ -2004,7 +2026,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       });
 
       if (duplicateTicket) {
-        showToast(
+        notifyCashier(
           'error',
           '⛔ رقم مرجعي مكرر',
           `الرقم المرجعي (${cleanRef}) مسجل بالفعل مسبقاً في التذكرة #${duplicateTicket.ticketNumber} (${duplicateTicket.customerName}). لا يمكن تكرار نفس الرقم المرجعي في أكثر من تذكرة منعاً للاحتيال.`
@@ -2023,7 +2045,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         if (prod) {
           const avail = db.checkProductAvailability(prod, itm.quantity || 1);
           if (!avail.isAvailable) {
-            showToast(
+            notifyCashier(
               'error',
               'المنتج غير متاح حالياً',
               avail.reason || `المنتج [${prod.name}] غير متاح حاليًا لعدم توفر رصيد كافٍ في مصادره.`
@@ -2037,7 +2059,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           if (pts > 0) {
             const evalResult = JKRWalletEngine.evaluateProductWalletAvailability(prod, requiredUnits);
             if (!evalResult.isAvailable) {
-              showToast('error', 'الرصيد غير كافٍ', evalResult.reason || 'الرصيد الحالي في المحافظ المرتبطة بالمنتج غير كافٍ لإتمام هذه العملية.');
+              notifyCashier('error', 'الرصيد غير كافٍ', evalResult.reason || 'الرصيد الحالي في المحافظ المرتبطة بالمنتج غير كافٍ لإتمام هذه العملية.');
               return;
             }
           }
@@ -2053,7 +2075,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         t => (editingTicket ? t.id !== editingTicket.id : true) && t.referenceNumber && t.referenceNumber.trim().toLowerCase() === cleanRef.toLowerCase()
       );
       if (isDuplicate) {
-        showToast('error', 'الرقم المرجعي مكرر', 'الرقم المرجعي مستخدم بالفعل');
+        notifyCashier('error', 'الرقم المرجعي مكرر', 'الرقم المرجعي مستخدم بالفعل');
         return;
       }
     }
@@ -2070,7 +2092,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
     if (hasAnyPriceChanged) {
       setTicketItems(validatedItems);
-      showToast(
+      notifyCashier(
         'warning',
         '🔄 تم تحديث السعر والتكلفة وفق دفعة FIFO الحالية',
         'تم تعديل سعر/تكلفة أحد المنتجات تلقائياً وفق أحدث دفعة نشطة في المحفظة لضمان صحة الأرباح ومنع البيع بسعر قديم.'
@@ -2088,7 +2110,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           const needed = pts * qty;
           const evalResult = p ? JKRWalletEngine.evaluateProductWalletAvailability(p, qty) : { isAvailable: false, selectedWallet: null, reason: undefined };
           if (!evalResult.isAvailable) {
-            showToast(
+            notifyCashier(
               'error',
               'لا يمكن تنفيذ العملية',
               evalResult.reason || `رصيد المحافظ المرتبطة غير كافٍ للباقة "${itm.productName}".\nالمطلوب: ${needed.toLocaleString()} نقطة.`
@@ -2159,7 +2181,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
     const chosenWallet = paymentWalletId ? operatingWallets.find(w => w.id === paymentWalletId) : operatingWallets.find(w => w.name === paymentWallet);
     if (!chosenWallet) {
-      showToast('error', 'محفظة الاستلام غير متاحة', 'اختر محفظة الاستلام مرة أخرى قبل حفظ التذكرة');
+      notifyCashier('error', 'محفظة الاستلام غير متاحة', 'اختر محفظة الاستلام مرة أخرى قبل حفظ التذكرة');
       return;
     }
     const chosenNumbers = (chosenWallet?.numbers || []).filter(n => n.status !== 'frozen');
@@ -2357,7 +2379,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       }
 
       await db.flushFinancialChanges();
-      showToast('success', 'تم تعديل التذكرة بنجاح', `تم حفظ وتحديث تذكرة الشحن #${editingTicket.ticketNumber}`);
+      notifyCashier('success', 'تم تعديل التذكرة بنجاح', `تم حفظ وتحديث تذكرة الشحن #${editingTicket.ticketNumber}`);
       setIsNewTicketModalOpen(false);
       setEditingTicket(null);
       loadData();
@@ -2436,7 +2458,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     if (paymentWalletId && paymentWalletNumberId) {
       const limitCheck = db.validateWalletNumberLimits(paymentWalletId, paymentWalletNumberId, effectiveReceived, 'receive');
       if (!limitCheck.allowed) {
-        showToast('error', 'تجاوز حدود الاستقبال للخط', limitCheck.reason || 'هذا الخط غير متاح للاستقبال لتجاوزه الحد المسموح');
+        notifyCashier('error', 'تجاوز حدود الاستقبال للخط', limitCheck.reason || 'هذا الخط غير متاح للاستقبال لتجاوزه الحد المسموح');
         return;
       }
     }
@@ -2717,7 +2739,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     }
 
     await db.flushFinancialChanges();
-    showToast('success', 'تم إنشاء التذكرة بنجاح', `رقم التذكرة: ${ticketNumber} بإجمالي ${finalRequiredCash} ج`);
+    notifyCashier('success', 'تم إنشاء التذكرة بنجاح', `رقم التذكرة: ${ticketNumber} بإجمالي ${finalRequiredCash} ج`);
     setIsNewTicketModalOpen(false);
     setTicketReferralPercentInput('0');
     setIsReferralRateOverridden(false);
@@ -2760,9 +2782,12 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       message: msg
     });
     } catch (error) {
-      showToast('error', 'لم يكتمل حفظ التذكرة', (error as Error).message);
+      notifyCashier('error', 'لم يكتمل حفظ التذكرة', (error as Error).message);
       loadData();
-    } finally { ticketSaveLock.current = false; }
+    } finally {
+      ticketSaveLock.current = false;
+      setIsSavingTicket(false);
+    }
   };
 
   // Ticket Status Transitions (Employee & Owner)
@@ -2982,6 +3007,13 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
   return (
     <div className="space-y-4 animate-fade-in text-right text-xs">
+
+      <div className="lg:hidden">
+        <Button type="button" variant="primary" icon={<Plus className="w-4 h-4" />}
+          onClick={handleOpenNewTicketModal} className="min-h-11 w-full">
+          تذكرة جديدة
+        </Button>
+      </div>
 
       {/* 🔔 SMART RESERVATIONS DUE NOTIFICATION BANNER */}
       {dueReservations.length > 0 && (
@@ -3956,7 +3988,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             size="sm"
             icon={<Plus className="w-4 h-4" />}
             onClick={handleOpenNewTicketModal}
-            className="font-black"
+            className="hidden font-black lg:inline-flex"
           >
             + تذكرة جديدة (Ctrl+N)
           </Button>
@@ -4563,122 +4595,62 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         <Modal
           isOpen={isNewTicketModalOpen}
           onClose={() => {
+            if (ticketSaveLock.current) return;
             setIsNewTicketModalOpen(false);
             setEditingTicket(null);
           }}
-          title={editingTicket ? `✏️ تعديل تذكرة شحن وفاتورة #${editingTicket.ticketNumber} (Edit Ticket)` : "إنشاء تذكرة شحن وفاتورة متعددة المنتجات (New Multi-Product Ticket)"}
-          subtitle={editingTicket ? "تعديل ومراجعة كافة بيانات التذكرة، الباقات والكميات، وأرصدة العميل والدفع والتحكم الكامل" : "البحث التلقائي الذكي بالهاتف، إضافة باقات متعددة، وتطبيق الخصومات والمحافظ"}
+          title={editingTicket ? `تعديل تذكرة #${editingTicket.ticketNumber}` : "تذكرة شحن جديدة"}
           maxWidth="4xl"
-        >
-          <form onSubmit={handleCreateTicket} className="space-y-4 text-right text-xs">
-
-            {/* 1. Ticket Type Selector */}
-            <div className="p-3 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex items-center justify-between gap-4">
-              <span className="font-bold text-zinc-700 dark:text-zinc-300 text-xs">نوع التذكرة والشحن:</span>
-              <div className="flex items-center gap-3">
-                <label className="flex items-center gap-1.5 cursor-pointer font-bold select-none">
-                  <input
-                    type="radio"
-                    name="ticketType"
-                    checked={ticketType === 'regular'}
-                    onChange={() => handleSelectTicketType('regular')}
-                    className="text-orange-500"
-                  />
-                  <span>○ شحنة عادية (Regular)</span>
-                </label>
-
-                <label className="flex items-center gap-1.5 cursor-pointer font-bold select-none text-amber-500">
-                  <input
-                    type="radio"
-                    name="ticketType"
-                    checked={ticketType === 'first_shipping'}
-                    onChange={() => handleSelectTicketType('first_shipping')}
-                    className="text-amber-500"
-                  />
-                  <span>⭐ أول شحنة للعميل (First Order Discount)</span>
-                </label>
-              </div>
-            </div>
-
-            {/* 1.5 Operation Mode Selector (بيع مباشر / حجز منتج) */}
-            <div className="p-3 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] space-y-3">
-              <div className="flex items-center justify-between gap-4">
-                <span className="font-bold text-zinc-700 dark:text-zinc-300 text-xs flex items-center gap-1.5">
-                  <CalendarDays className="w-4 h-4 text-purple-500" />
-                  وضع العملية:
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOperationMode('direct')}
-                    className={`px-4 py-2 rounded-xl border font-bold text-xs transition-all cursor-pointer ${operationMode === 'direct'
-                        ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
-                        : 'border-gray-200 dark:border-[#27272A] text-zinc-400 hover:text-zinc-200'
-                      }`}
-                  >
-                    ⚡ بيع وشحن مباشر
+          fullScreenOnMobile
+          hasUnsavedChanges={!editingTicket && Boolean(customerPhone.trim() || ticketItems.length || ticketNotes.trim())}
+          footer={
+            <div className="px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-5">
+              {cashierFeedback && (
+                <div className="mb-2 flex items-start gap-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                  <p role="alert" className="max-h-16 min-w-0 flex-1 overflow-y-auto break-words">
+                    <strong>{cashierFeedback.title}</strong> · {cashierFeedback.message}
+                  </p>
+                  <button type="button" className="shrink-0 underline" onClick={() => setCashierFeedback(undefined)}>
+                    إخفاء التنبيه
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setOperationMode('reservation')}
-                    className={`px-4 py-2 rounded-xl border font-bold text-xs transition-all cursor-pointer ${operationMode === 'reservation'
-                        ? 'bg-purple-500 text-white border-purple-500 shadow-xs'
-                        : 'border-gray-200 dark:border-[#27272A] text-zinc-400 hover:text-zinc-200'
-                      }`}
-                  >
-                    📅 حجز منتج (Reservation)
-                  </button>
-                </div>
-              </div>
-
-              {/* Reservation Date/Time Fields */}
-              {operationMode === 'reservation' && (
-                <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 space-y-3 animate-fade-in">
-                  <div className="flex items-center gap-1.5 text-purple-400 font-bold text-xs">
-                    <CalendarDays className="w-4 h-4" />
-                    <span>بيانات الحجز — سيتم تنبيهك عند حلول موعد التسليم</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-zinc-400 font-bold mb-1">تاريخ الاستلام المتوقع *</label>
-                      <input
-                        type="date"
-                        value={scheduledDeliveryDate}
-                        onChange={e => setScheduledDeliveryDate(e.target.value)}
-                        min={new Date().toISOString().split('T')[0]}
-                        required={operationMode === 'reservation'}
-                        className="w-full rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 font-mono font-bold text-zinc-100"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-zinc-400 font-bold mb-1">وقت الاستلام (اختياري)</label>
-                      <input
-                        type="time"
-                        value={scheduledDeliveryTime}
-                        onChange={e => setScheduledDeliveryTime(e.target.value)}
-                        className="w-full rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 font-mono text-zinc-100"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-zinc-400 font-bold mb-1">ملاحظات الحجز</label>
-                      <input
-                        type="text"
-                        value={reservationNotes}
-                        onChange={e => setReservationNotes(e.target.value)}
-                        placeholder="مثال: العميل سيستلم بعد العصر..."
-                        className="w-full rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 text-zinc-100"
-                      />
-                    </div>
-                  </div>
                 </div>
               )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs" aria-live="polite">
+                  <span className="block text-zinc-600 dark:text-zinc-300">المطلوب تحصيله · {ticketItems.length} باقة</span>
+                  <strong className="font-mono text-base text-orange-700 dark:text-orange-400">{finalRequiredCash} ج.م</strong>
+                </div>
+                <Button type="submit" form="cashier-ticket-form" variant="primary" loading={isSavingTicket} className="min-h-11"
+                  icon={<CheckCircle2 className="w-4 h-4" />}>
+                  {isSavingTicket ? 'جاري الحفظ…' : editingTicket ? 'حفظ التعديلات' : 'إنشاء التذكرة'}
+                </Button>
+              </div>
             </div>
+          }
+        >
+          <form id="cashier-ticket-form" onSubmit={handleCreateTicket}
+            className="space-y-3 text-right text-xs [&_input:not([type=radio]):not([type=checkbox])]:min-w-0 [&_select]:min-w-0 max-lg:[&_input:not([type=radio]):not([type=checkbox])]:text-base max-lg:[&_select]:min-h-11 max-lg:[&_select]:text-base max-lg:[&_textarea]:text-base">
+            <nav aria-label="أقسام التذكرة" className="grid grid-cols-3 gap-2 lg:hidden">
+              {[
+                ['cashier-customer', department === 'dealers' ? 'التاجر' : 'العميل'],
+                ['cashier-products', 'الباقات'],
+                ['cashier-payment', 'الدفع'],
+              ].map(([id, label]) => (
+                <Button key={id} type="button" size="sm" variant="outline" className="min-h-11 px-1"
+                  onClick={() => {
+                    const section = document.getElementById(id);
+                    section?.scrollIntoView({ block: 'start' });
+                    section?.focus({ preventScroll: true });
+                  }}>{label}</Button>
+              ))}
+            </nav>
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3 relative">
-              <div className="flex items-center justify-between">
-                <label className="font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+            <div id="cashier-customer" tabIndex={-1} role="group" aria-labelledby="cashier-customer-label"
+              className="p-3 sm:p-4 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3 relative">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label id="cashier-customer-label" htmlFor="cashier-phone" className="font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
                   <User className="w-4 h-4 text-orange-500" />
-                  <span>{department === 'dealers' ? '1️⃣ البحث عن التاجر برقم الهاتف (Smart Autocomplete) *' : '1️⃣ البحث عن العميل برقم الهاتف (Smart Autocomplete) *'}</span>
+                  <span>{department === 'dealers' ? 'رقم هاتف التاجر *' : 'رقم هاتف العميل *'}</span>
                 </label>
 
                 {!matchedCustomer && customerPhone.trim().length >= 4 && (
@@ -4700,6 +4672,11 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
               <div ref={phoneInputRef} className="relative">
                 <Input
+                  id="cashier-phone"
+                  type="tel"
+                  dir="ltr"
+                  autoComplete="tel"
+                  className="min-h-11 text-left"
                   placeholder="ابحث برقم الهاتف أو اكتب رقم جديد..."
                   value={customerPhone}
                   onChange={e => {
@@ -4717,21 +4694,22 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     className="absolute z-50 top-full left-0 right-0 mt-1 bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] rounded-2xl shadow-xl max-h-60 overflow-y-auto divide-y divide-gray-100 dark:divide-[#27272A]"
                   >
                     {matchingCustomers.map((cust, idx) => (
-                      <div
+                      <button
+                        type="button"
                         key={cust.id}
                         onClick={() => handleSelectPhoneSuggestion(cust)}
-                        className={`p-3 cursor-pointer transition-colors flex items-center justify-between ${idx === selectedDropdownIndex ? 'bg-orange-500/10 text-orange-500' : 'hover:bg-gray-50 dark:hover:bg-zinc-800/50'
+                        className={`p-3 cursor-pointer transition-colors flex w-full min-w-0 gap-2 text-start items-center justify-between ${idx === selectedDropdownIndex ? 'bg-orange-500/10 text-orange-500' : 'hover:bg-gray-50 dark:hover:bg-zinc-800/50'
                           }`}
                       >
                         <div>
-                          <strong className="text-zinc-900 dark:text-zinc-100 block text-xs">{cust.name}</strong>
+                          <strong className="break-words text-zinc-900 dark:text-zinc-100 block text-xs">{cust.name}</strong>
                           <span className="text-[11px] font-mono text-zinc-400">{cust.phone}</span>
                         </div>
                         <div className="text-left font-mono text-[10px]">
                           <span className="text-emerald-500 font-bold block">كاش باك: {formatCurrency(cust.cashbackBalance || 0)}</span>
                           <span className="text-zinc-400">{cust.totalOrders || 0} طلبات</span>
                         </div>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -4756,11 +4734,11 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                       <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                       <div>
                         <strong className="text-zinc-900 dark:text-zinc-100 font-bold">{matchedCustomer.name}</strong>
-                        <span className="text-zinc-400 text-[11px] font-mono mr-2">({matchedCustomer.phone})</span>
+                        <span className="text-zinc-400 text-[11px] font-mono mr-2 break-all">({matchedCustomer.phone})</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 text-[11px] font-mono">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono">
                       <span className="text-emerald-500 font-bold">🎁 كاش باك ({resolvedCustomerCashbackRate}%): {formatCurrency(matchedCustomer.cashbackBalance || 0)}</span>
                       <span className="text-purple-400 font-bold">🤝 إحالة: {formatCurrency(matchedCustomer.referralWalletBalance || 0)}</span>
                       {matchedCustomer.accountBalance !== 0 && (
@@ -4782,20 +4760,130 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
               </div>
             </div>
 
-            {/* 3. Multi-Product Line Items Builder */}
-            <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
-              <label className="font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5 text-xs">
-                <Gamepad2 className="w-4 h-4 text-orange-500" />
-                <span>2️⃣ إضافة المنتجات والباقات للشحنة (Multi-Product Builder)</span>
-              </label>
+            {/* 1. Ticket Type Selector */}
+            <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-zinc-700 dark:text-zinc-300 text-xs">نوع التذكرة والشحن:</span>
+              <div className="grid w-full grid-cols-2 gap-2 sm:w-auto">
+                <label className="flex min-h-11 items-center gap-1.5 cursor-pointer font-bold select-none">
+                  <input
+                    type="radio"
+                    name="ticketType"
+                    checked={ticketType === 'regular'}
+                    onChange={() => handleSelectTicketType('regular')}
+                    className="text-orange-500"
+                  />
+                  <span>شحنة عادية</span>
+                </label>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
+                <label className="flex min-h-11 items-center gap-1.5 cursor-pointer font-bold select-none text-amber-500">
+                  <input
+                    type="radio"
+                    name="ticketType"
+                    checked={ticketType === 'first_shipping'}
+                    onChange={() => handleSelectTicketType('first_shipping')}
+                    className="text-amber-500"
+                  />
+                  <span>أول شحنة</span>
+                </label>
+              </div>
+            </div>
+
+            {/* 1.5 Operation Mode Selector (بيع مباشر / حجز منتج) */}
+            <div className="p-3 rounded-2xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-zinc-700 dark:text-zinc-300 text-xs flex items-center gap-1.5">
+                  <CalendarDays className="w-4 h-4 text-purple-500" />
+                  وضع العملية:
+                </span>
+                <div className="grid w-full grid-cols-2 gap-2 sm:w-auto">
+                  <button
+                    type="button"
+                    aria-pressed={operationMode === 'direct'}
+                    onClick={() => setOperationMode('direct')}
+                    className={`min-h-11 px-2 sm:px-4 py-2 rounded-xl border font-bold text-xs transition-all cursor-pointer ${operationMode === 'direct'
+                        ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
+                        : 'border-gray-200 dark:border-[#27272A] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                  >
+                    بيع وشحن مباشر
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={operationMode === 'reservation'}
+                    onClick={() => setOperationMode('reservation')}
+                    className={`min-h-11 px-2 sm:px-4 py-2 rounded-xl border font-bold text-xs transition-all cursor-pointer ${operationMode === 'reservation'
+                        ? 'bg-purple-500 text-white border-purple-500 shadow-xs'
+                        : 'border-gray-200 dark:border-[#27272A] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                  >
+                    حجز منتج
+                  </button>
+                </div>
+              </div>
+
+              {/* Reservation Date/Time Fields */}
+              {operationMode === 'reservation' && (
+                <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 space-y-3 animate-fade-in">
+                  <div className="flex items-center gap-1.5 text-purple-400 font-bold text-xs">
+                    <CalendarDays className="w-4 h-4" />
+                    <span>بيانات الحجز — سيتم تنبيهك عند حلول موعد التسليم</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="cashier-reservation-date" className="block text-zinc-400 font-bold mb-1">تاريخ الاستلام المتوقع *</label>
+                      <input
+                        id="cashier-reservation-date"
+                        type="date"
+                        value={scheduledDeliveryDate}
+                        onChange={e => setScheduledDeliveryDate(e.target.value)}
+                        min={new Date().toISOString().split('T')[0]}
+                        required={operationMode === 'reservation'}
+                        className="min-h-11 w-full max-w-full rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 font-mono font-bold text-zinc-100"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="cashier-reservation-time" className="block text-zinc-400 font-bold mb-1">وقت الاستلام (اختياري)</label>
+                      <input
+                        id="cashier-reservation-time"
+                        type="time"
+                        value={scheduledDeliveryTime}
+                        onChange={e => setScheduledDeliveryTime(e.target.value)}
+                        className="min-h-11 w-full max-w-full rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 font-mono text-zinc-100"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="cashier-reservation-notes" className="block text-zinc-400 font-bold mb-1">ملاحظات الحجز</label>
+                      <input
+                        id="cashier-reservation-notes"
+                        type="text"
+                        value={reservationNotes}
+                        onChange={e => setReservationNotes(e.target.value)}
+                        placeholder="مثال: العميل سيستلم بعد العصر..."
+                        className="min-h-11 w-full max-w-full rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 text-zinc-100"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 3. Multi-Product Line Items Builder */}
+            <div id="cashier-products" tabIndex={-1} role="group" aria-labelledby="cashier-products-label"
+              className="p-3 sm:p-4 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
+              <h4 id="cashier-products-label" className="font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5 text-xs">
+                <Gamepad2 className="w-4 h-4 text-orange-500" />
+                <span>الباقات المطلوبة</span>
+              </h4>
+
+              <div className="grid grid-cols-6 gap-2.5 items-start lg:items-end">
                 {/* Game */}
-                <div>
-                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">🎮 اللعبة (Searchable)</label>
+                <div className="min-w-0 col-span-6 lg:col-span-1">
+                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">🎮 اللعبة</label>
                   <SearchableSelect
                     allowAll={false}
                     required
+                    mobileInline
+                    aria-label="اللعبة"
                     value={selectedGameId}
                     placeholder="اختر اللعبة..."
                     searchPlaceholder="ابحث في الألعاب (مثال: Free Fire)..."
@@ -4814,11 +4902,13 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                 </div>
 
                 {/* Section */}
-                <div>
-                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">📁 القسم (Searchable)</label>
+                <div className="min-w-0 col-span-6 lg:col-span-1">
+                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">📁 القسم</label>
                   <SearchableSelect
                     allowAll={false}
                     required
+                    mobileInline
+                    aria-label="القسم"
                     value={selectedSectionId}
                     placeholder="اختر القسم..."
                     searchPlaceholder="ابحث في الأقسام..."
@@ -4836,11 +4926,13 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                 </div>
 
                 {/* Product */}
-                <div>
-                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">📦 الباقة المطلوبة (Searchable)</label>
+                <div className="min-w-0 col-span-6 lg:col-span-1">
+                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">📦 الباقة المطلوبة</label>
                   <SearchableSelect
                     allowAll={false}
                     required
+                    mobileInline
+                    aria-label="الباقة"
                     value={selectedProductId}
                     placeholder="اختر الباقة..."
                     searchPlaceholder="ابحث في الباقات والمنتجات..."
@@ -4865,32 +4957,37 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                 </div>
 
                 {/* Quantity */}
-                <div>
-                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">الكمية (Qty)</label>
+                <div className="min-w-0 col-span-2 lg:col-span-1">
+                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">الكمية</label>
                   <input
                     type="number"
                     min="1"
                     max={linePointsValidation.maxAddableQty > 0 ? linePointsValidation.maxAddableQty : 1}
                     step="1"
+                    aria-label="كمية الباقة"
+                    inputMode="numeric"
                     value={lineQuantity}
                     onChange={e => {
                       const val = parseFloat(e.target.value) || 1;
                       const maxLimit = linePointsValidation.maxAddableQty > 0 ? linePointsValidation.maxAddableQty : 1;
                       setLineQuantity(Math.max(1, Math.min(val, maxLimit)));
                     }}
-                    className="w-full rounded-xl bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#2f2f36] p-2 text-zinc-900 dark:text-zinc-100 outline-none font-bold text-center font-mono text-xs"
+                    className="min-h-11 w-full rounded-xl bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#2f2f36] p-2 text-zinc-900 dark:text-zinc-100 outline-none font-bold text-center font-mono text-xs"
                   />
                 </div>
 
                 {/* Player ID */}
-                <div>
-                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">Player ID اللاعب *</label>
+                <div className="min-w-0 col-span-4 lg:col-span-1">
+                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">معرّف اللاعب *</label>
                   <input
                     type="text"
+                    aria-label="معرّف اللاعب"
+                    autoComplete="off"
+                    dir="ltr"
                     placeholder="ID في اللعبة..."
                     value={linePlayerGameId}
                     onChange={e => setLinePlayerGameId(e.target.value)}
-                    className="w-full rounded-xl bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#2f2f36] p-2 text-zinc-900 dark:text-zinc-100 outline-none font-mono text-xs"
+                    className="min-h-11 w-full rounded-xl bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#2f2f36] p-2 text-zinc-900 dark:text-zinc-100 outline-none font-mono text-xs"
                   />
                   {suggestedPlayerIds.length > 0 && (
                     <div className="flex items-center gap-1 mt-1 flex-wrap">
@@ -4910,7 +5007,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                 </div>
 
                 {/* Add Line Item Button */}
-                <div>
+                <div className="min-w-0 col-span-6 lg:col-span-1">
                   <Button
                     type="button"
                     variant={linePointsValidation.isInsufficient ? "danger" : "secondary"}
@@ -4918,7 +5015,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     disabled={linePointsValidation.isInsufficient}
                     icon={<Plus className="w-4 h-4" />}
                     onClick={handleAddLineItem}
-                    className="w-full justify-center py-2.5"
+                    className="min-h-11 w-full justify-center py-2.5"
                     title={linePointsValidation.isInsufficient ? 'رصيد المحفظة غير كافٍ لإضافة هذه الكمية' : 'إضافة باقة'}
                   >
                     {linePointsValidation.isInsufficient ? 'رصيد غير كافٍ ⛔' : 'إضافة باقة'}
@@ -4958,101 +5055,17 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                 </div>
               )}
 
-              {/* Items Table */}
-              <div className="overflow-x-auto border border-gray-200 dark:border-[#27272A] rounded-xl">
-                <table className="w-full text-right text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-gray-50 dark:bg-[#141417] text-zinc-500 font-bold border-b border-gray-200 dark:border-[#27272A]">
-                      <th className="py-2.5 px-3">اللعبة</th>
-                      <th className="py-2.5 px-3">القسم</th>
-                      <th className="py-2.5 px-3">الباقة / المنتج</th>
-                      <th className="py-2.5 px-3">الـ Player ID</th>
-                      <th className="py-2.5 px-3 text-center">سعر الوحدة</th>
-                      <th className="py-2.5 px-3 text-center">الكمية</th>
-                      <th className="py-2.5 px-3 text-center">الإجمالي</th>
-                      <th className="py-2.5 px-3 text-center">حذف</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-[#27272A]">
-                    {ticketItems.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="py-6 text-center text-zinc-400">
-                          لم تتم إضافة أي باقة بعد. يرجى اختيار الباقة والكمية والـ ID والضغط على "إضافة باقة"
-                        </td>
-                      </tr>
-                    ) : (
-                      ticketItems.map(it => {
-                        const prod = games.flatMap(g => g.products || []).find(p => p.id === it.productId);
-                        const maxAllowed = prod ? getProductMaxQuantity(prod, it.id) : 999999;
-                        const isMaxReached = it.quantity >= maxAllowed;
-
-                        return (
-                          <tr key={it.id} className="hover:bg-gray-50/50 dark:hover:bg-zinc-800/30">
-                            <td className="py-2 px-3 font-bold">{it.gameName}</td>
-                            <td className="py-2 px-3 text-zinc-500">{it.sectionName || 'عام'}</td>
-                            <td className="py-2 px-3 text-zinc-800 dark:text-zinc-200 font-semibold">{it.productName}</td>
-                            <td className="py-2 px-3 font-mono font-bold text-emerald-500">{it.playerGameId}</td>
-                            <td className="py-2 px-3 text-center font-mono text-zinc-600 dark:text-zinc-300">{it.unitPrice} ج</td>
-                            <td className="py-2 px-3 text-center">
-                              <div className="flex items-center justify-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateItemQuantity(it.id, it.quantity - 1)}
-                                  disabled={it.quantity <= 1}
-                                  className="w-5 h-5 flex items-center justify-center rounded bg-gray-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-orange-500 hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none cursor-pointer text-xs font-bold"
-                                >
-                                  -
-                                </button>
-                                <input
-                                  type="number"
-                                  min="1"
-                                  max={maxAllowed}
-                                  step="1"
-                                  value={it.quantity}
-                                  onChange={e => handleUpdateItemQuantity(it.id, parseFloat(e.target.value) || 1)}
-                                  className={`w-12 text-center p-0.5 text-xs font-mono font-bold rounded bg-white dark:bg-[#141417] border ${isMaxReached ? 'border-amber-500/60 text-amber-400' : 'border-gray-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100'}`}
-                                  title={isMaxReached ? `أقصى كمية متاحة: ${maxAllowed}` : undefined}
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateItemQuantity(it.id, it.quantity + 1)}
-                                  disabled={isMaxReached}
-                                  title={isMaxReached ? `تم الوصول للحد الأقصى المتاح (${maxAllowed})` : 'زيادة الكمية'}
-                                  className="w-5 h-5 flex items-center justify-center rounded bg-gray-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-orange-500 hover:text-white transition-colors disabled:opacity-30 disabled:pointer-events-none cursor-pointer text-xs font-bold"
-                                >
-                                  +
-                                </button>
-                              </div>
-                              {isMaxReached && (
-                                <div className="text-[9px] text-amber-500 font-bold mt-0.5 font-mono">
-                                  الحد الأقصى ({maxAllowed})
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-2 px-3 text-center font-mono font-bold text-orange-500">{it.totalPrice} ج</td>
-                            <td className="py-2 px-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveLineItem(it.id)}
-                              className="p-1 rounded text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
-                              title="حذف الباقة"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                  </tbody>
-                </table>
-              </div>
+              <TicketCart items={ticketItems} onQuantityChange={handleUpdateItemQuantity} onRemove={handleRemoveLineItem}
+                maximumQuantity={item => {
+                  const product = games.find(game => game.id === item.gameId)?.products.find(entry => entry.id === item.productId);
+                  return product ? getProductMaxQuantity(product, item.id) : 999999;
+                }} />
             </div>
 
             {/* 4. Discounts, Balances & Coupon Validation */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Coupon Engine */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
+              <div className="p-3 sm:p-4 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
                 <label className="block font-bold text-zinc-800 dark:text-zinc-200 text-xs">
                   3️⃣ كود الكوبون والخصم الفوري
                 </label>
@@ -5075,13 +5088,13 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
               </div>
 
               {/* Customer Balances Deductions */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-2.5">
+              <div className="p-3 sm:p-4 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-2.5">
                 <label className="block font-bold text-zinc-800 dark:text-zinc-200 text-xs">
                   4️⃣ استخدام أرصدة ومحافظ العميل
                 </label>
 
                 {/* Cashback */}
-                <div className="flex items-center justify-between p-2 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A]">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A]">
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -5105,13 +5118,13 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                       value={customCashbackAmount}
                       max={availableCashback}
                       onChange={e => setCustomCashbackAmount(Math.min(availableCashback, parseFloat(e.target.value) || 0))}
-                      className="w-20 p-1 text-center rounded bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#2f2f36] font-mono text-emerald-500 font-bold"
+                      className="min-h-10 w-20 p-1 text-center rounded bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#2f2f36] font-mono text-emerald-500 font-bold"
                     />
                   )}
                 </div>
 
                 {/* Referral Balance */}
-                <div className="flex items-center justify-between p-2 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A]">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A]">
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -5135,7 +5148,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                       value={customReferralAmount}
                       max={availableReferral}
                       onChange={e => setCustomReferralAmount(Math.min(availableReferral, parseFloat(e.target.value) || 0))}
-                      className="w-20 p-1 text-center rounded bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#2f2f36] font-mono text-purple-400 font-bold"
+                      className="min-h-10 w-20 p-1 text-center rounded bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-[#2f2f36] font-mono text-purple-400 font-bold"
                     />
                   )}
                 </div>
@@ -5148,7 +5161,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     ? 'bg-blue-500/10 border-blue-500/30'
                     : 'bg-gray-50 dark:bg-[#141417] border-gray-200 dark:border-[#27272A]'
                 }`}>
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -5173,12 +5186,12 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                           value={customCreditAmount}
                           max={Math.min(availableCredit, afterReferral)}
                           onChange={e => setCustomCreditAmount(Math.min(availableCredit, parseFloat(e.target.value) || 0))}
-                          className="w-20 p-1 text-center rounded bg-white dark:bg-[#1f1f23] border border-blue-500/40 font-mono text-blue-400 font-bold"
+                          className="min-h-10 w-20 p-1 text-center rounded bg-white dark:bg-[#1f1f23] border border-blue-500/40 font-mono text-blue-400 font-bold"
                         />
                         <button
                           type="button"
                           onClick={() => setCustomCreditAmount(Math.min(availableCredit, afterReferral))}
-                          className="px-2 py-0.5 text-[10px] rounded bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 font-bold transition-all cursor-pointer"
+                          className="min-h-9 px-2 py-0.5 text-[10px] rounded bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 font-bold transition-all cursor-pointer"
                         >
                           أقصى حد
                         </button>
@@ -5205,11 +5218,12 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
               const isNumWarning = activeNumber ? ((activeNumber.monthlyReceived || 0) / activeNumber.monthlyLimit) >= 0.8 && !isNumFull : false;
 
               return (
-                <div className="p-4 rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="block font-bold text-zinc-800 dark:text-zinc-200 text-xs">
-                      5️⃣ بيانات الدفع ومحفظة الاستقبال المعتمدة
-                    </label>
+                <div id="cashier-payment" tabIndex={-1} role="group" aria-labelledby="cashier-payment-label"
+                  className="p-3 sm:p-4 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 id="cashier-payment-label" className="font-bold text-zinc-800 dark:text-zinc-200 text-xs">
+                      الدفع ومحفظة الاستقبال
+                    </h4>
                     {activeNumber && (
                       <span className="text-[11px] font-mono text-zinc-400">
                         متبقي ليمت الخط: <strong className={`font-bold ${isNumFull ? 'text-rose-500' : isNumWarning ? 'text-amber-500' : 'text-emerald-500'}`}>{formatCurrency(numRemaining, selectedW?.currency || 'EGP')}</strong>
@@ -5228,8 +5242,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {/* Wallet Select */}
                     <div>
-                      <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1">محفظة الاستقبال *</label>
+                      <label htmlFor="cashier-wallet" className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1">محفظة الاستقبال *</label>
                       <select
+                        id="cashier-wallet"
                         value={paymentWalletId || selectedW?.id}
                         onChange={e => {
                           const targetId = e.target.value;
@@ -5264,8 +5279,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
                     {/* Sub-number / Receiving Phone Select */}
                     <div>
-                      <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1">رقم/خط الاستقبال المحول عليه *</label>
+                      <label htmlFor="cashier-receiving-number" className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1">رقم/خط الاستقبال المحول عليه *</label>
                       <select
+                        id="cashier-receiving-number"
                         value={paymentWalletNumberId || activeNumber?.id || paymentReceivedPhone || ''}
                         onChange={e => {
                           const targetVal = e.target.value;
@@ -5296,8 +5312,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
                     {/* Gateway */}
                     <div>
-                      <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1">وسيلة الدفع (Gateway)</label>
+                      <label htmlFor="cashier-gateway" className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1">وسيلة الدفع (Gateway)</label>
                       <select
+                        id="cashier-gateway"
                         value={paymentGateway}
                         onChange={e => setPaymentGateway(e.target.value)}
                         className="w-full rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] p-2 text-zinc-900 dark:text-zinc-100 outline-none"
@@ -5318,6 +5335,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     <div>
                       <Input
                         label="رقم الهاتف المحول منه (المصدر)"
+                        type="tel"
                         placeholder="رقم المحفظة التي حولت..."
                         value={senderPhoneNumber}
                         onChange={e => setSenderPhoneNumber(e.target.value)}
@@ -5335,6 +5353,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
                     <div>
                       <Input
+                        id="cashier-received-amount"
                         label="المبلغ المستلم فعلياً (جنيه)"
                         type="number"
                         placeholder={finalRequiredCash.toString()}
@@ -5362,7 +5381,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             </div>
 
             {/* Live Financial Summary Bar */}
-            <div className="p-4 rounded-2xl bg-orange-500/10 border border-orange-500/20 space-y-2.5">
+            <div className="p-3 sm:p-4 rounded-xl bg-orange-500/10 border border-orange-500/20 space-y-2.5">
               <div className="flex items-center justify-between text-xs font-mono font-bold flex-wrap gap-2">
                 <span className="text-zinc-700 dark:text-zinc-300">إجمالي المنتجات: {totalProductsPrice} ج</span>
                 {appliedCouponDiscount > 0 && <span className="text-amber-500">خصم الكوبون: -{appliedCouponDiscount} ج</span>}
@@ -5424,36 +5443,20 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
               </div>
 
               {overpaymentExcess > 0 && (
-                <div className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold text-xs font-mono flex items-center justify-between">
+                <div className="p-2 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs font-mono flex flex-wrap items-center justify-between gap-1">
                   <span>فائض دفع (زيادة مستلمة): +{overpaymentExcess} ج</span>
                   <span>تضاف تلقائياً إلى رصيد العميل الدائن</span>
                 </div>
               )}
 
               {shortageDebit > 0 && (
-                <div className="p-2 rounded-lg bg-rose-500/15 text-rose-400 font-bold text-xs font-mono flex items-center justify-between">
+                <div className="p-2 rounded-lg bg-rose-500/15 text-rose-700 dark:text-rose-400 font-bold text-xs font-mono flex flex-wrap items-center justify-between gap-1">
                   <span>عجز دفع (مبلغ ناقص): -{shortageDebit} ج</span>
                   <span>تسجل تلقائياً كرصيد مدين على العميل</span>
                 </div>
               )}
             </div>
 
-            {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 dark:border-[#27272A]">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setIsNewTicketModalOpen(false);
-                  setEditingTicket(null);
-                }}
-              >
-                إلغاء
-              </Button>
-              <Button type="submit" variant="primary" icon={<CheckCircle2 className="w-4 h-4" />}>
-                {editingTicket ? 'حفظ تعديلات التذكرة والفاتورة' : 'إنشاء تذكرة الشحن والفاتورة'}
-              </Button>
-            </div>
           </form>
         </Modal>
       )}

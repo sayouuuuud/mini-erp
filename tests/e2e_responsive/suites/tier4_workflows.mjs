@@ -1,6 +1,91 @@
 // Tier 4: Real-World Mobile Operator Workflows on 375x812 and 390x844.
-import { MOBILE_VIEWPORTS, assertResponsiveState } from '../assertions.mjs';
+import assert from 'node:assert/strict';
+import { MOBILE_VIEWPORTS, assertResponsiveState, checkElementHitTest } from '../assertions.mjs';
 import { closeTopModal, ensureAuthenticatedAdmin, navigateToSection, runCheck } from '../helpers.mjs';
+
+export async function runCashierWorkflow(page, mock) {
+  const reports = [];
+  const widths = [{ width: 320, height: 568 }, ...MOBILE_VIEWPORTS, { width: 430, height: 932 }, { width: 844, height: 390 }];
+  const form = '#cashier-ticket-form';
+  const submit = 'button[form="cashier-ticket-form"]';
+  const payment = '#cashier-received-amount';
+  const clickAdd = async () => {
+    const button = '#cashier-products button[title="إضافة باقة"]';
+    assert.equal(await checkElementHitTest(page, button, 'Add package'), null);
+    await page.clickSelector(button);
+  };
+  const total = async () => page.evaluate(`document.querySelector('${submit}').previousElementSibling.textContent`);
+  for (const { width, height } of widths) {
+    await page.setViewport(width, height);
+    await navigateToSection(page, 'tickets');
+    await page.clickByText('main button', 'تذكرة جديدة', true);
+    await page.waitFor(`() => Boolean(document.querySelector('${form}'))`);
+    try {
+      const footerBefore = await page.evaluate(`document.querySelector('${submit}').getBoundingClientRect().bottom`);
+      assert.ok(footerBefore <= height && footerBefore >= height - 32, 'checkout action stays at the viewport bottom');
+      reports.push(await assertResponsiveState(page, 'Cashier: first open', {
+        hitTestSelectors: [{ selector: submit, label: 'Create ticket' }],
+      }));
+
+      const phone = '#cashier-phone';
+      await page.fillInput(phone, '0101122');
+      await page.clickByText('#cashier-customer button', 'محمد أحمد عبد الله المصري');
+      assert.equal(await page.evaluate("document.querySelector('#cashier-phone').value"), '+201011223344');
+
+      await page.clickByText(`${form} button`, 'حجز منتج', true);
+      await page.waitFor("() => Boolean(document.querySelector('#cashier-reservation-date'))");
+      reports.push(await assertResponsiveState(page, 'Cashier: reservation', {
+        hitTestSelectors: [{ selector: '#cashier-reservation-date', label: 'Reservation date' }],
+      }));
+      await page.clickByText(`${form} button`, 'بيع وشحن مباشر', true);
+      await page.clickByText('nav[aria-label="أقسام التذكرة"] button', 'الباقات', true);
+      assert.equal(await page.evaluate("document.activeElement.id"), 'cashier-products');
+      await page.clickSelector('#cashier-products button[aria-label="الباقة"]');
+      await page.waitFor("() => Boolean(document.querySelector('#cashier-products button[aria-expanded=true]'))");
+      reports.push(await assertResponsiveState(page, 'Cashier: package picker'));
+      await page.clickByText('#cashier-products button', '660 شدة ببجي');
+      await clickAdd();
+      await page.waitFor("() => Boolean(document.querySelector('[data-common-modal] [role=alert]'))");
+      assert.match(await page.evaluate("document.querySelector('[data-common-modal] [role=alert]').textContent"), /معرف اللاعب مطلوب/);
+      await page.fillInput('#cashier-products input[aria-label="معرّف اللاعب"]', '710321987654');
+      await clickAdd();
+
+      const cart = '#cashier-products [aria-label="الباقات المضافة"]';
+      await page.waitFor(`() => Boolean(document.querySelector('${cart} li'))`, 2500).catch(async error => {
+        const alert = await page.evaluate("document.querySelector('[data-common-modal] [role=alert]')?.textContent");
+        throw new Error(`${width}×${height}: ${alert || error.message}`);
+      });
+      const startingTotal = await total();
+      await page.clickSelector(cart + ' button[aria-label^="زيادة كمية"]');
+      assert.notEqual(await total(), startingTotal, 'quantity updates the persistent total');
+      await page.clickSelector(cart + ' button[aria-label^="تقليل كمية"]');
+      assert.equal(await total(), startingTotal, 'reducing quantity restores the total');
+      reports.push(await assertResponsiveState(page, 'Cashier: cart', {
+        hitTestSelectors: [{ selector: cart + ' button[aria-label^="حذف"]', label: 'Remove package' }],
+      }));
+
+      await page.fillInput(payment, '120.5');
+      assert.equal(await page.evaluate(`document.querySelector('${payment}').value`), '120.5');
+      assert.ok(Math.abs(await page.evaluate(`document.querySelector('${submit}').getBoundingClientRect().bottom`) - footerBefore) < 2,
+        'the checkout action stays visible after scrolling to payment');
+      reports.push(await assertResponsiveState(page, 'Cashier: payment', {
+        hitTestSelectors: [{ selector: payment, label: 'Received amount' }, { selector: submit, label: 'Create ticket' }],
+      }));
+      if (width === 390) {
+        await page.clickSelector(submit);
+        await page.waitFor(`() => !document.querySelector('${form}')`);
+        assert.ok(mock.getState().tables.tickets.some(ticket => ticket.items?.some(item =>
+          String(item.playerGameId) === '710321987654')), 'mock checkout persisted the selected package');
+      }
+    } finally {
+      await closeTopModal(page);
+      const confirm = await page.evaluate("document.body.innerText.includes('نعم، إغلاق وإلغاء')");
+      if (confirm) await page.clickByText('[role="dialog"] button', 'نعم، إغلاق وإلغاء', true);
+    }
+  }
+  return reports;
+
+}
 
 export async function runTier4Workflows(page, mock, baseUrl) {
   const results = [];
@@ -32,6 +117,8 @@ export async function runTier4Workflows(page, mock, baseUrl) {
     }
     return reports;
   });
+
+  await runCheck(results, 'Mobile cashier: phone lookup, reservation, packages, totals, and payment', () => runCashierWorkflow(page, mock));
 
   // Workflow 2: Tickets status switch, TicketDetailsModal, TicketEditModal, PrintInvoiceModal
   await runCheck(results, 'T4.02 Mobile Workflow: Tickets filter -> Details -> Edit -> PrintInvoice (375 & 390)', async () => {

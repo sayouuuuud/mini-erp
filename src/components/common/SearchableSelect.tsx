@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { Search, ChevronDown, Check, X } from 'lucide-react';
 import { useSmartDropdownPosition } from '../../hooks/useSmartDropdownPosition';
 
@@ -23,6 +23,8 @@ export interface SearchableSelectProps {
   searchPlaceholder?: string;
   className?: string;
   disabled?: boolean;
+  mobileInline?: boolean;
+  "aria-label"?: string;
 }
 
 export const SearchableSelect: React.FC<SearchableSelectProps> = ({
@@ -35,8 +37,12 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   required = false,
   searchPlaceholder,
   className = '',
-  disabled = false
+  disabled = false,
+  mobileInline = false,
+  "aria-label": ariaLabel,
 }) => {
+  const popupId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [focusedIndex, setFocusedIndex] = useState<number>(-1);
@@ -68,13 +74,13 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   useEffect(() => {
     if (isOpen) {
       setFocusedIndex(-1);
-      setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 50);
+      if (mobileInline && window.matchMedia?.('(max-width: 1023px) and (pointer: coarse)').matches) return;
+      const timer = setTimeout(() => searchInputRef.current?.focus({ preventScroll: mobileInline }), 50);
+      return () => clearTimeout(timer);
     } else {
       setSearch('');
     }
-  }, [isOpen]);
+  }, [isOpen, mobileInline]);
 
   const filteredOptions = options.filter(opt =>
     !search.trim() ||
@@ -101,6 +107,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
     if (e.key === 'Escape') {
       e.preventDefault();
       setIsOpen(false);
+      buttonRef.current?.focus({ preventScroll: true });
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setFocusedIndex(prev => (prev < filteredOptions.length - 1 ? prev + 1 : 0));
@@ -130,9 +137,13 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
       {/* Trigger Button */}
       <button
         type="button"
+        ref={buttonRef}
+        aria-label={ariaLabel}
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? popupId : undefined}
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full flex items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#18181B] border p-2 text-right transition-all cursor-pointer select-none font-bold ${
+        className={`w-full flex items-center justify-between gap-2 rounded-xl ${mobileInline ? "max-lg:min-h-11" : ""} bg-white dark:bg-[#18181B] border p-2 text-right transition-all cursor-pointer select-none font-bold ${
           isOpen
             ? 'border-orange-500 ring-2 ring-orange-500/20 text-orange-500'
             : value && value !== 'all'
@@ -172,15 +183,19 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
       {/* Dropdown Menu Popup */}
       {isOpen && (
         <div
+          id={popupId}
           ref={dropdownRef}
           style={dropdownStyle}
-          className="absolute z-50 w-full min-w-[min(240px,calc(100vw-24px))] rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-2xl p-2 space-y-1.5 animate-fade-in backdrop-blur-md"
+          className={`absolute z-50 w-full min-w-[min(240px,calc(100vw-24px))] rounded-2xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-2xl p-2 space-y-1.5 animate-fade-in backdrop-blur-md ${
+            mobileInline ? 'max-lg:static max-lg:mt-2 max-lg:min-w-0 max-lg:max-w-none! max-lg:shadow-none' : ''
+          }`}
         >
           {/* Search Box */}
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-zinc-400" />
             <input
               ref={searchInputRef}
+              aria-label={searchPlaceholder || "بحث في الخيارات"}
               type="text"
               placeholder={searchPlaceholder || `بحث سريع داخل الخيارات...`}
               value={search}
@@ -188,7 +203,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 setSearch(e.target.value);
                 setFocusedIndex(0);
               }}
-              className="w-full rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] pr-8 pl-7 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-orange-500 font-medium"
+              className="w-full rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] pr-8 pl-7 py-1.5 text-base lg:text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-orange-500 font-medium"
             />
             {search && (
               <button
@@ -246,7 +261,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                         setIsOpen(false);
                       }
                     }}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-right transition-all cursor-pointer ${
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-right transition-all cursor-pointer ${mobileInline ? "max-lg:min-h-11" : ""} ${
                       isOptDisabled
                         ? 'opacity-40 cursor-not-allowed bg-gray-100/50 dark:bg-zinc-900/50'
                         : isSelected

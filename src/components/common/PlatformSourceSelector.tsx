@@ -263,7 +263,9 @@ export const PlatformSourceSelector: React.FC<PlatformSourceSelectorProps> = ({
           const isDragTarget = dragOverId === platform.id;
 
           return (
-            <div
+            <button
+              type="button"
+              aria-pressed={isSelected}
               key={platform.id}
               draggable
               onDragStart={e => handleDragStart(e, platform.id)}
@@ -272,7 +274,7 @@ export const PlatformSourceSelector: React.FC<PlatformSourceSelectorProps> = ({
               onDragEnd={handleDragEnd}
               onClick={() => onChange(platform.id)}
               title="انقر للاختيار، أو اسحب لتغيير الترتيب"
-              className={`relative flex items-center justify-between px-2.5 py-2.5 rounded-xl border text-xs font-bold transition-all duration-200 cursor-grab active:cursor-grabbing select-none ${
+              className={`relative flex items-center justify-between gap-1 min-h-11 px-2.5 py-2.5 rounded-xl border text-xs font-bold transition-all duration-200 cursor-grab active:cursor-grabbing select-none ${
                 isSelected ? platform.activeClass : platform.inactiveClass
               } ${isDragging ? 'opacity-40 scale-95 border-dashed' : ''} ${
                 isDragTarget && !isDragging ? 'ring-2 ring-orange-500 border-orange-500 scale-105 shadow-md z-10' : ''
@@ -290,7 +292,7 @@ export const PlatformSourceSelector: React.FC<PlatformSourceSelectorProps> = ({
                 )}
                 <GripVertical className="w-3.5 h-3.5 cursor-grab active:cursor-grabbing opacity-50 hover:opacity-100" />
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
