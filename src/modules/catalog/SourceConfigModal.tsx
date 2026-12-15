@@ -127,6 +127,7 @@ export function SourceConfigModal({
   const [docsProposal, setDocsProposal] = useState<DocsDiscovery>();
   const [docsLogs, setDocsLogs] = useState<DiscoveryLog[]>([]);
   const [docsBusy, setDocsBusy] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [discoveredFields, setDiscoveredFields] = useState<DiscoveredField[]>(
     [],
@@ -152,6 +153,7 @@ export function SourceConfigModal({
     setAiAliases([]);
     setError("");
     setSavedNotice(null);
+    setDocsOpen(focusField === "docsUrl");
     setAdvancedOpen(Boolean(focusField));
     setDiscoveredFields([]);
     setDiscoveredContainers([]);
@@ -219,6 +221,52 @@ export function SourceConfigModal({
         skippedCount: previewData?.skippedCount || 0,
       });
     } catch (cause) {
+      const docsUrl = savedSource.docsUrl?.trim();
+      if (docsUrl && !savedSource.gamesEndpoint) {
+        try {
+          const proposal: DocsDiscovery = await sourceRequest(
+            `/${encodeURIComponent(savedSource.id)}/discover-docs`,
+            { method: "POST", body: JSON.stringify({ docsUrl }) },
+          );
+          setDocsLogs(proposal.logs || []);
+          const mergedSettings = {
+            ...savedSource,
+            ...proposal.settings,
+            pagination: {
+              ...savedSource.pagination,
+              ...(proposal.settings.pagination || {}),
+            },
+            apiKey: "",
+            expectedRevision: proposal.revision,
+          };
+          const adopted = await sourceRequest("", {
+            method: "POST",
+            body: JSON.stringify(mergedSettings),
+          });
+          const fixedSource: SavedSource = adopted.source;
+          setDraft((prev) => ({
+            ...prev,
+            ...fixedSource,
+            pagination: { ...prev.pagination, ...fixedSource.pagination },
+            mapping: { ...prev.mapping, ...fixedSource.mapping },
+            apiKey: "",
+            clientId: "",
+            clientSecret: "",
+          }));
+          setDocsProposal(undefined);
+          onSaved(fixedSource, adopted.statuses, false);
+          setSavedNotice({
+            source: fixedSource,
+            testedOk: true,
+            message:
+              "تم تحليل التوثيق واكتشاف المسارات والمصادقة الصحيحة تلقائيًا — نجح الاتصال!",
+            sampleProduct: proposal.products?.[0],
+          });
+          return;
+        } catch (docsCause) {
+          setDocsLogs((docsCause as { logs?: DiscoveryLog[] })?.logs ?? []);
+        }
+      }
       setSavedNotice({
         source: savedSource,
         testedOk: false,
@@ -233,11 +281,20 @@ export function SourceConfigModal({
     setDocsProposal(undefined);
     setError("");
     try {
-      const proposal = await sourceRequest("/" + encodeURIComponent(draft.id) + "/discover-docs", {
+      const proposal: DocsDiscovery = await sourceRequest("/" + encodeURIComponent(draft.id) + "/discover-docs", {
         method: "POST", body: JSON.stringify({ docsUrl: draft.docsUrl.trim() }),
       });
       setDocsProposal(proposal);
       setDocsLogs(proposal.logs);
+      setDocsOpen(true);
+      setDraft((prev) => ({
+        ...prev,
+        ...proposal.settings,
+        pagination: {
+          ...prev.pagination,
+          ...(proposal.settings.pagination || {}),
+        },
+      }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذر تحليل التوثيق.");
       setDocsLogs((cause as { logs?: DiscoveryLog[] })?.logs ?? []);
@@ -251,7 +308,14 @@ export function SourceConfigModal({
     setDocsBusy(true);
     setError("");
     try {
-      const applied = { ...draft, ...docsProposal.settings };
+      const applied = {
+        ...draft,
+        ...docsProposal.settings,
+        pagination: {
+          ...draft.pagination,
+          ...(docsProposal.settings.pagination || {}),
+        },
+      };
       const data = await sourceRequest("", {
         method: "POST",
         body: JSON.stringify({ ...applied, expectedRevision: docsProposal.revision }),
@@ -549,8 +613,8 @@ export function SourceConfigModal({
                     }}
                   >
                     <option value="bearer">Bearer Token</option>
-                    <option value="header">ترويسة مخصصة (Header)</option>
-                    <option value="query">معامل رابط (Query مثل api_key)</option>
+                    <option value="header">ترويسة (Header)</option>
+                    <option value="query">معامل رابط (api_key)</option>
                     <option value="none">بدون مفتاح (عام)</option>
                   </select>
                 </label>
@@ -837,7 +901,8 @@ export function SourceConfigModal({
             </div>
           )}
 
-          <details open={focusField === "docsUrl" || undefined}
+          <details open={docsOpen}
+            onToggle={(event) => setDocsOpen((event.target as HTMLDetailsElement).open)}
             className="space-y-3 rounded-xl border border-zinc-200 p-3.5 dark:border-zinc-800">
             <summary className="cursor-pointer text-sm font-bold">توثيق المورد ومسارات الكتالوج</summary>
             <label className="block text-xs">
@@ -1060,14 +1125,46 @@ export function SourceConfigModal({
               </div>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => onSaved(savedNotice.source, undefined, true)}
-              >
-                <Layers className="w-4 h-4" />
-                فتح نافذة تصفح واستيراد المنتجات الآن
-              </Button>
+              {savedNotice.testedOk ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => onSaved(savedNotice.source, undefined, true)}
+                >
+                  <Layers className="w-4 h-4" />
+                  فتح نافذة تصفح واستيراد المنتجات الآن
+                </Button>
+              ) : draft.docsUrl?.trim() ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={docsBusy}
+                  onClick={() => {
+                    setDocsOpen(true);
+                    void inspectDocs();
+                  }}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  اكتشاف وتصحيح المسارات من التوثيق تلقائيًا
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setDocsOpen(true);
+                    setTimeout(() => {
+                      document
+                        .querySelector<HTMLElement>('[data-focus-field="docsUrl"]')
+                        ?.focus();
+                    }, 40);
+                  }}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  إضافة رابط التوثيق لاكتشاف المسارات تلقائيًا
+                </Button>
+              )}
               {savedNotice.testedOk &&
                 savedNotice.detectedMapping &&
                 draft.provider === "custom" && (

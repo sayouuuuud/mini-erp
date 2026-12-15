@@ -25,12 +25,22 @@ function safeCatalogRoute(value, supplierBase) {
 
 function normalizeAuth(auth) {
   if (!auth || typeof auth !== "object") return null;
-  if (auth.authType === "header" && typeof auth.headerName === "string" && allowedHeader.test(auth.headerName.trim()))
-    return { authType: "header", headerName: auth.headerName.trim(), queryParam: "" };
-  if (auth.authType === "query" && typeof auth.queryParam === "string" && allowedQueryParam.test(auth.queryParam.trim()))
-    return { authType: "query", headerName: "", queryParam: auth.queryParam.trim() };
-  if (auth.authType === "bearer") return { authType: "bearer", headerName: "", queryParam: "" };
-  if (auth.authType === "none") return { authType: "none", headerName: "", queryParam: "" };
+  const headerName = typeof auth.headerName === "string" ? auth.headerName.trim() : "";
+  const queryParam = typeof auth.queryParam === "string" ? auth.queryParam.trim() : "";
+  const inferredType =
+    auth.authType && auth.authType !== "unknown"
+      ? auth.authType
+      : allowedQueryParam.test(queryParam)
+        ? "query"
+        : allowedHeader.test(headerName)
+          ? "header"
+          : "";
+  if (inferredType === "header" && allowedHeader.test(headerName))
+    return { authType: "header", headerName, queryParam: "" };
+  if (inferredType === "query" && allowedQueryParam.test(queryParam))
+    return { authType: "query", headerName: "", queryParam };
+  if (inferredType === "bearer") return { authType: "bearer", headerName: "", queryParam: "" };
+  if (inferredType === "none") return { authType: "none", headerName: "", queryParam: "" };
   return null;
 }
 

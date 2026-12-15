@@ -729,6 +729,33 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
       return readPage({ ...source, endpoint, _followedCatalog: true,
         _catalogLinkPath: advertised.path }, key, resolver, signal, jsonReader, pause, preview, aiAssist, browse);
     }
+    const hasOfferContainer = ["products", "items", "offers", "packages", "data.products", "data.items", "data.offers", "data.packages"]
+      .some((path) => Array.isArray(fieldAt(payload, path)));
+    const directoryOnly = !hasOfferContainer && ["categories", "data.categories", "games", "data.games"]
+      .map((path) => fieldAt(payload, path))
+      .find(
+        (list) =>
+          Array.isArray(list) &&
+          list.length > 0 &&
+          list.slice(0, 3).every(
+            (row) =>
+              row &&
+              typeof row === "object" &&
+              (typeof row.name === "string" || typeof row.title === "string") &&
+              (row.game_code != null ||
+                row.game_id != null ||
+                row.category_id != null ||
+                row.code != null ||
+                row.id != null),
+          ),
+      );
+    if (directoryOnly && !source.gamesEndpoint && !source._readingGameDetail) {
+      const dirErr = new Error(
+        "هذا الرابط يرجّع قائمة ألعاب/تصنيفات بدون سعر للمنتجات. أضف رابط التوثيق لاكتشاف رابط الباقات ومعامل اللعبة تلقائيًا، أو حدّد رابط الألعاب ورابط الباقات في قسم «توثيق المورد ومسارات الكتالوج».",
+      );
+      dirErr.gamesDirectoryOnly = true;
+      throw dirErr;
+    }
     if (aiAssist && !signal?.aborted) {
       const message = await aiAssist(source, payload, signal);
       signal?.throwIfAborted();

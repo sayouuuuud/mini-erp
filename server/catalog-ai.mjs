@@ -49,7 +49,7 @@ const docsSchema = {
       },
     },
   },
-  required: ["offersPath"],
+  required: ["offersPath", "authType"],
 };
 
 function inspectStructure(payload, source) {
