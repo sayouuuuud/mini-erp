@@ -1,14 +1,19 @@
+import { inflateSync } from "node:zlib";
 import { parseDocument } from "yaml";
 import { extractTemplateParam, supplierLink, supplierTemplateLink } from "./catalog-discovery.mjs";
 import { requestPublicJson, requestSourceJson, readSource, validateSource } from "./connectors.mjs";
 
 const limit = 6;
+const MAX_DOC_BYTES = 1_500_000;
+const ALLOWED_DOC_EXT = /\.(?:json|ya?ml|md|txt|html?|pdf|har)$/i;
 const pathWords = /(?:^|\/|[-_])(catalogs?|catalogues?|products?|offers?|packages?|items?|games|categories|category|variants|listings|topups?|giftcards?|vouchers?)(?=$|\/|[-_])/i;
-const actionWords = /(?:order|buy|purchase|checkout|balance|withdraw|payment|pay|transaction|create|delete|update|redeem|submit|account|user|cancel|webhook|auth|secret|profile|export|eta|delivery)/i;
+const actionWords = /(?:^|\/|[-_])(orders?|buy|purchase|checkout|balance|withdraw|payments?|pay|transactions?|create|delete|update|redeem|submit|accounts?|users?|cancel|webhooks?|auth|secrets?|profiles?|export|eta|delivery|deposits?|hotels?|bookings?|nickname|checker|statement|subscription|mutations?|usage|changelog|sandbox|otp)(?=$|\/|[-_])/i;
+const nonCatalogFolder = /\b(?:orders?|deposits?|sandbox|hotels?|id\s*checker|nickname|account|utilities|webhooks?|auth|authentication|payments?|billing|profile)\b/i;
 const allowedHeader = /^(?:x-)?(?:[a-z0-9]+-)*api-?key$/i;
 const allowedQueryParam = /^(?:api[_-]?key|apikey|access[_-]?token|token|key)$/i;
 const gameParameter = /^(?:game[_-]?id|game[_-]?key|game[_-]?code|category[_-]?id|category[_-]?code|slug)$/i;
-const pathGameParameter = /^(?:id|code|slug|game[_-]?id|game[_-]?key|game[_-]?code|category[_-]?id|category[_-]?code)$/i;
+const pathGameParameter = /^(?:id|code|slug|game|game[_-]?id|game[_-]?key|game[_-]?code|category[_-]?id|category[_-]?code)$/i;
+const productChildParam = /^(?:game|game[_-]?id|game[_-]?code|game[_-]?key|slug|code|category[_-]?id|category[_-]?code)$/i;
 const parameterName = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 const scriptHintWords = /\b(?:endpoint|endpoints|api_?base|baseUrl|base_url|\/products|\/categories|\/games|\/offers|\/catalog)\b/i;
 
@@ -21,7 +26,10 @@ function safeCatalogRoute(value, supplierBase) {
       const probeUrl = new URL(href.replace(`{${templateParam}}`, "param"));
       if (!/^\/[a-z0-9/_-]+\/?$/i.test(probeUrl.pathname) || probeUrl.search ||
           actionWords.test(probeUrl.pathname) || !pathWords.test(probeUrl.pathname)) return null;
-      if (!/\/(?:games?|categories|category|titles)\/param(?:\/|$)/i.test(probeUrl.pathname)) return null;
+      const isGameParent = /\/(?:games?|categories|category|titles)\/param(?:\/|$)/i.test(probeUrl.pathname);
+      const isProductGameChild = /\/(?:products?|catalogs?|catalogues?)\/param(?:\/|$)/i.test(probeUrl.pathname) &&
+        productChildParam.test(templateParam);
+      if (!isGameParent && !isProductGameChild) return null;
       return href;
     }
     const href = supplierLink(value, supplierBase);
@@ -71,6 +79,63 @@ function authFromParams(params) {
   return matched ? { authType: "query", headerName: "", queryParam: matched } : null;
 }
 
+export function extractPdfText(buffer) {
+  if (!Buffer.isBuffer(buffer) || !buffer.length) return "";
+  const chunks = [];
+  const rawLatin = buffer.toString("latin1");
+
+  const collectTextOperators = (content) => {
+    // Extract parenthesized PDF text literals inside Tj / TJ / ' operators
+    const unescapePdf = (str) =>
+      str
+        .replace(/\\([()\\])/g, "$1")
+        .replace(/\\n/g, "\n")
+        .replace(/\\r/g, " ")
+        .replace(/\\t/g, " ")
+        .replace(/\\[0-7]{1,3}/g, " ");
+    const textBlockRe = /\bBT\b[\s\S]{1,30000}?\bET\b/g;
+    let block;
+    while ((block = textBlockRe.exec(content))) {
+      const literalRe = /\(([^()\\]*(?:\\.[^()\\]*)*)\)/g;
+      let lit;
+      const lineParts = [];
+      while ((lit = literalRe.exec(block[0]))) {
+        const decoded = unescapePdf(lit[1]).replace(/[^\x20-\x7E\n\u0600-\u06FF]/g, " ");
+        if (decoded.trim()) lineParts.push(decoded);
+      }
+      if (lineParts.length) chunks.push(lineParts.join(" "));
+    }
+  };
+
+  collectTextOperators(rawLatin);
+
+  // Also decompress FlateDecode streams
+  let pos = 0;
+  let streams = 0;
+  while (streams < 120) {
+    const startIdx = buffer.indexOf("stream", pos, "latin1");
+    if (startIdx === -1) break;
+    let dataStart = startIdx + 6;
+    if (buffer[dataStart] === 0x0d && buffer[dataStart + 1] === 0x0a) dataStart += 2;
+    else if (buffer[dataStart] === 0x0a) dataStart += 1;
+    const endIdx = buffer.indexOf("endstream", dataStart, "latin1");
+    if (endIdx === -1) break;
+    pos = endIdx + 9;
+    streams++;
+    const slice = buffer.subarray(dataStart, endIdx);
+    if (!slice.length || slice.length > 512_000) continue;
+    try {
+      const inflated = inflateSync(slice, { maxOutputLength: 1_000_000 }).toString("latin1");
+      collectTextOperators(inflated);
+      if (chunks.join("\n").length > 200_000) break;
+    } catch {
+      /* non-zlib or image stream */
+    }
+  }
+
+  return chunks.join("\n").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 200_000);
+}
+
 function specFromText(text) {
   try {
     if (text.trimStart().startsWith("{")) return JSON.parse(text);
@@ -79,7 +144,7 @@ function specFromText(text) {
       if (!document.errors.length) return document.toJS({ maxAliasCount: 0 });
     }
   } catch {
-    throw new Error("ملف OpenAPI غير صالح.");
+    throw new Error("ملف التوثيق (JSON/OpenAPI) غير صالح.");
   }
   return null;
 }
@@ -194,6 +259,157 @@ function createOperationCollector(base) {
   return { entries, add };
 }
 
+function postmanAuth(authObj, headers = []) {
+  if (authObj && typeof authObj === "object") {
+    const type = String(authObj.type || "").toLowerCase();
+    if (type === "bearer") return { authType: "bearer", headerName: "", queryParam: "" };
+    if (type === "noauth") return { authType: "none", headerName: "", queryParam: "" };
+    if (type === "apikey") {
+      const list = Array.isArray(authObj.apikey) ? authObj.apikey : [];
+      const getVal = (k) => {
+        if (Array.isArray(authObj.apikey)) {
+          return list.find(entry => entry?.key === k)?.value;
+        }
+        return authObj.apikey?.[k];
+      };
+      const keyName = String(getVal("key") || "").trim();
+      const loc = String(getVal("in") || "header").toLowerCase();
+      if (loc === "query" && allowedQueryParam.test(keyName))
+        return { authType: "query", headerName: "", queryParam: keyName };
+      if (loc !== "query" && allowedHeader.test(keyName))
+        return { authType: "header", headerName: keyName, queryParam: "" };
+    }
+  }
+  if (Array.isArray(headers)) {
+    for (const h of headers) {
+      const key = String(h?.key || "").trim();
+      if (allowedHeader.test(key)) return { authType: "header", headerName: key, queryParam: "" };
+      if (/^authorization$/i.test(key) && /bearer/i.test(String(h?.value || "")))
+        return { authType: "bearer", headerName: "", queryParam: "" };
+    }
+  }
+  return null;
+}
+
+function parsePostmanCollection(spec, base, add) {
+  const vars = new Map();
+  for (const v of Array.isArray(spec.variable) ? spec.variable : []) {
+    if (v && typeof v.key === "string" && typeof v.value === "string") {
+      vars.set(v.key.trim(), v.value.trim());
+    }
+  }
+  const descBase = /\b(?:api\s+)?base\s+url\s*:?\s+(https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[a-z0-9/_-]*)?)/i
+    .exec(String(spec.info?.description || ""))?.[1];
+  const varBase = vars.get("baseUrl") || vars.get("base_url") || vars.get("BASE_URL") || vars.get("host") || descBase || "";
+  const mount = resolveMount(varBase, base);
+  const rootAuth = postmanAuth(spec.auth) || authFromText(String(spec.info?.description || ""));
+
+  const walk = (items, inheritedAuth, depth = 0) => {
+    if (!Array.isArray(items) || depth > 8) return;
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      const itemName = String(item.name || "");
+      const folderAuth = postmanAuth(item.auth) || inheritedAuth;
+      if (Array.isArray(item.item)) {
+        if (nonCatalogFolder.test(itemName)) continue;
+        walk(item.item, folderAuth, depth + 1);
+        continue;
+      }
+      const req = item.request;
+      if (!req || typeof req !== "object") continue;
+      if (String(req.method || "GET").toUpperCase() !== "GET") continue;
+      const reqAuth = postmanAuth(req.auth, req.header) || folderAuth;
+      const urlObj = typeof req.url === "string" ? { raw: req.url } : (req.url || {});
+      let raw = typeof urlObj.raw === "string" ? urlObj.raw.trim() : "";
+      if (!raw && Array.isArray(urlObj.path)) {
+        raw = "/" + urlObj.path.join("/");
+      }
+      if (!raw) continue;
+      // Skip special/filtered sub-catalog variants (e.g. catalog_context=spesial)
+      if (/[?&]catalog_context=/i.test(raw)) continue;
+
+      // Substitute {{var}} placeholders
+      raw = raw.replace(/\{\{\s*([A-Za-z0-9_-]+)\s*\}\}/g, (_m, name) => {
+        const val = vars.get(name);
+        if (val && /^https?:\/\//i.test(val)) return val.replace(/\/$/, "");
+        if (pathGameParameter.test(name)) return `{${name}}`;
+        return val || "";
+      });
+      // Convert Postman colon path params /:game -> /{game}
+      raw = raw.replace(/\/:([A-Za-z_][A-Za-z0-9_-]{0,63})(?=\/|\?|$)/g, "/{$1}");
+
+      const qIdx = raw.indexOf("?");
+      const pathPart = qIdx === -1 ? raw : raw.slice(0, qIdx);
+      const queryPart = qIdx === -1 ? "" : raw.slice(qIdx + 1);
+      const paramNames = [...new URLSearchParams(queryPart).keys()];
+      for (const q of Array.isArray(urlObj.query) ? urlObj.query : []) {
+        if (q && !q.disabled && typeof q.key === "string") paramNames.push(q.key.trim());
+      }
+      const resolvedPath = pathPart.startsWith("https://")
+        ? pathPart
+        : applyMount(pathPart.startsWith("/") ? pathPart : "/" + pathPart, mount);
+      add(resolvedPath, paramNames, authFromParams(paramNames) || reqAuth);
+    }
+  };
+  walk(spec.item, rootAuth, 0);
+}
+
+function parseHarOrInsomnia(spec, base, add) {
+  // HAR 1.2 format
+  if (Array.isArray(spec?.log?.entries)) {
+    for (const entry of spec.log.entries.slice(0, 200)) {
+      const req = entry?.request;
+      if (!req || String(req.method || "").toUpperCase() !== "GET" || typeof req.url !== "string") continue;
+      try {
+        const u = new URL(req.url);
+        const paramNames = [...u.searchParams.keys()];
+        const hdrAuth = postmanAuth(null, (req.headers || []).map(h => ({ key: h.name, value: h.value })));
+        add(u.origin + u.pathname, paramNames, authFromParams(paramNames) || hdrAuth);
+      } catch { /* ignore invalid entry */ }
+    }
+    return true;
+  }
+  // Insomnia v4 export
+  if (spec?._type === "export" && Array.isArray(spec.resources)) {
+    const vars = new Map();
+    for (const r of spec.resources) {
+      if (r?._type === "environment" && r.data && typeof r.data === "object") {
+        for (const [k, v] of Object.entries(r.data)) {
+          if (typeof v === "string") vars.set(k, v);
+        }
+      }
+    }
+    const baseVar = vars.get("base_url") || vars.get("baseUrl") || "";
+    const mount = resolveMount(baseVar, base);
+    for (const r of spec.resources) {
+      if (r?._type !== "request" || String(r.method || "GET").toUpperCase() !== "GET" || typeof r.url !== "string") continue;
+      let raw = r.url.replace(/\{\{\s*_?\.?([A-Za-z0-9_-]+)\s*\}\}/g, (_m, name) => {
+        const val = vars.get(name);
+        if (val && /^https?:\/\//i.test(val)) return val.replace(/\/$/, "");
+        if (pathGameParameter.test(name)) return `{${name}}`;
+        return val || "";
+      });
+      const qIdx = raw.indexOf("?");
+      const pathPart = qIdx === -1 ? raw : raw.slice(0, qIdx);
+      const queryPart = qIdx === -1 ? "" : raw.slice(qIdx + 1);
+      const paramNames = [...new URLSearchParams(queryPart).keys()];
+      for (const p of Array.isArray(r.parameters) ? r.parameters : []) {
+        if (p && !p.disabled && typeof p.name === "string") paramNames.push(p.name);
+      }
+      const hdrAuth = postmanAuth(null, (r.headers || []).map(h => ({ key: h.name, value: h.value })));
+      const auth = r.authentication?.type === "bearer"
+        ? { authType: "bearer", headerName: "", queryParam: "" }
+        : hdrAuth;
+      const resolvedPath = pathPart.startsWith("https://")
+        ? pathPart
+        : applyMount(pathPart.startsWith("/") ? pathPart : "/" + pathPart, mount);
+      add(resolvedPath, paramNames, authFromParams(paramNames) || auth);
+    }
+    return true;
+  }
+  return false;
+}
+
 function parseScriptOperations(scripts, base, add, fallbackAuth) {
   for (const script of scripts) {
     const baseMatch =
@@ -202,7 +418,7 @@ function parseScriptOperations(scripts, base, add, fallbackAuth) {
     const mount = resolveMount(baseMatch, base);
     const scriptAuth = authFromText(script) || fallbackAuth;
 
-    const fieldRe = /\b(?:endpoint|path|route|url)\s*:\s*["'`]((?:https:\/\/[a-z0-9.-]+(?::\d+)?)?\/[a-z0-9/_-]+)(\?[a-z0-9_=&.%{}-]+)?["'`]/gi;
+    const fieldRe = /\b(?:endpoint|path|route|url)\s*:\s*["'`]((?:https:\/\/[a-z0-9.-]+(?::\d+)?)?\/[a-z0-9/_{}-]+)(\?[a-z0-9_=&.%{}-]+)?["'`]/gi;
     const fieldMatches = [...script.matchAll(fieldRe)].slice(0, 150);
     for (const match of fieldMatches) {
       const slice = enclosingObjectSlice(script, match.index);
@@ -213,7 +429,7 @@ function parseScriptOperations(scripts, base, add, fallbackAuth) {
       add(applyMount(match[1], mount), names, entryAuth);
     }
 
-    const getRe = /\bGET\s+[\x60"' ]*((?:https:\/\/[a-z0-9.-]+(?::\d+)?)?\/[a-z0-9/_-]+)(\?[a-z0-9_=&.%{}-]+)?/gi;
+    const getRe = /\bGET\s+[\x60"' ]*((?:https:\/\/[a-z0-9.-]+(?::\d+)?)?\/[a-z0-9/_{}-]+)(\?[a-z0-9_=&.%{}-]+)?/gi;
     const getMatches = [...script.matchAll(getRe)].slice(0, 150);
     for (const match of getMatches) {
       const names = [...new URLSearchParams(match[2] || "").keys()];
@@ -251,13 +467,17 @@ function parseOperations(spec, text, base) {
       });
       add(applyMount(path, mount), paramNames, auth || authFromParams(paramNames));
     }
+  } else if (spec && typeof spec === "object" && Array.isArray(spec.item)) {
+    parsePostmanCollection(spec, base, add);
+  } else if (spec && typeof spec === "object" && parseHarOrInsomnia(spec, base, add)) {
+    /* parsed HAR or Insomnia export */
   } else {
     const visible = text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
       .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
     const auth = authFromText(visible);
     const advertisedBase = /\b(?:api\s+)?base\s+url\s*:?\s+(https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[a-z0-9/_-]*)?)/i.exec(visible)?.[1];
     const mount = resolveMount(advertisedBase, base);
-    const pattern = /\bGET\s+[\x60"' ]*((?:https:\/\/[a-z0-9.-]+(?::\d+)?)?\/[a-z0-9/_-]+)(\?[a-z0-9_=&.%{}-]+)?/gi;
+    const pattern = /\bGET\s+[\x60"' ]*((?:https:\/\/[a-z0-9.-]+(?::\d+)?)?\/[a-z0-9/_{}-]+)(\?[a-z0-9_=&.%{}-]+)?/gi;
     const matches = [...visible.matchAll(pattern)].slice(0, 150);
     matches.forEach((match, index) => {
       const group = visible.slice(match.index, Math.min(matches[index + 1]?.index ?? visible.length, match.index + 600));
@@ -275,8 +495,8 @@ function parseOperations(spec, text, base) {
 
 function buildDocExcerptForAi(text, apiKey) {
   const visible = text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().slice(0, 7000);
-  const scripts = extractScriptBlocks(text).join("\n").slice(0, 8000);
+    .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().slice(0, 8000);
+  const scripts = extractScriptBlocks(text).join("\n").slice(0, 7500);
   let combined = scripts ? `${visible}\n\n--- INLINE API SCRIPT ---\n${scripts}` : visible;
   if (apiKey && combined.includes(apiKey)) combined = combined.split(apiKey).join("[REDACTED]");
   return combined.slice(0, 15500);
@@ -323,6 +543,7 @@ function mergeOperations(primary, secondary) {
       merged.set(op.url, {
         ...prev,
         role: prev.role || op.role,
+        templateParam: prev.templateParam || op.templateParam || "",
         params: [...new Set([...(prev.params || []), ...(op.params || [])])].slice(0, 16),
         auth: prev.auth || op.auth,
       });
@@ -333,7 +554,7 @@ function mergeOperations(primary, secondary) {
 
 async function getDocs(url, signal) {
   return requestPublicJson(url, {
-    format: "text", maxBytes: 1500000, maxRedirects: 1,
+    format: "text", maxBytes: MAX_DOC_BYTES, maxRedirects: 1,
     headers: { Accept: "application/json, application/yaml, text/html, text/plain, text/markdown" },
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
   });
@@ -349,56 +570,110 @@ function paginationFrom(params) {
   };
 }
 
+function decodeUploadedDoc(docFile, apiKey) {
+  if (!docFile || typeof docFile !== "object")
+    throw new Error("ملف التوثيق غير صالح.");
+  const rawName = String(docFile.name || "documentation.txt").replace(/^.*[\\/]/, "").trim();
+  const safeName = rawName.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "documentation.txt";
+  if (!ALLOWED_DOC_EXT.test(safeName))
+    throw new Error("صيغة الملف غير مدعومة. الصيغ المدعومة: JSON, YAML, Postman, PDF, HTML, MD, TXT, HAR.");
+  if (typeof docFile.content !== "string" || !docFile.content.length)
+    throw new Error("ملف التوثيق فارغ.");
+  const isBase64 = docFile.encoding === "base64";
+  const isPdf = /\.pdf$/i.test(safeName) || String(docFile.mimeType || "").toLowerCase() === "application/pdf";
+  const buffer = isBase64 ? Buffer.from(docFile.content, "base64") : Buffer.from(docFile.content, "utf8");
+  if (!buffer.length || buffer.length > MAX_DOC_BYTES)
+    throw new Error("حجم ملف التوثيق يتجاوز الحد المسموح (1.5 ميجابايت).");
+  if (isPdf) {
+    const extracted = extractPdfText(buffer);
+    if (apiKey && extracted.includes(apiKey))
+      throw new Error("ملف التوثيق لا يجب أن يحتوي على مفتاح المورد.");
+    return {
+      label: "file:" + safeName,
+      text: extracted,
+      pdfBase64: isBase64 ? docFile.content : buffer.toString("base64"),
+    };
+  }
+  const text = buffer.toString("utf8");
+  if (apiKey && text.includes(apiKey))
+    throw new Error("ملف التوثيق لا يجب أن يحتوي على مفتاح المورد.");
+  return { label: "file:" + safeName, text, pdfBase64: "" };
+}
+
 export async function discoverSupplierDocs(source, {
-  signal, getDocument = getDocs, getJson = (page, key, requestSignal) =>
+  signal, docFile, getDocument = getDocs, getJson = (page, key, requestSignal) =>
     requestSourceJson(page, key, undefined, requestSignal, { maxRedirects: 0 }),
   rank, analyzeDocs, suggestMapping, log = () => {},
 } = {}) {
   signal = signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000);
-  const docsUrl = new URL(validateSource(source).docsUrl || "");
-  if (source.apiKey && [docsUrl.href, decodeURIComponent(docsUrl.href)].some(value => value.includes(source.apiKey)))
+  const validated = validateSource(source);
+  const docsUrl = !docFile ? new URL(validated.docsUrl || "") : (validated.docsUrl ? new URL(validated.docsUrl) : null);
+  if (docsUrl && source.apiKey && [docsUrl.href, decodeURIComponent(docsUrl.href)].some(value => value.includes(source.apiKey)))
     throw new Error("رابط التوثيق لا يجب أن يحتوي على مفتاح المورد.");
+
   const record = (step, endpoint, status, outcome, resolution, message) => {
-    let pathname = new URL(endpoint).pathname;
-    if (source.apiKey && pathname.includes(source.apiKey)) pathname = "/";
-    if (source.apiKey && message.includes(source.apiKey)) message = "تم تسجيل نتيجة المحاولة.";
-    log({ timestamp: new Date().toISOString(), step, endpoint: pathname, status, outcome, resolution, message });
-  };
-  let operations;
-  let rawText = "";
-  try {
-    let text = await getDocument(docsUrl.href, signal);
-    const embedded = docsSchemaLink(text, docsUrl.href, source.endpoint);
-    if (embedded && (!source.apiKey || !embedded.includes(source.apiKey))) {
-      record("docs", docsUrl.href, 200, "success", "openapi", "تم العثور على ملف OpenAPI مرتبط.");
-      text = await getDocument(embedded, signal);
+    let label = String(endpoint || "/");
+    if (!label.startsWith("file:")) {
+      try { label = new URL(label).pathname; } catch { label = "/"; }
     }
-    rawText = text;
-    operations = parseOperations(specFromText(text), text, source.endpoint)
-      .filter(operation => !source.apiKey || !JSON.stringify(operation).includes(source.apiKey));
-    record("docs", embedded || docsUrl.href, 200, "success", "get_only", "تم استخراج مسارات قراءة الكتالوج من التوثيق.");
-  } catch (error) {
-    record("docs", docsUrl.href, error.statusCode, "failed", "", "تعذر قراءة ملف التوثيق العام.");
-    throw new Error("تعذر قراءة ملف التوثيق. راجع الرابط وإمكانية الوصول العام.");
+    if (source.apiKey && label.includes(source.apiKey)) label = "/";
+    if (source.apiKey && message.includes(source.apiKey)) message = "تم تسجيل نتيجة المحاولة.";
+    log({ timestamp: new Date().toISOString(), step, endpoint: label, status, outcome, resolution, message });
+  };
+
+  let operations = [];
+  let rawText = "";
+  let pdfBase64 = "";
+  const docSourceLabel = docFile ? ("file:" + String(docFile.name || "doc").replace(/^.*[\\/]/, "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120)) : docsUrl.href;
+
+  if (docFile) {
+    try {
+      const decoded = decodeUploadedDoc(docFile, source.apiKey);
+      rawText = decoded.text;
+      pdfBase64 = decoded.pdfBase64;
+      operations = parseOperations(rawText ? specFromText(rawText) : null, rawText, source.endpoint)
+        .filter(operation => !source.apiKey || !JSON.stringify(operation).includes(source.apiKey));
+      record("docs", decoded.label, 200, "success", "uploaded_file", "تمت قراءة ملف التوثيق المرفوع واستخراج مسارات الكتالوج.");
+    } catch (error) {
+      record("docs", docSourceLabel, 400, "failed", "", error.message || "تعذر قراءة ملف التوثيق المرفوع.");
+      throw new Error(error.message || "تعذر قراءة ملف التوثيق المرفوع.");
+    }
+  } else {
+    try {
+      let text = await getDocument(docsUrl.href, signal);
+      const embedded = docsSchemaLink(text, docsUrl.href, source.endpoint);
+      if (embedded && (!source.apiKey || !embedded.includes(source.apiKey))) {
+        record("docs", docsUrl.href, 200, "success", "openapi", "تم العثور على ملف OpenAPI مرتبط.");
+        text = await getDocument(embedded, signal);
+      }
+      rawText = text;
+      operations = parseOperations(specFromText(text), text, source.endpoint)
+        .filter(operation => !source.apiKey || !JSON.stringify(operation).includes(source.apiKey));
+      record("docs", embedded || docsUrl.href, 200, "success", "get_only", "تم استخراج مسارات قراءة الكتالوج من التوثيق.");
+    } catch (error) {
+      record("docs", docsUrl.href, error.statusCode, "failed", "", "تعذر قراءة ملف التوثيق العام.");
+      throw new Error("تعذر قراءة ملف التوثيق. راجع الرابط وإمكانية الوصول العام.");
+    }
   }
 
   let aiDocsUsed = false;
   async function enrichWithAiDocs() {
-    if (aiDocsUsed || !analyzeDocs || !rawText) return false;
+    if (aiDocsUsed || !analyzeDocs || (!rawText && !pdfBase64)) return false;
     aiDocsUsed = true;
     try {
-      const excerpt = buildDocExcerptForAi(rawText, source.apiKey);
-      const aiResult = await analyzeDocs(excerpt, new URL(source.endpoint).origin, signal);
+      const excerpt = rawText ? buildDocExcerptForAi(rawText, source.apiKey) : "";
+      const aiPayload = pdfBase64 ? { text: excerpt, pdfBase64 } : excerpt;
+      const aiResult = await analyzeDocs(aiPayload, new URL(source.endpoint).origin, signal);
       const aiOps = operationsFromAi(aiResult, source.endpoint, source.apiKey);
       if (aiOps.length) {
         operations = mergeOperations(operations, aiOps);
-        record("ai", docsUrl.href, 200, "success", "gemini_docs", "قرأ Gemini التوثيق واستخرج مسارات الكتالوج والمصادقة.");
+        record("ai", docSourceLabel, 200, "success", "gemini_docs", "قرأ Gemini التوثيق واستخرج مسارات الكتالوج والمصادقة.");
         return true;
       }
-      record("ai", docsUrl.href, undefined, "skipped", "no_safe_routes", "لم يستخرج Gemini مسارات GET آمنة إضافية من التوثيق.");
+      record("ai", docSourceLabel, undefined, "skipped", "no_safe_routes", "لم يستخرج Gemini مسارات GET آمنة إضافية من التوثيق.");
       return false;
     } catch {
-      record("ai", docsUrl.href, undefined, "skipped", "local", "تعذر تحليل التوثيق عبر Gemini، استُخدم الفحص المحلي.");
+      record("ai", docSourceLabel, undefined, "skipped", "local", "تعذر تحليل التوثيق عبر Gemini، استُخدم الفحص المحلي.");
       return false;
     }
   }
@@ -406,8 +681,19 @@ export async function discoverSupplierDocs(source, {
   const splitAndSort = () => {
     const games = operations.filter(row => row.role === "games").sort((a, b) =>
       Number(/\/games\/?$/i.test(b.url)) - Number(/\/games\/?$/i.test(a.url)));
-    const offers = operations.filter(row => row.role === "offers").sort((a, b) =>
-      Number(/\/products\/?$/i.test(b.url)) - Number(/\/products\/?$/i.test(a.url)));
+    const hasChildTemplate = (url) =>
+      operations.some(op => op.templateParam && op.url.startsWith(url.replace(/\/$/, "") + "/"));
+    const offers = operations.filter(row => row.role === "offers").sort((a, b) => {
+      // Prioritize path-template detail routes that have a matching parent route (e.g. /products/{game} + /products)
+      const aPairedTpl = Number(Boolean(a.templateParam) && operations.some(op => !op.templateParam && a.url.startsWith(op.url.replace(/\/$/, "") + "/")));
+      const bPairedTpl = Number(Boolean(b.templateParam) && operations.some(op => !op.templateParam && b.url.startsWith(op.url.replace(/\/$/, "") + "/")));
+      if (bPairedTpl !== aPairedTpl) return bPairedTpl - aPairedTpl;
+      // Demote a route if it is actually the parent directory of a child template route
+      const aIsParent = Number(hasChildTemplate(a.url));
+      const bIsParent = Number(hasChildTemplate(b.url));
+      if (aIsParent !== bIsParent) return aIsParent - bIsParent;
+      return Number(/\/products\/?$/i.test(b.url)) - Number(/\/products\/?$/i.test(a.url));
+    });
     return { games, offers };
   };
 
@@ -423,7 +709,7 @@ export async function discoverSupplierDocs(source, {
       const positions = new Map(order.map((path, index) => [path, index]));
       offers.sort((a, b) => (positions.get(new URL(a.url).pathname) ?? 999) - (positions.get(new URL(b.url).pathname) ?? 999));
     } catch {
-      record("ai", docsUrl.href, undefined, "skipped", "local", "استُخدم ترتيب المسارات المحلي.");
+      record("ai", docSourceLabel, undefined, "skipped", "local", "استُخدم ترتيب المسارات المحلي.");
     }
   }
 
@@ -434,12 +720,12 @@ export async function discoverSupplierDocs(source, {
   async function probeCandidates(candidateOffers, candidateGames, maxAttempts) {
     for (const offer of candidateOffers.slice(0, maxAttempts)) {
       const detailQueryParam = offer.templateParam || offer.params.find(name => gameParameter.test(name));
-      const matchedGame = detailQueryParam
+      const matchedParent = detailQueryParam
         ? (offer.templateParam
-            ? candidateGames.find(g => offer.url.startsWith(g.url.replace(/\/$/, "") + "/"))
+            ? operations.find(op => !op.templateParam && offer.url.startsWith(op.url.replace(/\/$/, "") + "/"))
             : undefined) || candidateGames[0]
         : undefined;
-      const gameEndpoint = matchedGame?.url;
+      const gameEndpoint = matchedParent?.url;
       const offerTemplateRegex = offer.templateParam
         ? new RegExp(
             "^" +
@@ -455,7 +741,7 @@ export async function discoverSupplierDocs(source, {
         queryParam: source.queryParam || "",
       };
       const authOptions = [currentAuth];
-      const docAuth = offer.auth || matchedGame?.auth || candidateGames[0]?.auth;
+      const docAuth = offer.auth || matchedParent?.auth || candidateGames[0]?.auth;
       if (docAuth && (
         docAuth.authType !== currentAuth.authType ||
         (docAuth.headerName || "").toLowerCase() !== currentAuth.headerName.toLowerCase() ||
@@ -473,8 +759,12 @@ export async function discoverSupplierDocs(source, {
         if (triedConfigs.has(configKey)) continue;
         triedConfigs.add(configKey);
         const settings = {
-          ...auth, docsUrl: docsUrl.href, catalogEndpoint: offer.url, gamesEndpoint: gameEndpoint || "",
-          detailQueryParam: gameEndpoint ? detailQueryParam : "", pagination: paginationFrom(offer.params),
+          ...auth,
+          ...(docsUrl ? { docsUrl: docsUrl.href } : {}),
+          catalogEndpoint: offer.url,
+          gamesEndpoint: gameEndpoint || "",
+          detailQueryParam: gameEndpoint ? detailQueryParam : "",
+          pagination: paginationFrom(matchedParent ? [...(matchedParent.params || []), ...offer.params] : offer.params),
         };
         let lastPayload;
         let lastPage;

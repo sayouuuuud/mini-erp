@@ -148,10 +148,11 @@ export function createApp({
             let body = "";
             for await (const chunk of req) {
               body += chunk;
-              if (Buffer.byteLength(body) > 4096) return send(413, { error: "بيانات كبيرة." });
+              if (Buffer.byteLength(body) > 2_200_000) return send(413, { error: "حجم ملف التوثيق أكبر من الحد المسموح (1.5 ميجابايت)." });
             }
             let docsUrl;
-            try { ({ docsUrl } = JSON.parse(body || "{}")); }
+            let docFile;
+            try { ({ docsUrl, docFile } = JSON.parse(body || "{}")); }
             catch { return send(400, { error: "بيانات غير صالحة." }); }
             if (activeDiscovery.has(source.id) || activeDiscovery.size >= 4)
               return send(409, { error: "انتظر انتهاء تحليل التوثيق الجاري." });
@@ -163,6 +164,7 @@ export function createApp({
             try {
               const result = await docsDiscovery({ ...source, docsUrl: docsUrl || source.docsUrl }, {
                 signal: controller.signal,
+                docFile,
                 rank: ai?.status()?.enabled ? ai.rankDocs : undefined,
                 analyzeDocs: ai?.status()?.enabled ? ai.analyzeDocs : undefined,
                 suggestMapping: ai?.status()?.enabled ? (page, payload, signal) => ai.suggest(page, payload, { signal }) : undefined,

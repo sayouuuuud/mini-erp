@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  FileUp,
   Globe,
   KeyRound,
   Layers,
   SlidersHorizontal,
   Sparkles,
+  X,
 } from "lucide-react";
 import { Modal } from "../../components/common/Modal";
 import { Button } from "../../components/common/Button";
@@ -128,6 +130,15 @@ export function SourceConfigModal({
   const [docsLogs, setDocsLogs] = useState<DiscoveryLog[]>([]);
   const [docsBusy, setDocsBusy] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
+  const [uploadedDoc, setUploadedDoc] = useState<{
+    name: string;
+    mimeType: string;
+    content: string;
+    encoding: "utf8" | "base64";
+    size: number;
+  } | null>(null);
+  const [pastedDoc, setPastedDoc] = useState("");
+  const [showPasteDoc, setShowPasteDoc] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [discoveredFields, setDiscoveredFields] = useState<DiscoveredField[]>(
     [],
@@ -154,6 +165,9 @@ export function SourceConfigModal({
     setError("");
     setSavedNotice(null);
     setDocsOpen(focusField === "docsUrl");
+    setUploadedDoc(null);
+    setPastedDoc("");
+    setShowPasteDoc(false);
     setAdvancedOpen(Boolean(focusField));
     setDiscoveredFields([]);
     setDiscoveredContainers([]);
@@ -194,6 +208,81 @@ export function SourceConfigModal({
     setSavedNotice(null);
   }
 
+  function buildDocsPayload(docsUrlOverride?: string) {
+    if (uploadedDoc) {
+      return {
+        docFile: {
+          name: uploadedDoc.name,
+          mimeType: uploadedDoc.mimeType,
+          content: uploadedDoc.content,
+          encoding: uploadedDoc.encoding,
+        },
+      };
+    }
+    if (pastedDoc.trim()) {
+      const trimmed = pastedDoc.trim();
+      const name = trimmed.startsWith("{")
+        ? "pasted-docs.json"
+        : /^(?:openapi|swagger):/m.test(trimmed)
+          ? "pasted-docs.yaml"
+          : "pasted-docs.txt";
+      return {
+        docFile: {
+          name,
+          mimeType: "text/plain",
+          content: trimmed,
+          encoding: "utf8" as const,
+        },
+      };
+    }
+    const url = (docsUrlOverride ?? draft.docsUrl)?.trim();
+    return url ? { docsUrl: url } : null;
+  }
+
+  async function handleDocFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 1_500_000) {
+      setError("حجم ملف التوثيق يتجاوز 1.5 ميجابايت.");
+      return;
+    }
+    setError("");
+    setDocsProposal(undefined);
+    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (isPdf) {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || "");
+          const comma = result.indexOf(",");
+          resolve(comma === -1 ? result : result.slice(comma + 1));
+        };
+        reader.onerror = () => reject(new Error("تعذر قراءة ملف PDF."));
+        reader.readAsDataURL(file);
+      });
+      setUploadedDoc({
+        name: file.name,
+        mimeType: "application/pdf",
+        content: base64,
+        encoding: "base64",
+        size: file.size,
+      });
+    } else {
+      const text = await file.text();
+      setUploadedDoc({
+        name: file.name,
+        mimeType: file.type || "text/plain",
+        content: text,
+        encoding: "utf8",
+        size: file.size,
+      });
+    }
+    setPastedDoc("");
+    setShowPasteDoc(false);
+    setDocsOpen(true);
+  }
+
   async function testConnection(savedSource: SavedSource) {
     try {
       const previewData: PreviewResponse = await sourceRequest(
@@ -221,12 +310,12 @@ export function SourceConfigModal({
         skippedCount: previewData?.skippedCount || 0,
       });
     } catch (cause) {
-      const docsUrl = savedSource.docsUrl?.trim();
-      if (docsUrl && !savedSource.gamesEndpoint) {
+      const docsPayload = buildDocsPayload(savedSource.docsUrl);
+      if (docsPayload && !savedSource.gamesEndpoint) {
         try {
           const proposal: DocsDiscovery = await sourceRequest(
             `/${encodeURIComponent(savedSource.id)}/discover-docs`,
-            { method: "POST", body: JSON.stringify({ docsUrl }) },
+            { method: "POST", body: JSON.stringify(docsPayload) },
           );
           setDocsLogs(proposal.logs || []);
           const mergedSettings = {
@@ -276,13 +365,14 @@ export function SourceConfigModal({
   }
 
   async function inspectDocs() {
-    if (!draft.id || !draft.docsUrl?.trim()) return;
+    const docsPayload = buildDocsPayload();
+    if (!draft.id || !docsPayload) return;
     setDocsBusy(true);
     setDocsProposal(undefined);
     setError("");
     try {
       const proposal: DocsDiscovery = await sourceRequest("/" + encodeURIComponent(draft.id) + "/discover-docs", {
-        method: "POST", body: JSON.stringify({ docsUrl: draft.docsUrl.trim() }),
+        method: "POST", body: JSON.stringify(docsPayload),
       });
       setDocsProposal(proposal);
       setDocsLogs(proposal.logs);
@@ -915,9 +1005,64 @@ export function SourceConfigModal({
                   setDocsProposal(undefined);
                 }} />
             </label>
+            <div className="space-y-2 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer text-orange-600 dark:text-orange-400 hover:underline">
+                  <FileUp className="w-4 h-4 shrink-0" />
+                  <span>رفع ملف توثيق (Postman / OpenAPI / JSON / YAML / PDF / HTML / MD / TXT / HAR)</span>
+                  <input
+                    type="file"
+                    aria-label="رفع ملف توثيق المورد"
+                    accept=".json,.yaml,.yml,.md,.txt,.html,.htm,.pdf,.har"
+                    className="sr-only"
+                    onChange={(event) => void handleDocFileChange(event)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="text-[11px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 underline cursor-pointer"
+                  onClick={() => setShowPasteDoc((prev) => !prev)}
+                >
+                  {showPasteDoc ? "إخفاء اللصق المباشر" : "أو الصق نص/JSON التوثيق مباشرة"}
+                </button>
+              </div>
+              {uploadedDoc && (
+                <div className="flex items-center justify-between gap-2 rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1.5 text-xs">
+                  <span dir="ltr" className="truncate font-mono text-emerald-700 dark:text-emerald-300">
+                    {uploadedDoc.name} ({Math.max(1, Math.round(uploadedDoc.size / 1024))} KB)
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="إزالة ملف التوثيق"
+                    className="text-zinc-500 hover:text-red-500 cursor-pointer"
+                    onClick={() => {
+                      setUploadedDoc(null);
+                      setDocsProposal(undefined);
+                    }}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+              {showPasteDoc && (
+                <textarea
+                  dir="ltr"
+                  rows={4}
+                  placeholder='الصق محتوى Postman Collection JSON أو OpenAPI YAML أو نص التوثيق هنا...'
+                  className={inputClass + " font-mono text-xs"}
+                  value={pastedDoc}
+                  onChange={(event) => {
+                    setPastedDoc(event.target.value);
+                    if (event.target.value.trim()) setUploadedDoc(null);
+                    setDocsProposal(undefined);
+                  }}
+                />
+              )}
+            </div>
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" loading={docsBusy}
-                disabled={busy || !draft.id || !draft.docsUrl?.trim()} onClick={() => void inspectDocs()}>
+                disabled={busy || !draft.id || !(draft.docsUrl?.trim() || uploadedDoc || pastedDoc.trim())}
+                onClick={() => void inspectDocs()}>
                 تحليل التوثيق واكتشاف المسارات (AI)
               </Button>
               {draft.id && <Button type="button" size="sm" variant="outline" disabled={docsBusy}
@@ -1136,7 +1281,7 @@ export function SourceConfigModal({
                   <Layers className="w-4 h-4" />
                   فتح نافذة تصفح واستيراد المنتجات الآن
                 </Button>
-              ) : draft.docsUrl?.trim() ? (
+              ) : (draft.docsUrl?.trim() || uploadedDoc || pastedDoc.trim()) ? (
                 <Button
                   type="button"
                   size="sm"

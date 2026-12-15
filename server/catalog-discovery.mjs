@@ -66,7 +66,7 @@ export function findGameDetails(payload, source) {
   if (source?.gamesEndpoint && !source._readingGameDetail) {
     const templateParam = extractTemplateParam(source.catalogEndpoint || "");
     const paramName = templateParam || source.detailQueryParam || "";
-    for (const path of ["data.games", "games", "data.categories", "categories", "data.items", "items", "data", "results", ""]) {
+    for (const path of ["data.games", "games", "data.categories", "categories", "data.products", "products", "data.items", "items", "data", "results", ""]) {
       const list = fieldAt(payload, path);
       if (!Array.isArray(list)) continue;
       return { path, list, references: list.map(game => {

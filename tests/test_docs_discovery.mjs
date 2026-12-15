@@ -309,3 +309,139 @@ test("OpenAPI path-template game catalogue (/v1/games/{code}/catalogue) pairs wi
   assert.equal(result.products[0].gameImage, "https://cdn.multi.example/m.png");
   assert.ok(calls.every(([p]) => !p.includes("orders")));
 });
+
+test("Uploaded Postman Collection v2.1 (without docsUrl) discovers X-Api-Key, /products + /products/{game}, and blocks orders/hotels/nickname", async () => {
+  const vaultSource = {
+    ...validateSource({
+      endpoint: "https://vault.example/api/vsecret/products?page=1",
+      authType: "bearer",
+    }),
+    apiKey: "fixture-vault-key",
+  };
+  const postmanJson = JSON.stringify({
+    info: {
+      name: "Vault API",
+      schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    },
+    auth: {
+      type: "apikey",
+      apikey: [
+        { key: "key", value: "X-Api-Key", type: "string" },
+        { key: "value", value: "{{apiKey}}", type: "string" },
+        { key: "in", value: "header", type: "string" },
+      ],
+    },
+    variable: [{ key: "baseUrl", value: "https://vault.example/api/vsecret" }],
+    item: [
+      {
+        name: "Account",
+        item: [{ name: "Get balance", request: { method: "GET", url: { raw: "{{baseUrl}}/balance" } } }],
+      },
+      {
+        name: "Catalog",
+        item: [
+          {
+            name: "List games",
+            request: {
+              method: "GET",
+              url: {
+                raw: "{{baseUrl}}/products?page=1&currency={{catalog_currency}}",
+                query: [{ key: "page", value: "1" }, { key: "currency", value: "IDR" }],
+              },
+            },
+          },
+          {
+            name: "List special games",
+            request: {
+              method: "GET",
+              url: { raw: "{{baseUrl}}/products?catalog_context=spesial&page=1" },
+            },
+          },
+          {
+            name: "Get a game's denominations",
+            request: {
+              method: "GET",
+              url: { raw: "{{baseUrl}}/products/{game}?currency={{catalog_currency}}" },
+            },
+          },
+        ],
+      },
+      {
+        name: "Orders",
+        item: [{ name: "Create order", request: { method: "POST", url: { raw: "{{baseUrl}}/order" } } }],
+      },
+      {
+        name: "ID Checker",
+        item: [{ name: "List supported ID Checker games", request: { method: "GET", url: { raw: "{{baseUrl}}/nickname/games" } } }],
+      },
+      {
+        name: "Hotels",
+        item: [{ name: "Discover hotel", request: { method: "GET", url: { raw: "{{baseUrl}}/hotel" } } }],
+      },
+    ],
+  });
+  const calls = [];
+  const logs = [];
+  const result = await discoverSupplierDocs(vaultSource, {
+    docFile: { name: "Vault.postman_collection.json", mimeType: "application/json", content: postmanJson, encoding: "utf8" },
+    getJson: async page => {
+      const u = new URL(page.endpoint);
+      calls.push([u.pathname, page.authType, page.headerName]);
+      if (page.authType !== "header" || page.headerName !== "X-Api-Key")
+        throw Object.assign(new Error("unauthorized"), { statusCode: 401 });
+      if (u.pathname === "/api/vsecret/products") {
+        return { data: [{ id: 42, slug: "mobile-legends", name: "Mobile Legends", image_url: "https://cdn.vault.example/ml.png" }] };
+      }
+      if (u.pathname === "/api/vsecret/products/42") {
+        return { data: [{ id: 3312, name: "86 Diamonds", price: 1.55 }] };
+      }
+      throw Object.assign(new Error("not found"), { statusCode: 404 });
+    },
+    log: entry => logs.push(entry),
+  });
+  assert.equal(result.settings.authType, "header");
+  assert.equal(result.settings.headerName, "X-Api-Key");
+  assert.equal(result.settings.gamesEndpoint, "https://vault.example/api/vsecret/products");
+  assert.equal(result.settings.catalogEndpoint, "https://vault.example/api/vsecret/products/{game}");
+  assert.equal(result.settings.detailQueryParam, "game");
+  assert.equal(result.settings.pagination.mode, "page");
+  assert.equal(result.products[0].price, 1.55);
+  assert.ok(calls.every(([p]) => !/balance|order|hotel|nickname/.test(p)));
+  assert.ok(logs.some(l => l.endpoint === "file:Vault.postman_collection.json"));
+});
+
+test("Uploaded PDF and Markdown docs extract routes safely and reject secrets or unsupported extensions", async () => {
+  const pdfSource = {
+    ...validateSource({ endpoint: "https://pdfdoc.example/api", authType: "bearer" }),
+    apiKey: "fixture-pdf-secret",
+  };
+  const fakePdf = Buffer.from(
+    "%PDF-1.4\n1 0 obj << >> stream\nBT (Base URL: https://pdfdoc.example/api) Tj (GET /products?api_key=YOUR_KEY) Tj ET\nendstream\nendobj\n%%EOF",
+    "latin1",
+  );
+  const pdfResult = await discoverSupplierDocs(pdfSource, {
+    docFile: { name: "supplier-guide.pdf", mimeType: "application/pdf", content: fakePdf.toString("base64"), encoding: "base64" },
+    getJson: async page => {
+      if (page.authType !== "query" || page.queryParam !== "api_key")
+        return { status: "error", message: "api_key required" };
+      return { data: [{ id: "p1", name: "100 UC", price: 1.2 }] };
+    },
+  });
+  assert.equal(pdfResult.settings.authType, "query");
+  assert.equal(pdfResult.settings.queryParam, "api_key");
+  assert.equal(pdfResult.settings.catalogEndpoint, "https://pdfdoc.example/api/products");
+
+  await assert.rejects(
+    discoverSupplierDocs(pdfSource, {
+      docFile: { name: "malware.exe", content: "GET /products", encoding: "utf8" },
+    }),
+    /صيغة الملف غير مدعومة/,
+  );
+
+  await assert.rejects(
+    discoverSupplierDocs(pdfSource, {
+      docFile: { name: "leaked.md", content: "GET /products?api_key=fixture-pdf-secret", encoding: "utf8" },
+    }),
+    /مفتاح المورد/,
+  );
+});
