@@ -7,7 +7,7 @@ export type ProviderPreset = {
   subtitle: string;
   defaultEndpoint: string;
   sandboxEndpoint?: string;
-  authType: "bearer" | "header" | "oauth2" | "none";
+  authType: "bearer" | "header" | "query" | "oauth2" | "none";
   headerName: string;
   currency: string;
   recommendedIntervalSeconds: number;
@@ -112,6 +112,7 @@ export type SourceDraft = {
   endpoint: string;
   authType: string;
   headerName: string;
+  queryParam?: string;
   apiKey: string;
   clientId: string;
   clientSecret: string;
@@ -286,6 +287,7 @@ export function createEmptyDraft(provider: ProviderId = "bulkepin"): SourceDraft
     endpoint: preset.defaultEndpoint,
     authType: preset.authType,
     headerName: preset.headerName || "X-API-Key",
+    queryParam: "api_key",
     apiKey: "",
     clientId: "",
     clientSecret: "",

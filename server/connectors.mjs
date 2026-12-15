@@ -111,7 +111,7 @@ export function validateSource(input) {
         ? "header"
         : "bearer");
   if (name.length > 100) throw new Error("اسم المصدر مطلوب، بحد أقصى 100 حرف.");
-  if (!["bearer", "header", "oauth2", "none"].includes(authType))
+  if (!["bearer", "header", "query", "oauth2", "none"].includes(authType))
     throw new Error("طريقة تسجيل الدخول غير مدعومة.");
   const headerName =
     authType === "header"
@@ -128,6 +128,15 @@ export function validateSource(input) {
     )
   )
     throw new Error("اسم الترويسة محجوز.");
+  const queryParam =
+    authType === "query"
+      ? String(input.queryParam || "api_key").trim()
+      : "";
+  if (
+    authType === "query" &&
+    !/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(queryParam)
+  )
+    throw new Error("اسم معامل المفتاح في الرابط غير صالح.");
   const mapping = {};
   for (const key of [
     "items",
@@ -225,6 +234,7 @@ export function validateSource(input) {
     ...(detailQueryParam && { detailQueryParam }),
     authType,
     headerName,
+    queryParam,
     mapping,
     relations: validateRelations(input.relations),
     currency,
@@ -413,6 +423,9 @@ export async function requestSourceJson(
   };
   if (source.authType === "bearer") headers.Authorization = `Bearer ${key}`;
   if (source.authType === "header") headers[source.headerName] = key;
+  if (source.authType === "query" && key) {
+    url.searchParams.set(source.queryParam || "api_key", key);
+  }
   if (options?.conditional?.etag) headers["If-None-Match"] = options.conditional.etag;
   if (options?.conditional?.lastModified) headers["If-Modified-Since"] = options.conditional.lastModified;
   const redirects = options._redirects || 0;
@@ -444,8 +457,8 @@ export async function requestSourceJson(
         if ([301, 302, 307, 308].includes(res.statusCode) && redirects < (options.maxRedirects ?? 2)) {
           res.resume();
           try {
-            const nextUrl = resolveSafeRedirect(res.headers.location, url.href);
-            if (nextUrl && nextUrl !== url.href) {
+            const nextUrl = resolveSafeRedirect(res.headers.location, source.endpoint);
+            if (nextUrl && nextUrl !== source.endpoint) {
               resolve(requestSourceJson({ ...source, endpoint: nextUrl }, key, resolver, signal, {
                 ...options,
                 _redirects: redirects + 1,
@@ -558,8 +571,30 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
       lastModified: payload.lastModified,
     };
   }
-  if (payload?.success === false || payload?.ok === false)
-    throw new Error("المورد رجّع رسالة خطأ بدل قائمة المنتجات.");
+  const envelopeStatus = String(payload?.status ?? "").trim().toLowerCase();
+  if (
+    payload?.success === false ||
+    payload?.ok === false ||
+    ["error", "failed", "fail"].includes(envelopeStatus)
+  ) {
+    const rawMsg =
+      typeof payload?.message === "string"
+        ? payload.message
+        : typeof payload?.error === "string"
+          ? payload.error
+          : typeof payload?.error?.message === "string"
+            ? payload.error.message
+            : "";
+    const cleanMsg = rawMsg.replace(/[\r\n\t]+/g, " ").trim().slice(0, 140);
+    const safeMsg = cleanMsg && (!key || !cleanMsg.includes(key)) ? cleanMsg : "";
+    const err = new Error(
+      safeMsg
+        ? `المورد رجّع رسالة خطأ: ${safeMsg}`
+        : "المورد رجّع رسالة خطأ بدل قائمة المنتجات.",
+    );
+    err.supplierError = true;
+    throw err;
+  }
   const paging = nextPage(payload, source.endpoint);
   const totals = () => ["total", "data.total", "meta.total", "pagination.total"]
     .map(path => fieldAt(payload, path))
@@ -570,7 +605,7 @@ async function readPage(source, key, resolver, signal, jsonReader, pause, previe
     const { list, path, references } = details;
     const gameIds = new Set();
     const resolved = list.map((game, index) => {
-      const id = game?.id ?? game?.game_id ?? game?.category_id;
+      const id = game?.id ?? game?.game_id ?? game?.game_code ?? game?.category_id ?? game?.code ?? game?.slug;
       const name = game?.name ?? game?.title;
       if (!["string", "number"].includes(typeof id) || !String(id).trim() ||
           typeof name !== "string" || !name.trim() || !references[index])

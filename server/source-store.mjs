@@ -116,6 +116,7 @@ export function createSourceStore(file, secret) {
         previous?.catalogEndpoint === config.catalogEndpoint &&
         previous?.gamesEndpoint === config.gamesEndpoint &&
         previous?.detailQueryParam === config.detailQueryParam &&
+        (previous?.queryParam || "") === (config.queryParam || "") &&
         previous?.provider === config.provider &&
         previous?.autoDetect === config.autoDetect &&
         previous?.currency === config.currency &&

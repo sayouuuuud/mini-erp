@@ -31,13 +31,14 @@ export function supplierLink(value, base) {
 
 export function findGameDetails(payload, source) {
   if (source?.gamesEndpoint && !source._readingGameDetail) {
-    for (const path of ["data.games", "games", "data.items", "items", "data", "results", ""]) {
+    for (const path of ["data.games", "games", "data.categories", "categories", "data.items", "items", "data", "results", ""]) {
       const list = fieldAt(payload, path);
       if (!Array.isArray(list)) continue;
       return { path, list, references: list.map(game => {
-        const id = game?.id ?? game?.game_id ?? game?.category_id;
+        const id = game?.id ?? game?.game_id ?? game?.game_code ?? game?.category_id ?? game?.code ?? game?.slug;
+        if (!["string", "number"].includes(typeof id) || !String(id).trim()) return null;
         const url = new URL(supplierLink(source.catalogEndpoint, source.endpoint));
-        url.searchParams.set(source.detailQueryParam, String(id));
+        url.searchParams.set(source.detailQueryParam, String(id).trim());
         return { path: source.detailQueryParam, value: url.href };
       }) };
     }

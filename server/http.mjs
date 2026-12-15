@@ -164,6 +164,7 @@ export function createApp({
               const result = await docsDiscovery({ ...source, docsUrl: docsUrl || source.docsUrl }, {
                 signal: controller.signal,
                 rank: ai?.status()?.enabled ? ai.rankDocs : undefined,
+                analyzeDocs: ai?.status()?.enabled ? ai.analyzeDocs : undefined,
                 suggestMapping: ai?.status()?.enabled ? (page, payload, signal) => ai.suggest(page, payload, { signal }) : undefined,
                 log: entry => {
                   if (store.get(source.id)?.revision === source.revision) catalog.addDiscoveryLog(source.id, entry);

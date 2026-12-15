@@ -119,3 +119,136 @@ test("HTML base URLs resolve shorthand catalog paths and merge parameters from f
   assert.deepEqual(hits, ["/api/v1/games", "/api/v1/products?game_id=8"]);
   assert.equal(result.settings.catalogEndpoint, "https://supplier.example/api/v1/products");
 });
+
+test("JS-rendered inline script docs discover categories/products, game_code, and query api_key auth without probing mutating routes", async () => {
+  const apiSource = {
+    ...validateSource({
+      endpoint: "https://api.supplier.example/api/",
+      docsUrl: "https://supplier.example/developer_docs",
+      authType: "bearer",
+    }),
+    apiKey: "fixture-query-auth-secret",
+  };
+  const html = `
+    <!doctype html>
+    <html><body>
+      <h1>API Documentation</h1>
+      <div id="content"></div>
+      <script>
+        const API_BASE = "https://api.supplier.example/api";
+        const apiData = {
+          baseUrl: API_BASE,
+          points: [
+            { method: "GET", endpoint: "/categories", parameters: { api_key: "YOUR_API_KEY" } },
+            { method: "GET", endpoint: "/products", parameters: { api_key: "YOUR_API_KEY", game_code: "freefire_global" } },
+            { method: "GET", endpoint: "/create_order", parameters: { api_key: "YOUR_API_KEY", product_code: "X" } },
+            { method: "GET", endpoint: "/check_order", parameters: { api_key: "YOUR_API_KEY", order_id: "1" } },
+            { method: "GET", endpoint: "/profile", parameters: { api_key: "YOUR_API_KEY" } }
+          ]
+        };
+      </script>
+    </body></html>
+  `;
+  const calls = [];
+  const logs = [];
+  const result = await discoverSupplierDocs(apiSource, {
+    getDocument: async () => html,
+    getJson: async (page, key) => {
+      assert.equal(key, apiSource.apiKey);
+      const url = new URL(page.endpoint);
+      calls.push([url.pathname + url.search, page.authType, page.queryParam || ""]);
+      if (page.authType !== "query" || page.queryParam !== "api_key") {
+        return { status: "error", message: "api_key is required" };
+      }
+      if (url.pathname === "/api/categories") {
+        return {
+          status: "success",
+          categories: [
+            {
+              game_code: "freefire_global",
+              name: "Free Fire Global",
+              description: "Instant top-up",
+              image_url: "https://cdn.supplier.example/ff.webp",
+            },
+            {
+              game_code: "pubg_global",
+              name: "PUBG Global",
+              image_url: "https://cdn.supplier.example/pubg.webp",
+            },
+          ],
+        };
+      }
+      if (url.pathname === "/api/products" && url.searchParams.get("game_code") === "freefire_global") {
+        return {
+          status: "success",
+          game: { game_code: "freefire_global", name: "Free Fire Global" },
+          products: [
+            { id: 436, product_code: "FF_110", name: "110 Diamonds", sell_price: 0.77, status: "active" },
+          ],
+        };
+      }
+      throw Object.assign(new Error("not found"), { statusCode: 404 });
+    },
+    log: entry => logs.push(entry),
+  });
+  assert.equal(result.settings.authType, "query");
+  assert.equal(result.settings.queryParam, "api_key");
+  assert.equal(result.settings.gamesEndpoint, "https://api.supplier.example/api/categories");
+  assert.equal(result.settings.catalogEndpoint, "https://api.supplier.example/api/products");
+  assert.equal(result.settings.detailQueryParam, "game_code");
+  assert.equal(result.products[0].price, 0.77);
+  assert.equal(result.products[0].game, "Free Fire Global");
+  assert.equal(result.products[0].gameImage, "https://cdn.supplier.example/ff.webp");
+  assert.ok(calls.every(([path]) => !/create_order|check_order|profile/.test(path)));
+  assert.ok(!JSON.stringify(logs).includes(apiSource.apiKey));
+  assert.ok(logs.some(entry => entry.message.includes("api_key is required")));
+});
+
+test("Gemini analyzeDocs fallback recovers non-standard docs while blocking unsafe or off-origin routes", async () => {
+  const apiSource = {
+    ...validateSource({
+      endpoint: "https://api.supplier.example/api/",
+      docsUrl: "https://supplier.example/docs",
+      authType: "bearer",
+    }),
+    apiKey: "fixture-ai-docs-secret",
+  };
+  let aiCalled = false;
+  const calls = [];
+  const result = await discoverSupplierDocs(apiSource, {
+    getDocument: async () => "<html><body><p>Read our catalog using your key.</p></body></html>",
+    analyzeDocs: async (excerpt, origin) => {
+      aiCalled = true;
+      assert.equal(origin, "https://api.supplier.example");
+      assert.ok(!excerpt.includes(apiSource.apiKey));
+      return {
+        baseUrl: "https://api.supplier.example/api",
+        gamesPath: "/categories",
+        offersPath: "/products",
+        detailQueryParam: "game_code",
+        authType: "query",
+        queryParam: "api_key",
+        candidatePaths: [
+          { path: "/create_order", role: "offers", params: ["api_key"] },
+          { path: "https://evil.example/api/products", role: "offers", params: [] },
+        ],
+      };
+    },
+    getJson: async page => {
+      const url = new URL(page.endpoint);
+      calls.push(url.href);
+      if (page.authType !== "query") return { status: "error", message: "api_key required" };
+      if (url.pathname === "/api/categories") {
+        return { status: "success", categories: [{ game_code: "mlbb", name: "Mobile Legends" }] };
+      }
+      return { status: "success", products: [{ id: 1, name: "86 Diamonds", sell_price: 1.45 }] };
+    },
+  });
+  assert.equal(aiCalled, true);
+  assert.equal(result.settings.authType, "query");
+  assert.equal(result.settings.queryParam, "api_key");
+  assert.equal(result.settings.gamesEndpoint, "https://api.supplier.example/api/categories");
+  assert.equal(result.settings.catalogEndpoint, "https://api.supplier.example/api/products");
+  assert.equal(result.settings.detailQueryParam, "game_code");
+  assert.ok(calls.every(u => u.startsWith("https://api.supplier.example/") && !u.includes("create_order")));
+});

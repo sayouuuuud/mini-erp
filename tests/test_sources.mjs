@@ -1060,3 +1060,70 @@ test("Gemini suggestedAliases require explicit admin approval and exclude secret
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("query authType validates queryParam, detects HTTP 200 error envelopes, and browses categories[].game_code", async () => {
+  const valid = validateSource({
+    endpoint: "https://api.supplier.example/api/",
+    gamesEndpoint: "https://api.supplier.example/api/categories",
+    catalogEndpoint: "https://api.supplier.example/api/products",
+    detailQueryParam: "game_code",
+    authType: "query",
+    queryParam: "api_key",
+  });
+  assert.equal(valid.authType, "query");
+  assert.equal(valid.queryParam, "api_key");
+  assert.throws(() => validateSource({
+    endpoint: "https://api.supplier.example/api/products",
+    authType: "query",
+    queryParam: "bad param!",
+  }), /معامل المفتاح/);
+
+  await assert.rejects(
+    readSource(validateSource({ endpoint: "https://api.supplier.example/api/products", authType: "bearer" }), "top-secret-val", undefined, {
+      preview: true,
+      jsonReader: async () => ({ status: "error", message: "api_key is required" }),
+      wait: async () => {},
+    }),
+    /api_key is required/,
+  );
+
+  // Redacts secret if supplier ever echoes it in an error envelope
+  await assert.rejects(
+    readSource(validateSource({ endpoint: "https://api.supplier.example/api/products", authType: "query", queryParam: "api_key" }), "top-secret-val", undefined, {
+      preview: true,
+      jsonReader: async () => ({ status: "error", message: "invalid key top-secret-val" }),
+      wait: async () => {},
+    }),
+    err => !err.message.includes("top-secret-val") && err.supplierError === true,
+  );
+
+  // Two-path browse with categories[].game_code
+  const preview = await readSource(valid, "fixture-token", undefined, {
+    preview: true,
+    browse: { gamesFirst: true, category: "catalog:game:freefire_global" },
+    jsonReader: async page => {
+      const url = new URL(page.endpoint);
+      if (url.pathname.endsWith("/categories")) {
+        return {
+          status: "success",
+          categories: [
+            { game_code: "freefire_global", name: "Free Fire Global", image_url: "https://cdn.example/ff.webp" },
+            { game_code: "pubg_global", name: "PUBG Global", image_url: "https://cdn.example/pubg.webp" },
+          ],
+        };
+      }
+      return {
+        status: "success",
+        products: [
+          { id: 101, name: "110 Diamonds", sell_price: 0.77, status: "active" },
+        ],
+      };
+    },
+    wait: async () => {},
+  });
+  assert.equal(preview.browse.categories.length, 2);
+  assert.equal(preview.browse.categories[0].image, "https://cdn.example/ff.webp");
+  assert.equal(preview.products.length, 1);
+  assert.equal(preview.products[0].price, 0.77);
+  assert.equal(preview.products[0].game, "Free Fire Global");
+});

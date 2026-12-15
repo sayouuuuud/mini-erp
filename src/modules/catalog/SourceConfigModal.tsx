@@ -302,6 +302,7 @@ export function SourceConfigModal({
         detailQueryParam: draft.detailQueryParam?.trim(),
         authType: draft.authType,
         headerName: draft.headerName,
+        queryParam: draft.authType === "query" ? (draft.queryParam?.trim() || "api_key") : "",
         apiKey: apiKeyToSend,
         currency: draft.currency.trim().toUpperCase() || "USD",
         autoDetect: draft.autoDetect,
@@ -538,12 +539,18 @@ export function SourceConfigModal({
                   <select
                     className={inputClass}
                     value={draft.authType}
-                    onChange={(event) =>
-                      setDraft({ ...draft, authType: event.target.value })
-                    }
+                    onChange={(event) => {
+                      const nextAuth = event.target.value;
+                      setDraft({
+                        ...draft,
+                        authType: nextAuth,
+                        ...(nextAuth === "query" && !draft.queryParam ? { queryParam: "api_key" } : {}),
+                      });
+                    }}
                   >
                     <option value="bearer">Bearer Token</option>
                     <option value="header">ترويسة مخصصة (Header)</option>
+                    <option value="query">معامل رابط (Query مثل api_key)</option>
                     <option value="none">بدون مفتاح (عام)</option>
                   </select>
                 </label>
@@ -557,6 +564,21 @@ export function SourceConfigModal({
                       value={draft.headerName}
                       onChange={(event) =>
                         setDraft({ ...draft, headerName: event.target.value })
+                      }
+                    />
+                  </label>
+                )}
+                {draft.authType === "query" && (
+                  <label className="text-xs font-medium">
+                    اسم معامل المفتاح
+                    <input
+                      className={inputClass}
+                      dir="ltr"
+                      required
+                      placeholder="api_key"
+                      value={draft.queryParam || ""}
+                      onChange={(event) =>
+                        setDraft({ ...draft, queryParam: event.target.value })
                       }
                     />
                   </label>
@@ -864,6 +886,19 @@ export function SourceConfigModal({
                 {[docsProposal.settings.gamesEndpoint, docsProposal.settings.catalogEndpoint].filter(Boolean).map(endpoint => (
                   <p key={endpoint} dir="ltr" className="break-all text-left">{endpoint}</p>
                 ))}
+                <p className="text-[11px] text-zinc-500">
+                  المصادقة:{" "}
+                  {docsProposal.settings.authType === "query"
+                    ? `معامل رابط (${docsProposal.settings.queryParam || "api_key"})`
+                    : docsProposal.settings.authType === "header"
+                      ? `ترويسة (${docsProposal.settings.headerName || "X-API-KEY"})`
+                      : docsProposal.settings.authType === "none"
+                        ? "عام بدون مفتاح"
+                        : "Bearer Token"}
+                  {docsProposal.settings.detailQueryParam
+                    ? ` · معامل اللعبة: ${docsProposal.settings.detailQueryParam}`
+                    : ""}
+                </p>
                 {docsProposal.products.map(product => (
                   <div key={product.externalId} className="flex items-center gap-2">
                     {(product.image || product.gameImage) && <img src={product.image || product.gameImage} alt=""
