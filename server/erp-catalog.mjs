@@ -242,6 +242,7 @@ export function buildErpCatalog(
         name: group.name,
         sku: "SUP-" + group.id.slice(0, 16),
         costUSD: 0,
+        pointsCostPerUnit: 0,
         fixedCostPerOrder: config.manualFixedCostEGP ?? 5,
         profitMarginPercent: config.defaultProfitMarginPercent ?? 7,
         partnerCommissionPercent: config.referralPercent ?? 2,
@@ -293,6 +294,9 @@ export function buildErpCatalog(
       }
     }
     product.costUSD = best.usdPrice;
+    if (!product.pointsCostManualOverride) {
+      product.pointsCostPerUnit = best.usdPrice;
+    }
     product.supplierSourceId = best.sourceId;
     product.supplierExternalId = best.externalId;
     product.supplierName = best.sourceName;

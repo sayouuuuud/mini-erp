@@ -46,6 +46,7 @@ export interface PricingCalculationInput {
   customCashbackPercent?: number;          // نسبة الكاش باك المخصصة للباقة %
   customReferralPercent?: number;          // نسبة عمولة الإحالة المخصصة للباقة %
   customOffersPercent?: number;            // نسبة العروض الترويجية المخصصة للباقة %
+  overrideGame?: { cashbackEnabled?: boolean; referralEnabled?: boolean }; // تجاوز إعدادات اللعبة قبل الحفظ
 }
 
 export interface PricingBreakdown {

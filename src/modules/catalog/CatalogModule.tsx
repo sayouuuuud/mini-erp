@@ -75,7 +75,8 @@ import {
   History,
   CheckSquare,
   Square,
-  GripVertical
+  GripVertical,
+  SlidersHorizontal
 } from 'lucide-react';
 import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters';
 import { copyToClipboard } from '../../utils/clipboard';
@@ -107,6 +108,13 @@ import { CopyTemplatesModal } from './CopyTemplatesModal';
 import { ProductSourcesTab } from './ProductSourcesTab';
 import { useLayoutOrder } from '../../context/LayoutOrderContext';
 import { SortableDraggableItem } from '../../components/common/SortableDraggableItem';
+import { BulkPricingWalletModal } from './BulkPricingWalletModal';
+import {
+  applyBulkCatalogPatch,
+  BulkCatalogPatch,
+  BulkScope,
+} from '../../services/catalog/bulkCatalogPricing';
+import { resolveProductPointsCost } from '../../services/pricing/calculateSellingPricePure';
 
 export interface MoveUndoAction {
   description: string;
@@ -359,9 +367,13 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
   const [prodPrimaryWalletId, setProdPrimaryWalletId] = useState<string>('');
   const [prodAlternativeWalletIds, setProdAlternativeWalletIds] = useState<string[]>([]);
   const [prodPointsCost, setProdPointsCost] = useState<number | string>('');
+  const [prodPointsManualOverride, setProdPointsManualOverride] = useState<boolean>(false);
   const [prodIsCashbackEnabled, setProdIsCashbackEnabled] = useState<boolean>(true);
   const [prodIsReferralEnabled, setProdIsReferralEnabled] = useState<boolean>(true);
   const [prodCostEGP, setProdCostEGP] = useState<number>(0);
+
+  // Hierarchical Bulk Pricing & Wallet Binding Modal State
+  const [bulkEditScope, setBulkEditScope] = useState<BulkScope | null>(null);
 
   // Note: Cost in USD is 100% manual as requested. No auto-calculation from wallet points or FIFO.
 
@@ -1706,6 +1718,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     setProdPrimaryWalletId(jkrWallets.find(w => w.type === 'SUB')?.id || '');
     setProdAlternativeWalletIds([]);
     setProdPointsCost('');
+    setProdPointsManualOverride(false);
     setProdIsCashbackEnabled(true);
     setProdIsReferralEnabled(true);
     setProdCostEGP(0);
@@ -1733,7 +1746,15 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
           ? prod.walletSources.filter(s => s.priority > 1).sort((a, b) => a.priority - b.priority).map(s => s.walletId)
           : (Array.isArray(prod.alternativeWallets) ? prod.alternativeWallets.map(a => a.walletId) : []));
     setProdAlternativeWalletIds(altWIds || []);
-    setProdPointsCost(prod.pointsCostPerUnit !== undefined && prod.pointsCostPerUnit !== null ? prod.pointsCostPerUnit : '');
+    const hasManualPtsOverride = Boolean(prod.pointsCostManualOverride);
+    setProdPointsManualOverride(hasManualPtsOverride);
+    if (hasManualPtsOverride) {
+      setProdPointsCost(prod.pointsCostPerUnit !== undefined && prod.pointsCostPerUnit !== null ? prod.pointsCostPerUnit : '');
+    } else if (prod.costUSD !== undefined && prod.costUSD !== null && prod.costUSD > 0) {
+      setProdPointsCost(prod.costUSD);
+    } else {
+      setProdPointsCost(prod.pointsCostPerUnit !== undefined && prod.pointsCostPerUnit !== null && prod.pointsCostPerUnit > 0 ? prod.pointsCostPerUnit : '');
+    }
     setProdIsCashbackEnabled(prod.isCashbackEnabled !== false);
     setProdIsReferralEnabled(prod.isReferralEnabled !== false);
     setProdCostEGP(prod.costPriceEGP || 0);
@@ -1863,7 +1884,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
         ...prodAlternativeWalletIds.filter(id => id && id !== prodPrimaryWalletId).map((id, index) => ({ walletId: id, priority: index + 2 }))
       ],
       alternativeWallets: prodAlternativeWalletIds.filter(id => id && id !== prodPrimaryWalletId).map((id, index) => ({ walletId: id, priority: index + 2 })),
-      pointsCostPerUnit: typeof prodPointsCost === 'number' ? prodPointsCost : (parseFloat(String(prodPointsCost)) || 0),
+      pointsCostPerUnit: prodPointsManualOverride
+        ? (typeof prodPointsCost === 'number' ? prodPointsCost : (parseFloat(String(prodPointsCost)) || 0))
+        : (resolvedCostUSD > 0 ? resolvedCostUSD : (typeof prodPointsCost === 'number' ? prodPointsCost : (parseFloat(String(prodPointsCost)) || 0))),
+      pointsCostManualOverride: prodPointsManualOverride || undefined,
       costUSD: resolvedCostUSD,
       costPriceEGP: calculatedCostEGP && calculatedCostEGP > 0 ? calculatedCostEGP : undefined,
       fixedCostPerOrder: typeof prodFixedCost === 'number' ? prodFixedCost : (parseFloat(String(prodFixedCost)) || 0),
@@ -1904,6 +1928,29 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     showToast('success', editingProductId ? 'تم تعديل المنتج' : 'تمت إضافة المنتج', `تم حفظ المنتج "${prodItem.name}" بنجاح (${calculatedSellingPrice} ج)`);
     setIsProductModalOpen(false);
     loadData();
+  };
+
+  const handleApplyBulkPricingWallet = (scope: BulkScope, patch: BulkCatalogPatch) => {
+    const latestTree = isFirstShippingTab ? db.getFirstShippingGameTree() : db.getGameTree();
+    const cfg = PricingEngine.getPricingConfig();
+    const result = applyBulkCatalogPatch(latestTree, scope, patch, cfg, (input, activeCfg) =>
+      PricingEngine.calculateSellingPrice(input, activeCfg)
+    );
+    if (isFirstShippingTab) {
+      db.setFirstShippingGamesTree(result.nextTree);
+    } else {
+      db.setGamesTree(result.nextTree);
+    }
+    loadData();
+    setBulkEditScope(null);
+    const skipText = result.skippedManualPricingCount > 0
+      ? ` (تم تخطي تسعير ${result.skippedManualPricingCount} منتج يدوي)`
+      : '';
+    showToast(
+      'success',
+      'تم تطبيق التعديل الجماعي بنجاح',
+      `تم تحديث ${result.updatedProductsCount} منتج عبر ${result.targetedGamesCount} لعبة${skipText}.`
+    );
   };
 
   const handleDeleteProduct = (gameId: string, prodId: string) => {
@@ -2219,8 +2266,19 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                 </span>
               </div>
 
-              {/* Collapse All / Expand All Action Buttons */}
-              <div className="flex items-center gap-2">
+              {/* Collapse All / Expand All / Bulk Actions */}
+              <div className="flex flex-wrap items-center gap-2">
+                {isOwner && games.length > 0 && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setBulkEditScope({ level: 'catalog' })}
+                    icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
+                    title="تعديل جماعي لهوامش التسعير والمحافظ والمزايا على مستوى الكتالوج بالكامل"
+                  >
+                    تسعير ومحافظ جماعي (الكل)
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
@@ -2639,6 +2697,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                             <Button
                               variant="outline"
                               size="sm"
+                              icon={<SlidersHorizontal className="w-3.5 h-3.5 text-orange-500" />}
+                              onClick={() => setBulkEditScope({ level: 'game', gameId: game.id })}
+                              title="تعديل جماعي للتسعير والمحافظ لكل منتجات هذه اللعبة"
+                            >
+                              تسعير ومحافظ
+                            </Button>
+
+                            <Button
+                              variant="outline"
+                              size="sm"
                               icon={<FolderPlus className="w-3.5 h-3.5" />}
                               onClick={() => handleOpenAddSection(game.id)}
                             >
@@ -2794,6 +2862,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
 
                                     {isOwner && (
                                       <>
+                                        <Button
+                                          variant="ghost"
+                                          size="sm"
+                                          onClick={() => setBulkEditScope({ level: 'section', gameId: game.id, sectionId: section.id })}
+                                          icon={<SlidersHorizontal className="w-3 h-3 text-orange-500" />}
+                                          title="تعديل جماعي للتسعير والمحافظ لكل منتجات ومجموعات هذا القسم"
+                                        >
+                                          تسعير
+                                        </Button>
+
                                         <Button
                                           variant="ghost"
                                           size="sm"
@@ -2958,6 +3036,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                                               </Button>
                                               {isOwner && (
                                                 <>
+                                                  <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    onClick={() => setBulkEditScope({ level: 'group', gameId: game.id, sectionId: section.id, groupId: group.id })}
+                                                    icon={<SlidersHorizontal className="w-3 h-3 text-orange-500" />}
+                                                    title="تعديل جماعي للتسعير والمحافظ لكل منتجات هذه المجموعة"
+                                                  >
+                                                    تسعير
+                                                  </Button>
+
                                                   <Button
                                                     variant="ghost"
                                                     size="sm"
@@ -4020,8 +4108,29 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
               alternativeWalletIds={prodAlternativeWalletIds}
               onAlternativeWalletsChange={setProdAlternativeWalletIds}
               pointsCostPerUnit={prodPointsCost}
-              onPointsCostChange={setProdPointsCost}
-              onApplyCalculatedCostUSD={setProdCostUSD}
+              onPointsCostChange={(nextVal) => {
+                setProdPointsCost(nextVal);
+                const nextStr = String(nextVal).trim();
+                const costNum = parseFloat(String(prodCostUSD)) || 0;
+                const nextNum = parseFloat(nextStr);
+                if (nextStr === '') {
+                  setProdPointsManualOverride(false);
+                } else if (costNum > 0 && !Number.isNaN(nextNum) && nextNum === costNum) {
+                  setProdPointsManualOverride(false);
+                } else {
+                  setProdPointsManualOverride(true);
+                }
+              }}
+              onApplyCalculatedCostUSD={(usd) => {
+                setProdCostUSD(usd);
+                setProdPointsManualOverride(true);
+              }}
+              isPointsAutoSynced={!prodPointsManualOverride && (parseFloat(String(prodCostUSD)) || 0) > 0}
+              syncedCostUSD={parseFloat(String(prodCostUSD)) || 0}
+              onResetPointsAutoSync={() => {
+                setProdPointsManualOverride(false);
+                setProdPointsCost(prodCostUSD !== '' && prodCostUSD !== undefined ? prodCostUSD : '');
+              }}
             />
 
 
@@ -4112,7 +4221,12 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                           value={prodCostUSD}
                           onChange={e => {
                             const val = e.target.value.replace(/,/g, '.');
-                            if (val === '' || /^\d*\.?\d*$/.test(val)) setProdCostUSD(val);
+                            if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                              setProdCostUSD(val);
+                              if (!prodPointsManualOverride) {
+                                setProdPointsCost(val);
+                              }
+                            }
                           }}
                           onFocus={e => { if (e.target.value === '0') e.target.select(); }}
                           placeholder="0.00"
@@ -4958,6 +5072,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
           onDeleted={() => loadData()}
         />
       )}
+
+      <BulkPricingWalletModal
+        isOpen={!!bulkEditScope}
+        onClose={() => setBulkEditScope(null)}
+        scope={bulkEditScope}
+        games={games}
+        jkrWallets={jkrWallets}
+        treeLabel={isFirstShippingTab ? 'شجرة منتجات أول شحنة' : 'شجرة المنتجات الأساسية'}
+        onApply={handleApplyBulkPricingWallet}
+      />
     </div>
   );
 };
@@ -5249,9 +5373,9 @@ const ProductCard: React.FC<ProductCardProps> = ({
         <span>
           الكمية: {product.availableQuantity !== undefined && product.availableQuantity !== null ? `${product.availableQuantity} متبقي` : 'غير محدود ♾️'}
         </span>
-        {product.pointsCostPerUnit ? (
+        {resolveProductPointsCost(product) > 0 ? (
           <span className="text-orange-500 font-bold">
-            {product.pointsCostPerUnit} نقطة
+            {resolveProductPointsCost(product)} نقطة
           </span>
         ) : null}
       </div>

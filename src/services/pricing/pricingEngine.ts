@@ -15,6 +15,7 @@ import { TicketItem } from '../../types/customer.types';
 import { db } from '../../database/db';
 import { eventBus, SYSTEM_EVENTS } from '../eventBus';
 import { JKRWalletEngine } from '../financial/jkrWalletEngine';
+import { computeCentralPricingBreakdown, resolveProductPointsCost } from './calculateSellingPricePure';
 
 const PRICING_CONFIG_KEY = 'nzm_jkr_central_pricing_config_v3';
 const PRICING_AUDIT_LOG_KEY = 'nzm_jkr_pricing_audit_logs';
@@ -236,11 +237,17 @@ export class PricingEngine {
     let productReservePercent: number | undefined = undefined;
     let productDevelopmentPercent: number | undefined = undefined;
 
+    if (input.overrideGame) {
+      if (input.overrideGame.cashbackEnabled === false) productCashbackEnabled = false;
+      if (input.overrideGame.referralEnabled === false) productReferralEnabled = false;
+    }
     if (input.gameId) {
       const g = db.getGameTree().find(item => item.id === input.gameId) || db.getFirstShippingGameTree().find(item => item.id === input.gameId);
       if (g) {
-        if (g.cashbackEnabled === false) productCashbackEnabled = false;
-        if (g.referralEnabled === false) productReferralEnabled = false;
+        if (!input.overrideGame) {
+          if (g.cashbackEnabled === false) productCashbackEnabled = false;
+          if (g.referralEnabled === false) productReferralEnabled = false;
+        }
         if (input.productId) {
           const p = (g.products || []).find(prod => prod.id === input.productId);
           if (p?.cashbackPercent !== undefined && p.cashbackPercent >= 0) {
@@ -291,91 +298,19 @@ export class PricingEngine {
       ? input.customOffersPercent
       : (config.offersPercent ?? 0);
 
-    // If value is 0, it contributes exactly 0 to the benefits ratio B
-    const cashbackP = cashbackPercentEffective > 0 ? (cashbackPercentEffective / 100) : 0;
-    const referralP = referralPercentEffective > 0 ? (referralPercentEffective / 100) : 0;
-    const reserveP = reservePercentEffective > 0 ? (reservePercentEffective / 100) : 0;
-    const devP = developmentPercentEffective > 0 ? (developmentPercentEffective / 100) : 0;
-    const offersP = offersPercentEffective > 0 ? (offersPercentEffective / 100) : 0;
-    const totalBP = cashbackP + referralP + reserveP + devP + offersP; // B in decimal
-
-    const pDecimal = profitMarginPercent / 100; // P in decimal
-
-    // Step 5: Execute Pricing Formula (Executed strictly ONCE)
-    // 1st: C = costUSD * rateUSD_EGP
-    // 2nd: Markup = C * (1 + P)
-    // 3rd: + F
-    // 4th: Divide by (1 - B)
-    // Protection: Cap totalBP to max 40% (0.40) to guarantee denominator >= 0.60, preventing accidental doubling (x2)
-    const safeTotalBP = Math.min(0.40, Math.max(0, totalBP));
-    const numerator = costEGP * (1 + pDecimal) + fixedCostPerOrderEGP;
-    const denominator = Math.max(0.60, 1 - safeTotalBP);
-    const rawS = numerator / denominator;
-
-    const finalSellingPriceEGP = Math.round(rawS);
-    const finalSellingPriceUSD = Math.round((finalSellingPriceEGP / config.rateUSD_EGP) * 100) / 100;
-
-    // Price Component Breakdown
-    const targetMarkupEGP = Math.round(costEGP * pDecimal * 100) / 100;
-    const cashbackAmountEGP = Math.round(finalSellingPriceEGP * cashbackP * 100) / 100;
-    const referralAmountEGP = Math.round(finalSellingPriceEGP * referralP * 100) / 100;
-    const reserveAmountEGP = Math.round(finalSellingPriceEGP * reserveP * 100) / 100;
-    const developmentAmountEGP = Math.round(finalSellingPriceEGP * devP * 100) / 100;
-    const offersAmountEGP = Math.round(finalSellingPriceEGP * offersP * 100) / 100;
-    const totalDeductionsEGP = Math.round(
-      (cashbackAmountEGP + referralAmountEGP + reserveAmountEGP + developmentAmountEGP + offersAmountEGP) * 100
-    ) / 100;
-
-    // Company target profit
-    const netRealizedCompanyProfitEGP = Math.round(
-      (finalSellingPriceEGP - costEGP - fixedCostPerOrderEGP - totalDeductionsEGP) * 100
-    ) / 100;
-    const netProfitMarginPercent =
-      finalSellingPriceEGP > 0
-        ? Math.round((netRealizedCompanyProfitEGP / finalSellingPriceEGP) * 1000) / 10
-        : 0;
-
-    // First order cost
-    const firstOrderCostPriceEGP = Math.round(costEGP);
-
-    // Balance check
-    const distributedSum = costEGP + fixedCostPerOrderEGP + totalDeductionsEGP + netRealizedCompanyProfitEGP;
-    const isBalancedZeroLeakage = Math.abs(distributedSum - finalSellingPriceEGP) < 1.0;
-
-    // Wholesale dealer pricing
-    const dealerMargin = input.dealerProfitMarginPercent !== undefined ? input.dealerProfitMarginPercent : 3.5;
-    const dealerPDecimal = dealerMargin / 100;
-    const dealerNumerator = costEGP * (1 + dealerPDecimal) + (fixedCostPerOrderEGP * 0.5);
-    const dealerDenominator = Math.max(0.01, 1 - (cashbackP * 0.5 + referralP * 0.5));
-    const dealerPriceEGP = Math.round(dealerNumerator / dealerDenominator);
-
-    return {
-      costUSD: Math.round(costUSD * 10000) / 10000,
-      costEGP: Math.round(costEGP * 100) / 100,
-      usdRateUsed: config.rateUSD_EGP,
+    return computeCentralPricingBreakdown({
+      costUSD,
+      costEGP,
       profitMarginPercent,
-      targetMarkupEGP,
       fixedCostPerOrderEGP,
-      benefitsPercentTotal: Math.round(totalBP * 1000) / 10,
-      cashbackPercent: cashbackPercentEffective,
-      cashbackAmountEGP,
-      referralPercent: referralPercentEffective,
-      referralAmountEGP,
-      reservePercent: reservePercentEffective,
-      reserveAmountEGP,
-      developmentPercent: developmentPercentEffective,
-      developmentAmountEGP,
-      offersPercent: config.offersPercent,
-      offersAmountEGP,
-      totalDeductionsEGP,
-      finalSellingPriceEGP,
-      dealerPriceEGP,
-      finalSellingPriceUSD,
-      firstOrderCostPriceEGP,
-      netRealizedCompanyProfitEGP,
-      netProfitMarginPercent,
-      isBalancedZeroLeakage
-    };
+      cashbackPercentEffective,
+      referralPercentEffective,
+      reservePercentEffective,
+      developmentPercentEffective,
+      offersPercentEffective,
+      dealerProfitMarginPercent: input.dealerProfitMarginPercent,
+      config,
+    });
   }
 
   /**
@@ -450,7 +385,7 @@ export class PricingEngine {
         gamesList.forEach(game => {
           (game.products || []).forEach(prod => {
             let effectiveCostUSD = prod.costUSD || 0;
-            const pts = prod.pointsCostPerUnit || 0;
+            const pts = resolveProductPointsCost(prod);
             if (effectiveCostUSD <= 0 && pts > 0) {
               const evalRes = JKRWalletEngine.evaluateProductWalletAvailability(prod, 1);
               const targetWalletId = evalRes.selectedWallet?.id || prod.primaryWalletId || (Array.isArray(prod.walletSources) && prod.walletSources.find((s: any) => s.priority === 1)?.walletId) || prod.walletTypeId;
@@ -475,6 +410,9 @@ export class PricingEngine {
               // Only update cost price from USD if effectiveCostUSD is positive and no manual EGP cost is set
               if (effectiveCostUSD > 0) {
                 prod.costUSD = effectiveCostUSD;
+                if (!prod.pointsCostManualOverride) {
+                  prod.pointsCostPerUnit = effectiveCostUSD;
+                }
                 if (!prod.costPriceEGP || prod.costPriceEGP <= 0) {
                   prod.costPriceEGP = Math.round(effectiveCostUSD * activeConfig.rateUSD_EGP * 100) / 100;
                 }
@@ -501,6 +439,9 @@ export class PricingEngine {
             prod.calculatedPriceEGP = breakdown.finalSellingPriceEGP;
             prod.costPriceEGP = breakdown.costEGP;
             prod.costUSD = breakdown.costUSD;
+            if (!prod.pointsCostManualOverride && breakdown.costUSD > 0) {
+              prod.pointsCostPerUnit = breakdown.costUSD;
+            }
             prod.dealerPriceEGP = prod.dealerCustomSellingPriceEGP || breakdown.dealerPriceEGP;
             prod.firstOrderCostPriceEGP = breakdown.firstOrderCostPriceEGP;
             if (prod.fixedCostPerOrder === undefined) {
@@ -616,7 +557,7 @@ export class PricingEngine {
     }
 
     const activeConfig = this.getConfig();
-    const pts = prod.pointsCostPerUnit || 0;
+    const pts = resolveProductPointsCost(prod);
     const itmQty = qty;
     const evalRes = pts > 0 ? JKRWalletEngine.evaluateProductWalletAvailability(prod, itmQty) : null;
     const walletId = evalRes?.selectedWallet?.id || prod.primaryWalletId || (Array.isArray(prod.walletSources) && prod.walletSources.find((s: any) => s.priority === 1)?.walletId) || prod.walletTypeId || item.walletTypeId;

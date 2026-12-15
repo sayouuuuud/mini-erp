@@ -10,9 +10,13 @@ interface JKRProductWalletPrioritySelectProps {
   onPrimaryWalletChange: (id: string) => void;
   alternativeWalletIds: string[];
   onAlternativeWalletsChange: (ids: string[]) => void;
-  pointsCostPerUnit: number | string;
-  onPointsCostChange: (points: number | string) => void;
+  pointsCostPerUnit?: number | string;
+  onPointsCostChange?: (points: number | string) => void;
   onApplyCalculatedCostUSD?: (usd: number) => void;
+  hidePointsInput?: boolean;
+  isPointsAutoSynced?: boolean;
+  syncedCostUSD?: number;
+  onResetPointsAutoSync?: () => void;
 }
 
 export const JKRProductWalletPrioritySelect: React.FC<JKRProductWalletPrioritySelectProps> = ({
@@ -21,9 +25,13 @@ export const JKRProductWalletPrioritySelect: React.FC<JKRProductWalletPrioritySe
   onPrimaryWalletChange,
   alternativeWalletIds,
   onAlternativeWalletsChange,
-  pointsCostPerUnit,
-  onPointsCostChange,
-  onApplyCalculatedCostUSD
+  pointsCostPerUnit = '',
+  onPointsCostChange = () => {},
+  onApplyCalculatedCostUSD,
+  hidePointsInput = false,
+  isPointsAutoSynced = false,
+  syncedCostUSD,
+  onResetPointsAutoSync,
 }) => {
   // Local string state to handle natural decimal typing (e.g. "2.", "2.2")
   // and backspacing without stubborn zero reverting.
@@ -127,49 +135,72 @@ export const JKRProductWalletPrioritySelect: React.FC<JKRProductWalletPrioritySe
         </span>
       </div>
 
-      {/* Points Per Unit Input */}
-      <div>
-        <div className="flex items-center justify-between mb-1">
-          <label className="block font-bold text-zinc-800 dark:text-zinc-200">
-            تكلفة النقاط للباقة / الوحدة (Points Required Per Unit) *
-          </label>
-          {pointUSD > 0 && (
-            <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-lg border border-emerald-500/20">
-              سعر النقطة بالمحفظة: ${pointUSD.toFixed(4)}
-            </span>
-          )}
+      {/* Points Per Unit Input (or Auto-Sync Info in Bulk Mode) */}
+      {hidePointsInput ? (
+        <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold">
+          تكلفة النقاط لكل منتج ستُقرأ وتُحدَّث تلقائيًا من تكلفته الحالية بالدولار دون إدخال يدوي.
         </div>
-        <div className="relative">
-          <input
-            type="text"
-            inputMode="decimal"
-            value={pointsText}
-            onChange={handlePointsChange}
-            onFocus={handlePointsFocus}
-            placeholder="0.00 (مثال: 0.5 أو 86.5)"
-            className="w-full rounded-xl bg-white dark:bg-[#18181B] border border-orange-500/40 p-2.5 pl-14 text-zinc-900 dark:text-zinc-100 outline-none font-mono font-black text-sm text-orange-500 focus:border-orange-500"
-          />
-          <span className="absolute left-3 top-2.5 text-zinc-400 font-bold text-xs">نقطة</span>
-        </div>
-        <div className="flex items-center justify-between mt-1 text-[10px] text-zinc-400">
-          <span>عدد النقاط التي سيتم خصمها من المحفظة الفعلية المختارة وفق الـ FIFO عند إتمام التذكرة.</span>
-          {parsedPts > 0 && calculatedUSD > 0 && (
-            <div className="flex items-center gap-1.5 font-mono font-bold text-orange-500">
-              <span>= ${calculatedUSD} USD {calculatedEGP > 0 ? `(${calculatedEGP.toFixed(2)} ج)` : ''}</span>
-              {onApplyCalculatedCostUSD && (
-                <button
-                  type="button"
-                  onClick={() => onApplyCalculatedCostUSD(calculatedUSD)}
-                  className="px-2 py-0.5 rounded-lg bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 text-[10px] font-sans font-bold transition-colors cursor-pointer border border-orange-500/20"
-                  title="تطبيق هذه القيمة كتكلفة بالدولار للمنتج"
-                >
-                  اعتماد كـ تكلفة USD
-                </button>
+      ) : (
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <label className="block font-bold text-zinc-800 dark:text-zinc-200">
+              تكلفة النقاط للباقة / الوحدة (Points Required Per Unit) *
+            </label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isPointsAutoSynced ? (
+                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-lg border border-emerald-500/20">
+                  متزامن تلقائيًا مع التكلفة بالدولار
+                </span>
+              ) : (
+                onResetPointsAutoSync && syncedCostUSD !== undefined && syncedCostUSD > 0 && (
+                  <button
+                    type="button"
+                    onClick={onResetPointsAutoSync}
+                    className="text-[10px] font-bold text-orange-600 dark:text-orange-400 bg-orange-500/10 hover:bg-orange-500/20 px-2 py-0.5 rounded-lg border border-orange-500/20 cursor-pointer"
+                  >
+                    إعادة المزامنة مع الدولار (${syncedCostUSD})
+                  </button>
+                )
+              )}
+              {pointUSD > 0 && (
+                <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-lg border border-emerald-500/20">
+                  سعر النقطة بالمحفظة: ${pointUSD.toFixed(4)}
+                </span>
               )}
             </div>
-          )}
+          </div>
+          <div className="relative">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={pointsText}
+              onChange={handlePointsChange}
+              onFocus={handlePointsFocus}
+              placeholder="0.00 (مثال: 0.5 أو 86.5)"
+              className="w-full rounded-xl bg-white dark:bg-[#18181B] border border-orange-500/40 p-2.5 pl-14 text-zinc-900 dark:text-zinc-100 outline-none font-mono font-black text-sm text-orange-500 focus:border-orange-500"
+            />
+            <span className="absolute left-3 top-2.5 text-zinc-400 font-bold text-xs">نقطة</span>
+          </div>
+          <div className="flex items-center justify-between mt-1 text-[10px] text-zinc-400">
+            <span>عدد النقاط التي سيتم خصمها من المحفظة الفعلية المختارة وفق الـ FIFO عند إتمام التذكرة.</span>
+            {parsedPts > 0 && calculatedUSD > 0 && (
+              <div className="flex items-center gap-1.5 font-mono font-bold text-orange-500">
+                <span>= ${calculatedUSD} USD {calculatedEGP > 0 ? `(${calculatedEGP.toFixed(2)} ج)` : ''}</span>
+                {onApplyCalculatedCostUSD && (
+                  <button
+                    type="button"
+                    onClick={() => onApplyCalculatedCostUSD(calculatedUSD)}
+                    className="px-2 py-0.5 rounded-lg bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 text-[10px] font-sans font-bold transition-colors cursor-pointer border border-orange-500/20"
+                    title="تطبيق هذه القيمة كتكلفة بالدولار للمنتج"
+                  >
+                    اعتماد كـ تكلفة USD
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Primary Wallet Selection (Priority 1) */}
       <div className="p-3 rounded-xl bg-white dark:bg-[#18181B] border border-orange-500/30 space-y-1.5 shadow-xs">

@@ -44,6 +44,7 @@ export interface GameProduct {
   sku: string;
   costUSD: number; // تكلفة المنتج بالدولار
   pointsCostPerUnit?: number; // تكلفة الوحدة بالنقاط
+  pointsCostManualOverride?: boolean; // تخطي التزامن التلقائي لنقاط الوحدة عند التعديل اليدوي الاستثنائي
   fixedCostPerOrder: number; // التكلفة الثابتة للتشغيل F
   reservePercent?: number; // نسبة الاحتياطي المخصصة للباقة % (تتجاوز النظام إن وُجدت)
   developmentPercent?: number; // نسبة صندوق التطوير المخصصة للباقة % (تتجاوز النظام إن وُجدت)

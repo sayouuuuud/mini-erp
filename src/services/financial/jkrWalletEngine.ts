@@ -17,6 +17,7 @@ import {
 import { GameProduct } from '../../types/topup.types';
 import { eventBus, SYSTEM_EVENTS } from '../eventBus';
 import { db } from '../../database/db';
+import { resolveProductPointsCost } from '../pricing/calculateSellingPricePure';
 
 const STORAGE_KEYS = {
   WALLETS: 'jkr_wallets_v2',
@@ -1420,7 +1421,7 @@ export class JKRWalletEngine {
     reason?: string;
     pointsNeeded: number;
   } {
-    const pointsPerUnit = product.pointsCostPerUnit || 0;
+    const pointsPerUnit = resolveProductPointsCost(product);
     const pointsNeeded = pointsPerUnit * quantity;
 
     // If product doesn't use points or has zero point cost, product is available if active
@@ -1931,7 +1932,7 @@ export class JKRWalletEngine {
     const snapshot: TicketWalletSnapshot = {
       actualWalletId: wallet.id,
       actualWalletName: wallet.name,
-      pointsRequiredPerUnit: product.pointsCostPerUnit || 0,
+      pointsRequiredPerUnit: resolveProductPointsCost(product),
       totalPointsConsumed: pointsNeeded,
       actualCostEGP: totalCostEGP,
       actualCostUSD: totalCostUSD,
@@ -2749,7 +2750,7 @@ export class JKRWalletEngine {
                 groupName: prod.groupName,
                 isPrimary: isPrimary && !isAlternative,
                 priority: isPrimary && !isAlternative ? 1 : altPriority,
-                pointsCostPerUnit: prod.pointsCostPerUnit || 0,
+                pointsCostPerUnit: resolveProductPointsCost(prod),
                 calculatedPriceEGP: prod.calculatedPriceEGP || 0,
                 dealerPriceEGP: prod.dealerPriceEGP || prod.calculatedPriceEGP || 0,
                 isActive: prod.isActive !== false,
