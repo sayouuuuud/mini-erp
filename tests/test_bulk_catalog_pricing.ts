@@ -9,7 +9,7 @@ import {
 import { resolveProductPointsCost } from '../src/services/pricing/calculateSellingPricePure';
 import type { PricingConfig } from '../src/types/pricing.types';
 import type { GameProduct, GameTreeItem } from '../src/types/topup.types';
-import { buildErpCatalog } from '../server/erp-catalog.mjs';
+import { buildErpCatalog, canonicalJson, createErpCatalogWriter } from '../server/erp-catalog.mjs';
 
 const baseConfig: PricingConfig = {
   id: 'cfg_pricing_v3',
@@ -402,4 +402,113 @@ test('Exclusion list & atomic B% >= 80% rejection & server erp-catalog pointsCos
   assert.equal(builtAfter.products[0].pointsCostPerUnit, 14.5);
   assert.equal(builtAfter.products[1].costUSD, 6.25);
   assert.equal(builtAfter.products[1].pointsCostPerUnit, 99);
+});
+
+test('erp-catalog avoids phantom JSONB key-order / fetchedAt writes and CAS retry preserves concurrent admin edits', async () => {
+  // 1. Key-order-insensitive canonicalJson & no churn when only fetchedAt changes
+  assert.equal(
+    canonicalJson({ url: '/a.webp', sourceId: 's1' }),
+    canonicalJson({ sourceId: 's1', url: '/a.webp' }),
+  );
+
+  const initialTree = buildErpCatalog(
+    [],
+    [
+      {
+        id: 'grp_no_churn',
+        name: 'Pack 100',
+        game: 'Marvel Rivals',
+        placement: { gameId: 'supplier_mr', gameName: 'Marvel Rivals', sectionId: 'supplier_sec_mr', sectionName: 'شحن الألعاب' },
+        best: { sourceId: 's1', externalId: 'e1', sourceName: 'g2bulk', usdPrice: 1.0, fetchedAt: '2026-12-16T01:00:00Z' },
+        offers: [{ sourceId: 's1', game: 'Marvel Rivals', cachedGameImage: '/supplier-media/' + 'a'.repeat(64) + '.webp' }],
+      },
+    ],
+    baseConfig,
+    [],
+    '2026-12-16T01:00:00Z',
+  );
+  // Simulate Postgres JSONB reordering supplierImage keys (url before sourceId)
+  const dbShapedTree = structuredClone(initialTree);
+  dbShapedTree[0].supplierImage = {
+    url: initialTree[0].supplierImage.url,
+    sourceId: initialTree[0].supplierImage.sourceId,
+  };
+  const nextSamePrice = buildErpCatalog(
+    dbShapedTree,
+    [
+      {
+        id: 'grp_no_churn',
+        name: 'Pack 100',
+        game: 'Marvel Rivals',
+        placement: { gameId: 'supplier_mr', gameName: 'Marvel Rivals', sectionId: 'supplier_sec_mr', sectionName: 'شحن الألعاب' },
+        best: { sourceId: 's1', externalId: 'e1', sourceName: 'g2bulk', usdPrice: 1.0, fetchedAt: '2026-12-16T01:05:00Z' },
+        offers: [{ sourceId: 's1', game: 'Marvel Rivals', cachedGameImage: '/supplier-media/' + 'a'.repeat(64) + '.webp' }],
+      },
+    ],
+    baseConfig,
+    [],
+    '2026-12-16T01:05:00Z',
+  );
+  assert.equal(canonicalJson(nextSamePrice), canonicalJson(dbShapedTree));
+
+  // 2. CAS fallback detects concurrent admin bulk edit and retries instead of overwriting it
+  let storedTree = structuredClone(dbShapedTree);
+  let storedUpdatedAt = '2026-12-16T01:00:00.000+00:00';
+  let readCount = 0;
+  let patchAttempts = 0;
+
+  const writer = createErpCatalogWriter({
+    url: 'https://erp.example',
+    key: 'service-key',
+    catalog: {
+      catalog: () => [
+        {
+          id: 'grp_no_churn',
+          name: 'Pack 100',
+          game: 'Marvel Rivals',
+          placement: { gameId: 'supplier_mr', gameName: 'Marvel Rivals', sectionId: 'supplier_sec_mr', sectionName: 'شحن الألعاب' },
+          best: { sourceId: 's1', externalId: 'e1', sourceName: 'g2bulk', usdPrice: 2.0, fetchedAt: '2026-12-16T01:10:00Z' },
+          offers: [],
+        },
+      ],
+    },
+    fetcher: async (urlStr: string, opts?: any) => {
+      if (urlStr.includes('system_kv?select=')) {
+        readCount++;
+        return Response.json([
+          { key: 'games_tree', value: structuredClone(storedTree), updated_at: storedUpdatedAt },
+          { key: 'nzm_jkr_games_tree', value: structuredClone(storedTree), updated_at: storedUpdatedAt },
+          { key: 'nzm_jkr_exchange_rate', value: { rateUSD_EGP: 50, fixedCostPerOrderEGP: 5 } },
+          { key: 'nzm_jkr_central_pricing_config_v3', value: baseConfig },
+        ]);
+      }
+      if (urlStr.includes('rpc/erp_supplier_catalog_commit')) {
+        return new Response(JSON.stringify({ message: 'invalid_supplier_catalog_group' }), { status: 400 });
+      }
+      if (opts?.method === 'PATCH' && urlStr.includes('key=eq.nzm_jkr_games_tree')) {
+        patchAttempts++;
+        if (patchAttempts === 1) {
+          // Simulate admin saving a bulk margin (25%) while server sync was in flight!
+          storedTree[0].products[0].profitMarginPercent = 25;
+          storedTree[0].products[0].companyNetMarginPercent = 25;
+          storedUpdatedAt = '2026-12-16T01:10:01.000+00:00';
+          return Response.json([]); // 0 rows matched old updated_at -> conflict!
+        }
+        assert.ok(urlStr.includes(encodeURIComponent(storedUpdatedAt)));
+        const body = JSON.parse(opts.body);
+        storedTree = body.value;
+        storedUpdatedAt = body.updated_at;
+        return Response.json([{ key: 'nzm_jkr_games_tree', updated_at: storedUpdatedAt }]);
+      }
+      return Response.json({ ok: true });
+    },
+  });
+
+  await writer.sync();
+  assert.equal(readCount, 2);
+  assert.equal(patchAttempts, 2);
+  // Admin's 25% margin MUST be preserved AND supplier's new $2.00 cost merged on top!
+  assert.equal(storedTree[0].products[0].profitMarginPercent, 25);
+  assert.equal(storedTree[0].products[0].costUSD, 2.0);
+  assert.equal(storedTree[0].products[0].pointsCostPerUnit, 2.0);
 });

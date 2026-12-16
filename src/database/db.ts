@@ -9233,6 +9233,22 @@ class LocalDatabase {
     return updated;
   }
 
+  public isCloudHydrated(): boolean {
+    return supabaseStorage.isStorageHydrated();
+  }
+
+  public clearCloudSyncFailure(): void {
+    supabaseStorage.clearSyncFailure();
+  }
+
+  public async refreshCloudKvKey(key: string): Promise<any> {
+    return supabaseStorage.refreshKvKey(key);
+  }
+
+  public async flushCloudSync(): Promise<void> {
+    return supabaseStorage.flush();
+  }
+
   public getGameTree(): GameTreeItem[] {
     return this.getItem<GameTreeItem[]>(STORAGE_KEYS.GAMES_TREE, initialGamesTree);
   }

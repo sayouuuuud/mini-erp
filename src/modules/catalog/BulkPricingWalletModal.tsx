@@ -29,7 +29,7 @@ interface BulkPricingWalletModalProps {
   games: GameTreeItem[];
   jkrWallets: JKRWallet[];
   treeLabel: string;
-  onApply: (scope: BulkScope, patch: BulkCatalogPatch) => void;
+  onApply: (scope: BulkScope, patch: BulkCatalogPatch) => Promise<void> | void;
 }
 
 const parseOptionalNumber = (raw: string): number | undefined => {
@@ -71,6 +71,7 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
 
   const [error, setError] = useState('');
   const [needsConfirm, setNeedsConfirm] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -93,6 +94,7 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
     setSkipManualPricingProducts(true);
     setError('');
     setNeedsConfirm(false);
+    setIsSubmitting(false);
   }, [isOpen, scope]);
 
   const scopeHeader = useMemo(() => {
@@ -204,8 +206,9 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
     skipManualPricingProducts,
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError('');
     if (!applyWallets && !applyBenefits && !applyPricing) {
       setError('فعّل قسمًا واحدًا على الأقل (ربط المحافظ أو مزايا العميل أو نسب التسعير).');
@@ -241,11 +244,14 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
       return;
     }
 
+    setIsSubmitting(true);
     try {
-      onApply(scope, buildPatch());
+      await onApply(scope, buildPatch());
     } catch (err) {
       setNeedsConfirm(false);
       setError(err instanceof Error ? err.message : 'تعذر تطبيق التعديلات الجماعية.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -661,11 +667,20 @@ export const BulkPricingWalletModal: React.FC<BulkPricingWalletModalProps> = ({
         )}
 
         <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-gray-100 dark:border-[#27272A]">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
             إلغاء
           </Button>
-          <Button type="submit" variant="primary" disabled={impact.affectedProductsCount === 0}>
-            {needsConfirm ? 'تأكيد التطبيق الآن' : 'حفظ وتطبيق التعديل الجماعي'}
+          <Button
+            type="submit"
+            variant="primary"
+            loading={isSubmitting}
+            disabled={isSubmitting || impact.affectedProductsCount === 0}
+          >
+            {isSubmitting
+              ? 'جاري الحفظ وتأكيد قاعدة البيانات...'
+              : needsConfirm
+                ? 'تأكيد التطبيق الآن'
+                : 'حفظ وتطبيق التعديل الجماعي'}
           </Button>
         </div>
       </form>

@@ -186,6 +186,15 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name' | 'most_sold'>('newest');
 
   // Collapse / Expand Persistence via LocalStorage
+  const [hasStoredCollapsePref] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sys_catalog_collapsed_games') !== null;
+    } catch {
+      return false;
+    }
+  });
+  const [autoCollapsedInitial, setAutoCollapsedInitial] = useState(false);
+
   const [collapsedGames, setCollapsedGames] = useState<Set<string>>(() => {
     try {
       const saved = localStorage.getItem('sys_catalog_collapsed_games');
@@ -216,6 +225,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(new Set());
 
   // Save collapsed state to LocalStorage
+  useEffect(() => {
+    if (!hasStoredCollapsePref && !autoCollapsedInitial && games.length > 8) {
+      setAutoCollapsedInitial(true);
+      // Keep only the first game expanded on large catalogs so the browser doesn't render 900+ product cards at once
+      setCollapsedGames(new Set(games.slice(1).map(g => g.id)));
+    }
+  }, [games, hasStoredCollapsePref, autoCollapsedInitial]);
+
   useEffect(() => {
     try {
       localStorage.setItem('sys_catalog_collapsed_games', JSON.stringify(Array.from(collapsedGames)));
@@ -1796,7 +1813,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     setIsProductModalOpen(true);
   };
 
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prodName.trim()) {
       showToast('error', 'الاسم مطلوب', 'يرجى إدخال اسم المنتج');
@@ -1856,91 +1873,162 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     }
 
     const qtyNumber = prodAvailableQuantity.trim() !== '' ? parseFloat(prodAvailableQuantity.trim()) : undefined;
+    const targetTreeKey = isFirstShippingTab ? 'nzm_jkr_first_shipping_game_tree' : 'nzm_jkr_games_tree';
 
-    // Preserve supplier identity and state, including updates received while the form was open.
-    const storedGames = isFirstShippingTab ? db.getFirstShippingGameTree() : db.getGameTree();
-    const originalProduct = editingProductId
-      ? storedGames.flatMap(game => game.products || []).find(product => product.id === editingProductId)
-      : undefined;
-    const prodItem: GameProduct = {
-      ...originalProduct,
-      id: editingProductId || (isFirstShippingTab ? 'f_prod_' : 'prod_') + `${prodGameId}_${Date.now()}`,
-      gameId: prodGameId,
-      gameName: g?.name || 'لعبة',
-      sectionId: prodSectionId,
-      sectionName: sec?.name || 'عام',
-      sectionPath: sec ? (sec.parentId ? `${g?.sections.find(s => s.id === sec.parentId)?.name || ''} > ${sec.name}` : sec.name) : 'عام',
-      groupId: prodGroupId || undefined,
-      groupName: grp?.name || undefined,
-      name: prodName.trim(),
-      sku: prodSku || `SKU-${Date.now().toString().slice(-4)}`,
-      description: prodDescription.trim() || undefined,
-      image: prodImage.trim() || undefined,
-      primaryWalletId: prodPrimaryWalletId || undefined,
-      walletTypeId: prodPrimaryWalletId || 'default',
-      alternativeWalletIds: prodAlternativeWalletIds.filter(id => id && id !== prodPrimaryWalletId),
-      walletSources: [
-        ...(prodPrimaryWalletId ? [{ walletId: prodPrimaryWalletId, priority: 1 }] : []),
-        ...prodAlternativeWalletIds.filter(id => id && id !== prodPrimaryWalletId).map((id, index) => ({ walletId: id, priority: index + 2 }))
-      ],
-      alternativeWallets: prodAlternativeWalletIds.filter(id => id && id !== prodPrimaryWalletId).map((id, index) => ({ walletId: id, priority: index + 2 })),
-      pointsCostPerUnit: prodPointsManualOverride
-        ? (typeof prodPointsCost === 'number' ? prodPointsCost : (parseFloat(String(prodPointsCost)) || 0))
-        : (resolvedCostUSD > 0 ? resolvedCostUSD : (typeof prodPointsCost === 'number' ? prodPointsCost : (parseFloat(String(prodPointsCost)) || 0))),
-      pointsCostManualOverride: prodPointsManualOverride || undefined,
-      costUSD: resolvedCostUSD,
-      costPriceEGP: calculatedCostEGP && calculatedCostEGP > 0 ? calculatedCostEGP : undefined,
-      fixedCostPerOrder: typeof prodFixedCost === 'number' ? prodFixedCost : (parseFloat(String(prodFixedCost)) || 0),
-      reservePercent: typeof prodReservePercent === 'number' ? prodReservePercent : (parseFloat(String(prodReservePercent)) || 0),
-      developmentPercent: typeof prodDevelopmentPercent === 'number' ? prodDevelopmentPercent : (parseFloat(String(prodDevelopmentPercent)) || 0),
-      profitMarginPercent: typeof prodProfitMarginPercent === 'number' ? prodProfitMarginPercent : (parseFloat(String(prodProfitMarginPercent)) || 0),
-      partnerCommissionPercent: typeof prodReferralPercent === 'number' ? prodReferralPercent : (parseFloat(String(prodReferralPercent)) || 0),
-      cashbackPercent: typeof prodCashbackPercent === 'number' ? prodCashbackPercent : (parseFloat(String(prodCashbackPercent)) || 0),
-      isCashbackEnabled: prodIsCashbackEnabled,
-      isReferralEnabled: prodIsReferralEnabled,
-      companyNetMarginPercent: typeof prodProfitMarginPercent === 'number' ? prodProfitMarginPercent : (parseFloat(String(prodProfitMarginPercent)) || 0),
-      minProfitMarginEGP: prodMinProfitEGP || undefined,
-      availableQuantity: qtyNumber,
-      autoPricingEnabled: prodAutoPricing,
-      useCustomPricing: !prodAutoPricing,
-      customSellingPriceEGP: !prodAutoPricing ? calculatedSellingPrice : undefined,
-      dealerPriceEGP: !prodAutoPricing ? manualDealerPrice : dealerSellingPrice,
-      dealerCustomSellingPriceEGP: !prodAutoPricing ? manualDealerPrice : undefined,
-      calculatedPriceEGP: calculatedSellingPrice,
-      firstOrderCostPriceEGP: firstOrderCost,
-      isActive: prodIsActive,
-      disabledReason: !prodIsActive ? (prodDisabledReason.trim() || 'غير متاح الآن') : undefined,
-      createdAt: editingProductId ? (games.flatMap(g => g.products || []).find(p => p.id === editingProductId)?.createdAt || new Date().toISOString()) : new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+    const buildAndWriteProduct = (): GameProduct => {
+      // Preserve supplier identity and state, including updates received while the form was open.
+      const storedGames = isFirstShippingTab ? db.getFirstShippingGameTree() : db.getGameTree();
+      const originalProduct = editingProductId
+        ? storedGames.flatMap(game => game.products || []).find(product => product.id === editingProductId)
+        : undefined;
+      const prodItem: GameProduct = {
+        ...originalProduct,
+        id: editingProductId || (isFirstShippingTab ? 'f_prod_' : 'prod_') + `${prodGameId}_${Date.now()}`,
+        gameId: prodGameId,
+        gameName: g?.name || 'لعبة',
+        sectionId: prodSectionId,
+        sectionName: sec?.name || 'عام',
+        sectionPath: sec ? (sec.parentId ? `${g?.sections.find(s => s.id === sec.parentId)?.name || ''} > ${sec.name}` : sec.name) : 'عام',
+        groupId: prodGroupId || undefined,
+        groupName: grp?.name || undefined,
+        name: prodName.trim(),
+        sku: prodSku || `SKU-${Date.now().toString().slice(-4)}`,
+        description: prodDescription.trim() || undefined,
+        image: prodImage.trim() || undefined,
+        primaryWalletId: prodPrimaryWalletId || undefined,
+        walletTypeId: prodPrimaryWalletId || 'default',
+        alternativeWalletIds: prodAlternativeWalletIds.filter(id => id && id !== prodPrimaryWalletId),
+        walletSources: [
+          ...(prodPrimaryWalletId ? [{ walletId: prodPrimaryWalletId, priority: 1 }] : []),
+          ...prodAlternativeWalletIds.filter(id => id && id !== prodPrimaryWalletId).map((id, index) => ({ walletId: id, priority: index + 2 }))
+        ],
+        alternativeWallets: prodAlternativeWalletIds.filter(id => id && id !== prodPrimaryWalletId).map((id, index) => ({ walletId: id, priority: index + 2 })),
+        pointsCostPerUnit: prodPointsManualOverride
+          ? (typeof prodPointsCost === 'number' ? prodPointsCost : (parseFloat(String(prodPointsCost)) || 0))
+          : (resolvedCostUSD > 0 ? resolvedCostUSD : (typeof prodPointsCost === 'number' ? prodPointsCost : (parseFloat(String(prodPointsCost)) || 0))),
+        pointsCostManualOverride: prodPointsManualOverride || undefined,
+        costUSD: resolvedCostUSD,
+        costPriceEGP: calculatedCostEGP && calculatedCostEGP > 0 ? calculatedCostEGP : undefined,
+        fixedCostPerOrder: typeof prodFixedCost === 'number' ? prodFixedCost : (parseFloat(String(prodFixedCost)) || 0),
+        reservePercent: typeof prodReservePercent === 'number' ? prodReservePercent : (parseFloat(String(prodReservePercent)) || 0),
+        developmentPercent: typeof prodDevelopmentPercent === 'number' ? prodDevelopmentPercent : (parseFloat(String(prodDevelopmentPercent)) || 0),
+        profitMarginPercent: typeof prodProfitMarginPercent === 'number' ? prodProfitMarginPercent : (parseFloat(String(prodProfitMarginPercent)) || 0),
+        partnerCommissionPercent: typeof prodReferralPercent === 'number' ? prodReferralPercent : (parseFloat(String(prodReferralPercent)) || 0),
+        cashbackPercent: typeof prodCashbackPercent === 'number' ? prodCashbackPercent : (parseFloat(String(prodCashbackPercent)) || 0),
+        isCashbackEnabled: prodIsCashbackEnabled,
+        isReferralEnabled: prodIsReferralEnabled,
+        companyNetMarginPercent: typeof prodProfitMarginPercent === 'number' ? prodProfitMarginPercent : (parseFloat(String(prodProfitMarginPercent)) || 0),
+        minProfitMarginEGP: prodMinProfitEGP || undefined,
+        availableQuantity: qtyNumber,
+        autoPricingEnabled: prodAutoPricing,
+        useCustomPricing: !prodAutoPricing,
+        customSellingPriceEGP: !prodAutoPricing ? calculatedSellingPrice : undefined,
+        dealerPriceEGP: !prodAutoPricing ? manualDealerPrice : dealerSellingPrice,
+        dealerCustomSellingPriceEGP: !prodAutoPricing ? manualDealerPrice : undefined,
+        calculatedPriceEGP: calculatedSellingPrice,
+        firstOrderCostPriceEGP: firstOrderCost,
+        isActive: prodIsActive,
+        disabledReason: !prodIsActive ? (prodDisabledReason.trim() || 'غير متاح الآن') : undefined,
+        createdAt: editingProductId ? (originalProduct?.createdAt || games.flatMap(gm => gm.products || []).find(p => p.id === editingProductId)?.createdAt || new Date().toISOString()) : new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      if (prodItem.supplierCatalogId && prodItem.supplierUnavailable) {
+        prodItem.supplierRestoreActive = prodIsActive;
+        prodItem.isActive = false;
+        if (prodIsActive) prodItem.disabledReason = SUPPLIER_UNAVAILABLE_REASON;
+      }
+
+      if (isFirstShippingTab) {
+        db.saveFirstShippingProduct(prodItem);
+      } else {
+        db.saveGameProduct(prodItem);
+      }
+      return prodItem;
     };
 
-    if (prodItem.supplierCatalogId && prodItem.supplierUnavailable) {
-      prodItem.supplierRestoreActive = prodIsActive;
-      prodItem.isActive = false;
-      if (prodIsActive) prodItem.disabledReason = SUPPLIER_UNAVAILABLE_REASON;
+    if (typeof db.isCloudHydrated !== 'function' || !db.isCloudHydrated()) {
+      const prodItem = buildAndWriteProduct();
+      showToast('success', editingProductId ? 'تم تعديل المنتج' : 'تمت إضافة المنتج', `تم حفظ المنتج "${prodItem.name}" بنجاح (${calculatedSellingPrice} ج)`);
+      setIsProductModalOpen(false);
+      loadData();
+      return;
     }
 
-    if (isFirstShippingTab) {
-      db.saveFirstShippingProduct(prodItem);
-    } else {
-      db.saveGameProduct(prodItem);
+    const saveOnce = async () => {
+      db.clearCloudSyncFailure?.();
+      try {
+        await db.refreshCloudKvKey?.(targetTreeKey);
+      } catch {
+        // Fallback to local cache if offline/mock
+      }
+      const prodItem = buildAndWriteProduct();
+      await db.flushCloudSync?.();
+      return prodItem;
+    };
+
+    try {
+      let prodItem: GameProduct;
+      try {
+        prodItem = await saveOnce();
+      } catch (firstErr) {
+        if (firstErr instanceof Error && firstErr.message.includes('تعارض')) {
+          prodItem = await saveOnce();
+        } else {
+          throw firstErr;
+        }
+      }
+      showToast('success', editingProductId ? 'تم تعديل المنتج' : 'تمت إضافة المنتج', `تم حفظ المنتج "${prodItem.name}" بنجاح (${calculatedSellingPrice} ج)`);
+      setIsProductModalOpen(false);
+      loadData();
+    } catch (err) {
+      showToast('error', 'تعذر حفظ المنتج', err instanceof Error ? err.message : 'حدث خطأ أثناء الحفظ');
+      loadData();
     }
-    showToast('success', editingProductId ? 'تم تعديل المنتج' : 'تمت إضافة المنتج', `تم حفظ المنتج "${prodItem.name}" بنجاح (${calculatedSellingPrice} ج)`);
-    setIsProductModalOpen(false);
-    loadData();
   };
 
-  const handleApplyBulkPricingWallet = (scope: BulkScope, patch: BulkCatalogPatch) => {
-    const latestTree = isFirstShippingTab ? db.getFirstShippingGameTree() : db.getGameTree();
-    const cfg = PricingEngine.getPricingConfig();
-    const result = applyBulkCatalogPatch(latestTree, scope, patch, cfg, (input, activeCfg) =>
-      PricingEngine.calculateSellingPrice(input, activeCfg)
-    );
-    if (isFirstShippingTab) {
-      db.setFirstShippingGamesTree(result.nextTree);
-    } else {
-      db.setGamesTree(result.nextTree);
+  const handleApplyBulkPricingWallet = async (scope: BulkScope, patch: BulkCatalogPatch) => {
+    const targetTreeKey = isFirstShippingTab ? 'nzm_jkr_first_shipping_game_tree' : 'nzm_jkr_games_tree';
+    const isCloud = typeof db.isCloudHydrated === 'function' && db.isCloudHydrated();
+
+    const runCommitAttempt = async () => {
+      if (isCloud) {
+        db.clearCloudSyncFailure?.();
+        try {
+          await db.refreshCloudKvKey?.(targetTreeKey);
+        } catch {
+          // Fallback to local cache if offline/mock
+        }
+      }
+      const latestTree = isFirstShippingTab ? db.getFirstShippingGameTree() : db.getGameTree();
+      const cfg = PricingEngine.getPricingConfig();
+      const result = applyBulkCatalogPatch(latestTree, scope, patch, cfg, (input, activeCfg) =>
+        PricingEngine.calculateSellingPrice(input, activeCfg)
+      );
+      if (isFirstShippingTab) {
+        db.setFirstShippingGamesTree(result.nextTree);
+      } else {
+        db.setGamesTree(result.nextTree);
+      }
+      if (isCloud) {
+        await db.flushCloudSync?.();
+      }
+      return result;
+    };
+
+    let result;
+    try {
+      result = await runCommitAttempt();
+    } catch (firstErr) {
+      if (firstErr instanceof Error && firstErr.message.includes('تعارض')) {
+        // Re-fetch authoritative tree and retry once cleanly
+        result = await runCommitAttempt();
+      } else {
+        loadData();
+        throw firstErr;
+      }
     }
+
     loadData();
     setBulkEditScope(null);
     const skipText = result.skippedManualPricingCount > 0
@@ -1948,7 +2036,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       : '';
     showToast(
       'success',
-      'تم تطبيق التعديل الجماعي بنجاح',
+      'تم تطبيق وحفظ التعديل الجماعي بنجاح',
       `تم تحديث ${result.updatedProductsCount} منتج عبر ${result.targetedGamesCount} لعبة${skipText}.`
     );
   };

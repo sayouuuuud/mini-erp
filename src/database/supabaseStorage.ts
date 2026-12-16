@@ -132,6 +132,44 @@ class SupabaseStorageAdapter {
     if (this.syncFailure) throw this.syncFailure;
   }
 
+  public clearSyncFailure(): void {
+    this.syncFailure = null;
+  }
+
+  /**
+   * Refresh a single system_kv key (both prefixed and unprefixed aliases) directly
+   * from Supabase without resetting the entire 52-table in-memory cache.
+   * Prevents stale optimistic-lock `before` snapshots on large KV trees (e.g. games_tree).
+   */
+  public async refreshKvKey(key: string): Promise<any> {
+    if (!this.isHydrated || typeof supabase.from !== 'function') return this.cache.get(key);
+    const cleanKey = key.replace(/^nzm_jkr_/, '');
+    const prefixedKey = `nzm_jkr_${cleanKey}`;
+    const scopedKeys = this.testScope
+      ? [`${this.testScope}:${cleanKey}`, `${this.testScope}:${prefixedKey}`]
+      : [cleanKey, prefixedKey];
+    const { data, error } = await supabase
+      .from('system_kv')
+      .select('key, value')
+      .in('key', scopedKeys);
+    if (error) throw error;
+    let latestValue: any = undefined;
+    for (const rawRow of data || []) {
+      const k = this.testScope ? String(rawRow.key).replace(`${this.testScope}:`, '') : String(rawRow.key);
+      this.kvRecords.set(k, JSON.stringify(rawRow.value));
+      this.cache.set(k, rawRow.value);
+      if (!k.startsWith('nzm_jkr_')) {
+        this.cache.set(`nzm_jkr_${k}`, rawRow.value);
+      } else {
+        this.cache.set(k.replace(/^nzm_jkr_/, ''), rawRow.value);
+      }
+      if (k === prefixedKey || latestValue === undefined) {
+        latestValue = rawRow.value;
+      }
+    }
+    return latestValue;
+  }
+
   private enqueueAtomicCommit(): void {
     this.atomicChain = this.atomicChain.then(async () => {
       if (!this.pendingValues.size) return;
@@ -592,6 +630,14 @@ class SupabaseStorageAdapter {
         } else if (payload.new && (payload.new as any).key) {
           const k = eventKey;
           const v = (payload.new as any).value;
+          if (v === undefined) {
+            // Large TOASTed JSONB payloads can arrive without `value` over Realtime WAL.
+            if (k) void this.refreshKvKey(k).then(() => {
+              eventBus.publish('SUPABASE_KV_UPDATED', { key: k });
+              eventBus.publish('DATA_SYNCED', { table: 'system_kv', key: k });
+            }).catch(() => {});
+            return;
+          }
           this.kvRecords.set(k,JSON.stringify(v));
           this.cache.set(k, v);
           if (!k.startsWith('nzm_jkr_')) {

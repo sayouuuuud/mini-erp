@@ -82,18 +82,25 @@ export function ProductSourcesTab() {
     setMessage("");
     try {
       const result = await sourceRequest(
-        `/${encodeURIComponent(source.id)}/sync`,
+        `/${encodeURIComponent(source.id)}/sync?async=1`,
         { method: "POST" },
       );
-      setMessage(
-        result.applied
-          ? result.failedParents
-            ? `تم تحديث ${result.count} باقة. تعذر تحديث ${result.failedParents} لعبة وبقيت بياناتها السابقة.`
-            : `تم تحديث ${result.count} منتج من ${source.name} وتحديث أسعار الكتالوج.`
-          : "تغيرت إعدادات المنصة أثناء السحب وسيتم التحديث تلقائيًا.",
-      );
-      await loadSources();
-      setCatalogVersion((v) => v + 1);
+      if (result.started) {
+        if (Array.isArray(result.statuses)) setStatuses(result.statuses);
+        setMessage(
+          `بدأ تحديث أسعار ${source.name} في الخلفية؛ ستتحدث البطاقة والكتالوج تلقائيًا فور الانتهاء.`,
+        );
+      } else {
+        setMessage(
+          result.applied
+            ? result.failedParents
+              ? `تم تحديث ${result.count} باقة. تعذر تحديث ${result.failedParents} لعبة وبقيت بياناتها السابقة.`
+              : `تم تحديث ${result.count} منتج من ${source.name} وتحديث أسعار الكتالوج.`
+            : "تغيرت إعدادات المنصة أثناء السحب وسيتم التحديث تلقائيًا.",
+        );
+        await loadSources();
+        setCatalogVersion((v) => v + 1);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذر تحديث المنصة.");
     } finally {

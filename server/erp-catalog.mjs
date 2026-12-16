@@ -46,6 +46,22 @@ function gameLabel(name) {
   return String(name || "").normalize("NFKC").trim().toLocaleLowerCase("en").replace(/\s+/g, " ");
 }
 
+function canonicalValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalValue);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const k of Object.keys(value).sort()) {
+      if (value[k] !== undefined) out[k] = canonicalValue(value[k]);
+    }
+    return out;
+  }
+  return value;
+}
+
+export function canonicalJson(value) {
+  return JSON.stringify(canonicalValue(value));
+}
+
 function applyGameMedia(game, offers) {
   const candidates = [...offers.values()].sort((a, b) => a.sourceId.localeCompare(b.sourceId));
   const current = game.supplierImage;
@@ -55,13 +71,23 @@ function applyGameMedia(game, offers) {
     ? available.find(candidate => candidate.sourceId === current.sourceId)
     : available[0];
   if (!game.image && game.supplierImagePinned === undefined && cover) {
-    game.supplierImageSuggestion = { sourceId: cover.sourceId, url: cover.image };
+    if (
+      game.supplierImageSuggestion?.sourceId !== cover.sourceId ||
+      game.supplierImageSuggestion?.url !== cover.image
+    ) {
+      game.supplierImageSuggestion = { sourceId: cover.sourceId, url: cover.image };
+    }
   } else if (!game.supplierImagePinned && managed && cover) {
-    game.image = cover.image;
-    game.supplierImage = { sourceId: cover.sourceId, url: cover.image };
-    delete game.supplierImageSuggestion;
+    if (game.image !== cover.image) game.image = cover.image;
+    if (
+      game.supplierImage?.sourceId !== cover.sourceId ||
+      game.supplierImage?.url !== cover.image
+    ) {
+      game.supplierImage = { sourceId: cover.sourceId, url: cover.image };
+    }
+    if ("supplierImageSuggestion" in game) delete game.supplierImageSuggestion;
   } else if (game.image || game.supplierImagePinned) {
-    delete game.supplierImageSuggestion;
+    if ("supplierImageSuggestion" in game) delete game.supplierImageSuggestion;
   }
   if (!game.description) {
     const description = candidates.find(candidate => candidate.description)?.description;
@@ -300,7 +326,6 @@ export function buildErpCatalog(
     product.supplierSourceId = best.sourceId;
     product.supplierExternalId = best.externalId;
     product.supplierName = best.sourceName;
-    product.supplierFetchedAt = best.fetchedAt;
     if (
       product.supplierUnavailable &&
       product.supplierRestoreActive &&
@@ -343,7 +368,11 @@ export function buildErpCatalog(
       product.firstOrderCostPriceEGP = price.firstOrderCostPriceEGP;
       product.costPriceEGP = price.costEGP;
     }
-    if (JSON.stringify(product) !== before) product.updatedAt = now;
+    const meaningfulChanged = JSON.stringify(product) !== before;
+    if (meaningfulChanged || !product.supplierFetchedAt) {
+      product.supplierFetchedAt = best.fetchedAt;
+    }
+    if (meaningfulChanged) product.updatedAt = now;
   }
 
   for (const [game, media] of gameMediaByTarget) applyGameMedia(game, media);
@@ -406,9 +435,10 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
     if (!key) throw new Error("مفتاح اتصال الخادم بقاعدة البيانات غير مجهز.");
     for (let attempt = 0; attempt < 3; attempt++) {
       const rows = await api(
-        "system_kv?select=key,value&key=in.(" + ERP_KEYS.join(",") + ")",
+        "system_kv?select=key,value,updated_at&key=in.(" + ERP_KEYS.join(",") + ")",
       );
       const values = new Map(rows.map((row) => [row.key, row.value]));
+      const updatedAts = new Map(rows.map((row) => [row.key, row.updated_at || null]));
       const tree =
         values.get("nzm_jkr_games_tree") ?? values.get("games_tree") ?? [];
       const exchange =
@@ -445,10 +475,12 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
         for (const h of catalog.referencedCoverHashes?.() || []) keep.add(h);
         covers.pruneUnused(keep);
       }
-      const nextJson = JSON.stringify(next);
+      const nextCanon = canonicalJson(next);
       if (
-        nextJson === JSON.stringify(values.get("nzm_jkr_games_tree")) &&
-        nextJson === JSON.stringify(values.get("games_tree"))
+        values.has("nzm_jkr_games_tree") &&
+        values.has("games_tree") &&
+        nextCanon === canonicalJson(values.get("nzm_jkr_games_tree")) &&
+        nextCanon === canonicalJson(values.get("games_tree"))
       ) {
         lastSuccess = new Date().toISOString();
         return;
@@ -521,6 +553,58 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
             }
           }
           const nowIso = new Date().toISOString();
+          const expectedUpdatedAt = updatedAts.get("nzm_jkr_games_tree");
+          if (expectedUpdatedAt) {
+            // Optimistic CAS on nzm_jkr_games_tree.updated_at so a concurrent admin edit
+            // is NEVER blindly overwritten by a stale background supplier sync.
+            const casRes = await fetcher(
+              url +
+                "/rest/v1/system_kv?key=eq.nzm_jkr_games_tree&updated_at=eq." +
+                encodeURIComponent(expectedUpdatedAt),
+              {
+                method: "PATCH",
+                headers: {
+                  apikey: key,
+                  Authorization: "Bearer " + key,
+                  "Content-Type": "application/json",
+                  Prefer: "return=representation",
+                },
+                body: JSON.stringify({ value: next, updated_at: nowIso }),
+                signal: AbortSignal.timeout(30000),
+              },
+            );
+            if (!casRes.ok)
+              throw new Error(
+                "تعذر حفظ كتالوج المنصات (" + casRes.status + ").",
+              );
+            const patched = await casRes.json().catch(() => null);
+            if (!Array.isArray(patched) || patched.length === 0) {
+              // Concurrent write won — retry with fresh tree so user edits are preserved.
+              continue;
+            }
+            const mirrorRes = await fetcher(
+              url + "/rest/v1/system_kv?on_conflict=key",
+              {
+                method: "POST",
+                headers: {
+                  apikey: key,
+                  Authorization: "Bearer " + key,
+                  "Content-Type": "application/json",
+                  Prefer: "resolution=merge-duplicates",
+                },
+                body: JSON.stringify([
+                  { key: "games_tree", value: next, updated_at: nowIso },
+                ]),
+                signal: AbortSignal.timeout(30000),
+              },
+            );
+            if (!mirrorRes.ok)
+              throw new Error(
+                "تعذر حفظ كتالوج المنصات (" + mirrorRes.status + ").",
+              );
+            lastSuccess = new Date().toISOString();
+            return;
+          }
           const upsert = await fetcher(
             url + "/rest/v1/system_kv?on_conflict=key",
             {

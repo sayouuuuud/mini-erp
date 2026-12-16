@@ -554,8 +554,31 @@ export function createApp({
         }
         const refresh = url.pathname.match(/^\/api\/sources\/([^/]+)\/sync$/);
         if (refresh && req.method === "POST") {
+          const sourceId = decodeURIComponent(refresh[1]);
+          if (url.searchParams.get("async") === "1") {
+            const source = store.get(sourceId);
+            if (!source) return send(404, { error: "المصدر غير موجود." });
+            if (!source.syncEnabled)
+              return send(400, { error: "فعّل المزامنة للمصدر أولًا." });
+            const savedRun = catalog.syncRuns?.().get(sourceId);
+            if (savedRun?.providerRetryUntil && Date.now() < savedRun.providerRetryUntil) {
+              return send(429, {
+                error: "المورد طلب تأجيل الطلبات. موعد المحاولة ظاهر في حالة المورد.",
+              });
+            }
+            if (!worker?.isRunning?.(sourceId)) {
+              void worker.sync(sourceId).catch(() => {
+                /* Error state is persisted in catalog status for the UI poller. */
+              });
+            }
+            return send(202, {
+              started: true,
+              syncing: true,
+              statuses: buildStatuses(),
+            });
+          }
           try {
-            return send(200, await worker.sync(decodeURIComponent(refresh[1])));
+            return send(200, await worker.sync(sourceId));
           } catch (error) {
             return send(400, { error: error.message });
           }

@@ -12,8 +12,18 @@ export async function sourceRequest(path: string, options: RequestInit = {}) {
     },
     cache: "no-store",
   });
-  const data = await result.json();
+  const rawText = await result.text();
+  let data: any = null;
+  try {
+    data = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    const fallbackMessage =
+      result.status === 502 || result.status === 504
+        ? "السيرفر استغرق وقتًا أطول من المتوقع للرد. العملية قد تكون مستمرة في الخلفية؛ أعد التحميل بعد لحظات."
+        : `استجابة غير صالحة من السيرفر (HTTP ${result.status}).`;
+    throw new Error(fallbackMessage);
+  }
   if (!result.ok)
-    throw Object.assign(new Error(data.error || "تعذر إتمام الطلب."), { review: data.review, logs: data.logs });
+    throw Object.assign(new Error(data?.error || "تعذر إتمام الطلب."), { review: data?.review, logs: data?.logs });
   return data;
 }

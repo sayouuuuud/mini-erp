@@ -48,7 +48,7 @@ server.listen(Number(process.env.PORT || 3001), "0.0.0.0", () => {
 });
 const timer = setInterval(() => {
   if (store.list().some((source) => source.syncEnabled)) void erp.sync();
-}, 60000);
+}, 300000);
 process.on("SIGTERM", async () => {
   clearInterval(timer);
   await worker.stop();
