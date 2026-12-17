@@ -2365,7 +2365,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         paymentWalletId: finalPaymentWalletId,
         paymentWalletNumberId: finalPaymentWalletNumberId,
         paymentReceivedPhone: finalPaymentReceivedPhone,
-        paymentGateway,
+        paymentGateway: editingTicket.paymentGateway || finalPaymentWallet || paymentGateway,
         senderPhoneNumber: senderPhoneNumber.trim() || undefined,
         transferReferenceNumber: cleanRef || undefined,
         referenceNumber: cleanRef || undefined,
@@ -2444,7 +2444,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       paymentWalletId: finalPaymentWalletId,
       paymentWalletNumberId: finalPaymentWalletNumberId,
       paymentReceivedPhone: finalPaymentReceivedPhone,
-      paymentGateway,
+      paymentGateway: finalPaymentWallet || paymentGateway,
       senderPhoneNumber: senderPhoneNumber.trim() || undefined,
       transferReferenceNumber: cleanRef || undefined,
       referenceNumber: cleanRef || undefined,
@@ -5314,7 +5314,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {/* Wallet Select */}
                     <div>
                       <label htmlFor="cashier-wallet" className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1">محفظة الاستقبال *</label>
@@ -5382,26 +5382,6 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                         ) : (
                           <option value={selectedW?.accountNumber || ''}>{selectedW?.accountNumber || 'رقم الحساب الافتراضي'}</option>
                         )}
-                      </select>
-                    </div>
-
-                    {/* Gateway */}
-                    <div>
-                      <label htmlFor="cashier-gateway" className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1">وسيلة الدفع (Gateway)</label>
-                      <select
-                        id="cashier-gateway"
-                        value={paymentGateway}
-                        onChange={e => setPaymentGateway(e.target.value)}
-                        className="w-full rounded-xl bg-gray-50 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] p-2 text-zinc-900 dark:text-zinc-100 outline-none"
-                      >
-                        <option value="Vodafone Cash">Vodafone Cash (فودافون كاش)</option>
-                        <option value="InstaPay">InstaPay (إنستاباي)</option>
-                        <option value="Orange Cash">Orange Cash (أورنج كاش)</option>
-                        <option value="Etisalat Cash">Etisalat Cash (اتصالات كاش)</option>
-                        <option value="WE Pay">WE Pay (وي باي)</option>
-                        <option value="Bank Transfer">تحويل بنكي (Bank Transfer)</option>
-                        <option value="USDT">USDT (محفظة كريبتو)</option>
-                        <option value="Cash">كاش نقدي في المتجر</option>
                       </select>
                     </div>
                   </div>
