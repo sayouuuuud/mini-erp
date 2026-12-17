@@ -185,6 +185,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
   // Item Selector State (for adding line item)
   const [selectedGameId, setSelectedGameId] = useState<string>('');
   const [selectedSectionId, setSelectedSectionId] = useState<string>('');
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [linePlayerGameId, setLinePlayerGameId] = useState('');
   const [lineQuantity, setLineQuantity] = useState<number>(1);
@@ -294,12 +295,18 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     const activeGames = tree.filter(g => g.isActive !== false);
     setGames(activeGames);
     if (activeGames.length > 0) {
+      const firstSecId = activeGames[0].sections?.[0]?.id || '';
+      const firstSecProds = firstSecId
+        ? (activeGames[0].products || []).filter(p => p.sectionId === firstSecId)
+        : (activeGames[0].products || []);
       setSelectedGameId(activeGames[0].id);
-      setSelectedSectionId(activeGames[0].sections?.[0]?.id || '');
-      setSelectedProductId(activeGames[0].products?.[0]?.id || '');
+      setSelectedSectionId(firstSecId);
+      setSelectedGroupId('');
+      setSelectedProductId(firstSecProds[0]?.id || activeGames[0].products?.[0]?.id || '');
     } else {
       setSelectedGameId('');
       setSelectedSectionId('');
+      setSelectedGroupId('');
       setSelectedProductId('');
     }
   }, [ticketType]);
@@ -1243,9 +1250,14 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     setReservationNotes('');
 
     if (games.length > 0) {
+      const firstSecId = games[0].sections[0]?.id || '';
+      const firstSecProds = firstSecId
+        ? (games[0].products || []).filter(p => p.sectionId === firstSecId)
+        : (games[0].products || []);
       setSelectedGameId(games[0].id);
-      setSelectedSectionId(games[0].sections[0]?.id || '');
-      setSelectedProductId(games[0].products[0]?.id || '');
+      setSelectedSectionId(firstSecId);
+      setSelectedGroupId('');
+      setSelectedProductId(firstSecProds[0]?.id || games[0].products[0]?.id || '');
     }
 
     if (operatingWallets.length > 0) {
@@ -1369,9 +1381,14 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     }
 
     if (games.length > 0) {
+      const firstSecId = games[0].sections[0]?.id || '';
+      const firstSecProds = firstSecId
+        ? (games[0].products || []).filter(p => p.sectionId === firstSecId)
+        : (games[0].products || []);
       setSelectedGameId(games[0].id);
-      setSelectedSectionId(games[0].sections[0]?.id || '');
-      setSelectedProductId(games[0].products[0]?.id || '');
+      setSelectedSectionId(firstSecId);
+      setSelectedGroupId('');
+      setSelectedProductId(firstSecProds[0]?.id || games[0].products[0]?.id || '');
       setLinePlayerGameId(tkt.playerGameId || '');
       setLineQuantity(1);
     }
@@ -1590,7 +1607,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
     const g = games.find(game => game.id === selectedGameId);
     const p = g?.products.find(prod => prod.id === selectedProductId);
-    const sec = g?.sections.find(s => s.id === selectedSectionId);
+    const sec = g?.sections.find(s => s.id === (p?.sectionId || selectedSectionId));
+    const grp = g?.groups?.find(gr => gr.id === (p?.groupId || selectedGroupId));
 
     if (!p) return;
 
@@ -1670,6 +1688,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       gameName: g?.name || 'لعبة',
       sectionId: sec?.id,
       sectionName: sec?.name,
+      groupId: grp?.id || p.groupId,
+      groupName: grp?.name || p.groupName,
       productId: p.id,
       productName: p.name,
       playerGameId: linePlayerGameId.trim(),
@@ -4875,7 +4895,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                 <span>الباقات المطلوبة</span>
               </h4>
 
-              <div className="grid grid-cols-6 gap-2.5 items-start lg:items-end">
+              <div className="grid grid-cols-6 lg:grid-cols-7 gap-2.5 items-start lg:items-end">
                 {/* Game */}
                 <div className="min-w-0 col-span-6 lg:col-span-1">
                   <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">🎮 اللعبة</label>
@@ -4895,8 +4915,13 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     onChange={val => {
                       setSelectedGameId(val);
                       const g = games.find(game => game.id === val);
-                      setSelectedSectionId(g?.sections[0]?.id || '');
-                      setSelectedProductId(g?.products[0]?.id || '');
+                      const nextSectionId = g?.sections[0]?.id || '';
+                      setSelectedSectionId(nextSectionId);
+                      setSelectedGroupId('');
+                      const secProds = nextSectionId
+                        ? (g?.products || []).filter(p => p.sectionId === nextSectionId)
+                        : (g?.products || []);
+                      setSelectedProductId(secProds[0]?.id || g?.products[0]?.id || '');
                     }}
                   />
                 </div>
@@ -4918,11 +4943,56 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     }))}
                     onChange={val => {
                       setSelectedSectionId(val);
+                      setSelectedGroupId('');
                       const g = games.find(game => game.id === selectedGameId);
                       const prods = g?.products.filter(p => p.sectionId === val) || [];
                       setSelectedProductId(prods[0]?.id || g?.products[0]?.id || '');
                     }}
                   />
+                </div>
+
+                {/* Group */}
+                <div className="min-w-0 col-span-6 lg:col-span-1">
+                  <label className="block font-bold text-zinc-600 dark:text-zinc-400 mb-1 text-[11px]">📑 المجموعة</label>
+                  {(() => {
+                    const activeG = games.find(g => g.id === selectedGameId);
+                    const sectionGroups = (activeG?.groups || []).filter(
+                      gr => !selectedSectionId || gr.sectionId === selectedSectionId
+                    );
+                    const sectionDirectProducts = (activeG?.products || []).filter(
+                      p => (!selectedSectionId || p.sectionId === selectedSectionId) && !p.groupId
+                    );
+                    const groupOptions = [
+                      ...sectionGroups.map(gr => ({ value: gr.id, label: gr.name })),
+                      ...(sectionGroups.length > 0 && sectionDirectProducts.length > 0
+                        ? [{ value: '__direct__', label: 'باقات مباشرة (بدون مجموعة)' }]
+                        : []),
+                    ];
+                    return (
+                      <SearchableSelect
+                        allowAll={sectionGroups.length > 0}
+                        allOptionLabel="كل المجموعات"
+                        mobileInline
+                        disabled={sectionGroups.length === 0}
+                        aria-label="المجموعة"
+                        value={sectionGroups.length === 0 ? '' : selectedGroupId}
+                        placeholder={sectionGroups.length === 0 ? 'لا توجد مجموعات' : 'اختر المجموعة...'}
+                        searchPlaceholder="ابحث في المجموعات..."
+                        options={groupOptions}
+                        onChange={val => {
+                          const nextGroupId = val === 'all' ? '' : val;
+                          setSelectedGroupId(nextGroupId);
+                          const prods = (activeG?.products || []).filter(p => {
+                            if (selectedSectionId && p.sectionId !== selectedSectionId) return false;
+                            if (nextGroupId === '__direct__') return !p.groupId;
+                            if (nextGroupId) return p.groupId === nextGroupId;
+                            return true;
+                          });
+                          setSelectedProductId(prods[0]?.id || '');
+                        }}
+                      />
+                    );
+                  })()}
                 </div>
 
                 {/* Product */}
@@ -4939,7 +5009,12 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                     options={(
                       games
                         .find(g => g.id === selectedGameId)
-                        ?.products.filter(p => !selectedSectionId || p.sectionId === selectedSectionId) || []
+                        ?.products.filter(p => {
+                          if (selectedSectionId && p.sectionId !== selectedSectionId) return false;
+                          if (selectedGroupId === '__direct__') return !p.groupId;
+                          if (selectedGroupId) return p.groupId === selectedGroupId;
+                          return true;
+                        }) || []
                     ).map(p => {
                       const avail = db.checkProductAvailability(p, 1);
                       const isAvail = avail.isAvailable && p.isActive !== false;

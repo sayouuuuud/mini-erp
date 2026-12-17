@@ -65,10 +65,11 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
   const [status, setStatus] = useState<TicketLifecycleStatus>('new');
   const [platformSource, setPlatformSource] = useState<CustomerSource>('whatsapp');
 
-  // Game, Section, Product & Quantity
+  // Game, Section, Group, Product & Quantity
   const [games, setGames] = useState<GameTreeItem[]>([]);
   const [selectedGameId, setSelectedGameId] = useState('');
   const [selectedSectionId, setSelectedSectionId] = useState('');
+  const [selectedGroupId, setSelectedGroupId] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('');
   const [quantity, setQuantity] = useState(1);
 
@@ -118,8 +119,11 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
 
       const primaryItem = ticket.items?.[0];
       if (primaryItem) {
+        const matchedG = allGames.find(g => g.id === primaryItem.gameId || g.name === primaryItem.gameName);
+        const matchedP = (matchedG?.products || []).find(p => p.id === primaryItem.productId);
         setSelectedGameId(primaryItem.gameId || '');
-        setSelectedSectionId(primaryItem.sectionId || '');
+        setSelectedSectionId(primaryItem.sectionId || matchedP?.sectionId || '');
+        setSelectedGroupId(primaryItem.groupId || matchedP?.groupId || '');
         setSelectedProductId(primaryItem.productId || '');
         setQuantity(primaryItem.quantity || 1);
         setUnitPrice(primaryItem.unitPrice || 0);
@@ -131,9 +135,13 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
           const matchedP = (matchedG.products || []).find(p => p.name === ticket.gameProductName);
           if (matchedP) {
             setSelectedSectionId(matchedP.sectionId || '');
+            setSelectedGroupId(matchedP.groupId || '');
             setSelectedProductId(matchedP.id);
             const isTicketDealer = Boolean((ticket as any).isDealer || ticket.department === 'dealers');
             setUnitPrice(PricingEngine.getEffectiveProductPrice(matchedP, { isDealer: isTicketDealer, ticketType: ticket.ticketType }));
+          } else {
+            setSelectedSectionId('');
+            setSelectedGroupId('');
           }
         }
         setQuantity(1);
@@ -142,17 +150,25 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
     }
   }, [ticket, isOpen]);
 
-  // Game & Section & Product Selections
+  // Game & Section & Group & Product Selections
   const selectedGame = useMemo(() => games.find(g => g.id === selectedGameId), [games, selectedGameId]);
   const availableSections = useMemo(() => selectedGame?.sections || [], [selectedGame]);
+  const availableGroups = useMemo(() => {
+    if (!selectedGame) return [];
+    return (selectedGame.groups || []).filter(
+      gr => !selectedSectionId || gr.sectionId === selectedSectionId
+    );
+  }, [selectedGame, selectedSectionId]);
 
   const availableProducts = useMemo(() => {
     if (!selectedGame) return [];
-    if (selectedSectionId) {
-      return (selectedGame.products || []).filter(p => p.sectionId === selectedSectionId);
-    }
-    return selectedGame.products || [];
-  }, [selectedGame, selectedSectionId]);
+    return (selectedGame.products || []).filter(p => {
+      if (selectedSectionId && p.sectionId !== selectedSectionId) return false;
+      if (selectedGroupId === '__direct__') return !p.groupId;
+      if (selectedGroupId) return p.groupId === selectedGroupId;
+      return true;
+    });
+  }, [selectedGame, selectedSectionId, selectedGroupId]);
 
   const selectedProduct = useMemo(() => {
     if (!selectedGame) return undefined;
@@ -347,6 +363,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
   const handleGameChange = (gId: string) => {
     setSelectedGameId(gId);
     setSelectedSectionId('');
+    setSelectedGroupId('');
     setSelectedProductId('');
     const g = games.find(item => item.id === gId);
     const isTicketDealer = Boolean((ticket as any)?.isDealer || ticket?.department === 'dealers');
@@ -354,6 +371,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
       const firstP = g.products[0];
       setSelectedProductId(firstP.id);
       setSelectedSectionId(firstP.sectionId || '');
+      setSelectedGroupId(firstP.groupId || '');
       setUnitPrice(PricingEngine.getEffectiveProductPrice(firstP, { isDealer: isTicketDealer, ticketType: ticket?.ticketType }));
     } else {
       setUnitPrice(0);
@@ -362,10 +380,28 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
 
   const handleSectionChange = (sId: string) => {
     setSelectedSectionId(sId);
+    setSelectedGroupId('');
     if (selectedGame) {
       const prods = sId ? (selectedGame.products || []).filter(p => p.sectionId === sId) : (selectedGame.products || []);
       if (prods.length > 0 && !prods.some(p => p.id === selectedProductId)) {
         handleProductChange(prods[0].id);
+      }
+    }
+  };
+
+  const handleGroupChange = (grpId: string) => {
+    setSelectedGroupId(grpId);
+    if (selectedGame) {
+      const prods = (selectedGame.products || []).filter(p => {
+        if (selectedSectionId && p.sectionId !== selectedSectionId) return false;
+        if (grpId === '__direct__') return !p.groupId;
+        if (grpId) return p.groupId === grpId;
+        return true;
+      });
+      if (prods.length > 0 && !prods.some(p => p.id === selectedProductId)) {
+        handleProductChange(prods[0].id);
+      } else if (prods.length === 0) {
+        setSelectedProductId('');
       }
     }
   };
@@ -376,6 +412,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
       const p = selectedGame.products?.find(prod => prod.id === pId);
       if (p) {
         if (p.sectionId) setSelectedSectionId(p.sectionId);
+        if (p.groupId !== undefined) setSelectedGroupId(p.groupId || '');
         const isTicketDealer = Boolean((ticket as any)?.isDealer || ticket?.department === 'dealers');
         setUnitPrice(PricingEngine.getEffectiveProductPrice(p, { isDealer: isTicketDealer, ticketType: ticket?.ticketType }));
       }
@@ -535,8 +572,10 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
       id: prevItem?.id || ('itm_' + Date.now()),
       gameId: selectedGame?.id || prevItem?.gameId || '',
       gameName: selectedGame?.name || ticket.gameName,
-      sectionId: selectedSectionId || undefined,
-      sectionName: availableSections.find(s => s.id === selectedSectionId)?.name || undefined,
+      sectionId: selectedSectionId || selectedProduct?.sectionId || undefined,
+      sectionName: availableSections.find(s => s.id === (selectedSectionId || selectedProduct?.sectionId))?.name || undefined,
+      groupId: (selectedGroupId && selectedGroupId !== '__direct__' ? selectedGroupId : selectedProduct?.groupId) || undefined,
+      groupName: availableGroups.find(gr => gr.id === (selectedGroupId && selectedGroupId !== '__direct__' ? selectedGroupId : selectedProduct?.groupId))?.name || selectedProduct?.groupName || undefined,
       productId: selectedProduct?.id || prevItem?.productId || '',
       productName: selectedProduct?.name || ticket.gameProductName,
       playerGameId: playerGameId.trim(),
@@ -703,7 +742,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
             <Package className="w-3.5 h-3.5 text-blue-500" />
             تفاصيل الباقة والمحفظة الفرعية
           </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {/* Game */}
             <div>
               <label className="block font-bold text-zinc-700 dark:text-zinc-300 mb-1">اللعبة</label>
@@ -730,6 +769,22 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
                 <option value="">عام / كل الأقسام</option>
                 {availableSections.map(s => (
                   <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Group */}
+            <div>
+              <label className="block font-bold text-zinc-700 dark:text-zinc-300 mb-1">المجموعة</label>
+              <select
+                value={availableGroups.length === 0 ? '' : selectedGroupId}
+                disabled={availableGroups.length === 0}
+                onChange={e => handleGroupChange(e.target.value)}
+                className="w-full rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] p-2 text-zinc-900 dark:text-zinc-100 font-bold outline-none text-xs disabled:opacity-50"
+              >
+                <option value="">{availableGroups.length === 0 ? 'لا توجد مجموعات' : 'كل المجموعات'}</option>
+                {availableGroups.map(gr => (
+                  <option key={gr.id} value={gr.id}>{gr.name}</option>
                 ))}
               </select>
             </div>

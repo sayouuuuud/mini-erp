@@ -136,6 +136,8 @@ export interface TicketItem {
   gameName: string;
   sectionId?: string;
   sectionName?: string;
+  groupId?: string;
+  groupName?: string;
   productId: string;
   productName: string;
   playerGameId: string; // ID في اللعبة
