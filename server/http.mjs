@@ -4,7 +4,7 @@ import { isBulkepinEndpoint, readBulkepinOffer } from "./bulkepin.mjs";
 import { supplierImageUrl } from "./catalog-media.mjs";
 import { isValidPurchaseCost } from "./catalog-model.mjs";
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
 import { readSource, requestSourceJson } from "./connectors.mjs";
@@ -30,6 +30,17 @@ export function createApp({
   const activeDiscovery = new Set();
   const quoteThrottle = new Map();
   const activeQuotes = new Set();
+  const actorCache = new Map();
+  const readJwtExpMs = (authHeader) => {
+    try {
+      const token = authHeader.slice(7).split(".")[1];
+      if (!token) return 0;
+      const payload = JSON.parse(Buffer.from(token, "base64url").toString("utf8"));
+      return typeof payload?.exp === "number" ? payload.exp * 1000 : 0;
+    } catch {
+      return 0;
+    }
+  };
   function cancelPreviews(id) {
     previewDiscovery.delete(id);
     for (const controller of previews.get(id) || []) controller.abort();
@@ -67,23 +78,72 @@ export function createApp({
           return send(401, { error: "سجّل الدخول أولًا." });
         if (!supabaseUrl || !supabaseKey)
           return send(503, { error: "اتصال قاعدة البيانات غير مجهز." });
-        const actorResponse = await fetcher(
-          `${supabaseUrl}/rest/v1/rpc/erp_current_user`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: req.headers.authorization,
-              apikey: supabaseKey,
-              "Content-Type": "application/json",
+        const useActorCache = fetcher === fetch;
+        const tokenHash = useActorCache
+          ? createHash("sha256").update(req.headers.authorization).digest("hex")
+          : "";
+        let actor = null;
+        if (useActorCache) {
+          const cached = actorCache.get(tokenHash);
+          if (cached && Date.now() < cached.expiresAt) {
+            actor = cached.actor;
+          } else if (cached) {
+            actorCache.delete(tokenHash);
+          }
+        }
+        if (!actor) {
+          const actorResponse = await fetcher(
+            `${supabaseUrl}/rest/v1/rpc/erp_current_user`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: req.headers.authorization,
+                apikey: supabaseKey,
+                "Content-Type": "application/json",
+              },
+              body: "{}",
+              signal: AbortSignal.timeout(10000),
             },
-            body: "{}",
-            signal: AbortSignal.timeout(10000),
-          },
-        );
-        if (!actorResponse.ok) return send(401, { error: "انتهت الجلسة." });
-        const actor = await actorResponse.json();
+          );
+          if (!actorResponse.ok) return send(401, { error: "انتهت الجلسة." });
+          actor = await actorResponse.json();
+          if (useActorCache && actor?.isActive && actor.role === "admin") {
+            const expMs = readJwtExpMs(req.headers.authorization);
+            const ttlUntil = expMs > 0 ? Math.min(expMs, Date.now() + 10000) : Date.now() + 10000;
+            if (ttlUntil > Date.now()) {
+              if (actorCache.size >= 50) actorCache.delete(actorCache.keys().next().value);
+              actorCache.set(tokenHash, { actor, expiresAt: ttlUntil });
+            }
+          }
+        }
         if (!actor?.isActive || actor.role !== "admin")
           return send(403, { error: "إعدادات المصادر متاحة للمدير فقط." });
+        if (url.pathname === "/api/catalog/commit" && req.method === "POST") {
+          let body = "";
+          for await (const chunk of req) {
+            body += chunk;
+            if (Buffer.byteLength(body) > 6_000_000) {
+              return send(413, { error: "حجم بيانات الكتالوج أكبر من المسموح." });
+            }
+          }
+          let input;
+          try {
+            input = JSON.parse(body || "{}");
+          } catch {
+            return send(400, { error: "بيانات الكتالوج غير صالحة." });
+          }
+          if (!erp?.commitAdminCatalog) {
+            return send(503, { error: "خدمة حفظ الكتالوج غير متاحة حاليًا." });
+          }
+          try {
+            const result = await erp.commitAdminCatalog(input);
+            return send(200, result);
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : "تعذر حفظ الكتالوج.";
+            const status = msg.includes("جلسة تانية") ? 409 : msg.includes("غير صالحة") || msg.includes("غير مدعوم") ? 400 : 502;
+            return send(status, { error: msg });
+          }
+        }
         if (url.pathname === "/api/sources/ai" && req.method === "GET")
           return send(200, { settings: ai?.status() });
         if (url.pathname === "/api/sources/ai/models" && req.method === "GET") {

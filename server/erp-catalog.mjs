@@ -408,12 +408,65 @@ export function buildErpCatalog(
   return result;
 }
 
+const ADMIN_TREE_MIRRORS = {
+  nzm_jkr_games_tree: "games_tree",
+  nzm_jkr_first_shipping_game_tree: "first_shipping_game_tree",
+};
+
+export function applyCatalogGameDiff(currentTree, diff) {
+  if (!diff || typeof diff !== "object") {
+    throw new Error("بيانات تحديث الكتالوج غير صالحة.");
+  }
+  if (diff.mode === "full") {
+    return Array.isArray(diff.fullTree) ? structuredClone(diff.fullTree) : [];
+  }
+
+  const byId = new Map();
+  for (const game of Array.isArray(currentTree) ? currentTree : []) {
+    if (game?.id) byId.set(game.id, structuredClone(game));
+  }
+  for (const deletedId of Array.isArray(diff.deletedGameIds) ? diff.deletedGameIds : []) {
+    byId.delete(deletedId);
+  }
+  for (const game of Array.isArray(diff.upsertedGames) ? diff.upsertedGames : []) {
+    if (game?.id) byId.set(game.id, structuredClone(game));
+  }
+
+  const ordered = [];
+  const hasOrder = Array.isArray(diff.gameOrder) && diff.gameOrder.length > 0;
+  if (hasOrder) {
+    for (const id of diff.gameOrder) {
+      const game = byId.get(id);
+      if (game) {
+        ordered.push(game);
+        byId.delete(id);
+      }
+    }
+  }
+  for (const remaining of byId.values()) {
+    ordered.push(remaining);
+  }
+  if (hasOrder) {
+    ordered.forEach((game, idx) => {
+      game.orderIndex = idx;
+    });
+  }
+  return ordered;
+}
+
 export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fetch }) {
   let running = null;
   let lastError = "";
   let lastSuccess = null;
   let rate = null;
   let requested = false;
+  let exclusiveChain = Promise.resolve();
+  const treeCache = new Map();
+  const runExclusive = (fn) => {
+    const next = exclusiveChain.then(fn, fn);
+    exclusiveChain = next.then(() => {}, () => {});
+    return next;
+  };
   async function api(path, options = {}) {
     const response = await fetcher(url + "/rest/v1/" + path, {
       ...options,
@@ -548,6 +601,7 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
             );
             if (atomic.status === 409) continue;
             if (atomic.ok) {
+              treeCache.delete("nzm_jkr_games_tree");
               lastSuccess = new Date().toISOString();
               return;
             }
@@ -579,6 +633,7 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
               );
             const patched = await casRes.json().catch(() => null);
             if (!Array.isArray(patched) || patched.length === 0) {
+              treeCache.delete("nzm_jkr_games_tree");
               // Concurrent write won — retry with fresh tree so user edits are preserved.
               continue;
             }
@@ -602,6 +657,10 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
               throw new Error(
                 "تعذر حفظ كتالوج المنصات (" + mirrorRes.status + ").",
               );
+            treeCache.set("nzm_jkr_games_tree", {
+              tree: next,
+              updatedAt: patched[0]?.updated_at || nowIso,
+            });
             lastSuccess = new Date().toISOString();
             return;
           }
@@ -626,6 +685,7 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
             throw new Error(
               "تعذر حفظ كتالوج المنصات (" + upsert.status + ").",
             );
+          treeCache.delete("nzm_jkr_games_tree");
           lastSuccess = new Date().toISOString();
           return;
         }
@@ -633,12 +693,146 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
       }
       if (!response.ok)
         throw new Error("تعذر حفظ كتالوج المنصات (" + response.status + ").");
+      treeCache.delete("nzm_jkr_games_tree");
       lastSuccess = new Date().toISOString();
       return;
     }
     throw new Error(
       "الكتالوج بيتعدل حاليًا. هنعيد المحاولة في التحديث التالي.",
     );
+  }
+  async function commitAdminCatalog(payload) {
+    if (!key) throw new Error("مفتاح اتصال الخادم بقاعدة البيانات غير مجهز.");
+    const treeKey = payload?.treeKey;
+    const mirrorKey = ADMIN_TREE_MIRRORS[treeKey];
+    if (!mirrorKey) {
+      throw new Error("مفتاح شجرة الكتالوج غير مدعوم.");
+    }
+    return runExclusive(async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const metaRows = await api(
+          "system_kv?select=key,updated_at&key=in.(" + treeKey + "," + mirrorKey + ")",
+        );
+        const metaByKey = new Map(metaRows.map((row) => [row.key, row.updated_at || null]));
+        const remoteUpdatedAt = metaByKey.get(treeKey) || null;
+        const mirrorExists = metaByKey.has(mirrorKey);
+
+        let currentTree = null;
+        let expectedUpdatedAt = remoteUpdatedAt;
+        const cached = treeCache.get(treeKey);
+        if (cached && remoteUpdatedAt && cached.updatedAt === remoteUpdatedAt) {
+          currentTree = cached.tree;
+        } else {
+          const valRows = await api(
+            "system_kv?select=key,value,updated_at&key=in.(" + treeKey + "," + mirrorKey + ")",
+          );
+          const valByKey = new Map(valRows.map((row) => [row.key, row]));
+          const primaryRow = valByKey.get(treeKey);
+          const mirrorRow = valByKey.get(mirrorKey);
+          currentTree = primaryRow?.value ?? mirrorRow?.value ?? [];
+          expectedUpdatedAt = primaryRow?.updated_at || null;
+          if (!Array.isArray(currentTree)) currentTree = [];
+        }
+
+        const nextTree = applyCatalogGameDiff(currentTree, payload);
+        if (
+          expectedUpdatedAt &&
+          mirrorExists &&
+          canonicalJson(nextTree) === canonicalJson(currentTree)
+        ) {
+          treeCache.set(treeKey, { tree: currentTree, updatedAt: expectedUpdatedAt });
+          return {
+            ok: true,
+            updatedAt: expectedUpdatedAt,
+            unchanged: true,
+            gamesCount: nextTree.length,
+          };
+        }
+
+        const nowIso = new Date().toISOString();
+        let savedUpdatedAt = nowIso;
+        if (expectedUpdatedAt) {
+          const casRes = await fetcher(
+            url +
+              "/rest/v1/system_kv?key=eq." +
+              encodeURIComponent(treeKey) +
+              "&updated_at=eq." +
+              encodeURIComponent(expectedUpdatedAt),
+            {
+              method: "PATCH",
+              headers: {
+                apikey: key,
+                Authorization: "Bearer " + key,
+                "Content-Type": "application/json",
+                Prefer: "return=representation",
+              },
+              body: JSON.stringify({ value: nextTree, updated_at: nowIso }),
+              signal: AbortSignal.timeout(30000),
+            },
+          );
+          if (!casRes.ok) {
+            throw new Error("تعذر حفظ تعديلات الكتالوج (" + casRes.status + ").");
+          }
+          const patched = await casRes.json().catch(() => null);
+          if (!Array.isArray(patched) || patched.length === 0) {
+            treeCache.delete(treeKey);
+            continue;
+          }
+          savedUpdatedAt = patched[0]?.updated_at || nowIso;
+        } else {
+          const insertRes = await fetcher(
+            url + "/rest/v1/system_kv?on_conflict=key",
+            {
+              method: "POST",
+              headers: {
+                apikey: key,
+                Authorization: "Bearer " + key,
+                "Content-Type": "application/json",
+                Prefer: "resolution=merge-duplicates,return=representation",
+              },
+              body: JSON.stringify([
+                { key: treeKey, value: nextTree, updated_at: nowIso },
+              ]),
+              signal: AbortSignal.timeout(30000),
+            },
+          );
+          if (!insertRes.ok) {
+            throw new Error("تعذر حفظ تعديلات الكتالوج (" + insertRes.status + ").");
+          }
+          const inserted = await insertRes.json().catch(() => null);
+          savedUpdatedAt = inserted?.[0]?.updated_at || nowIso;
+        }
+
+        const mirrorRes = await fetcher(
+          url + "/rest/v1/system_kv?on_conflict=key",
+          {
+            method: "POST",
+            headers: {
+              apikey: key,
+              Authorization: "Bearer " + key,
+              "Content-Type": "application/json",
+              Prefer: "resolution=merge-duplicates",
+            },
+            body: JSON.stringify([
+              { key: mirrorKey, value: nextTree, updated_at: savedUpdatedAt },
+            ]),
+            signal: AbortSignal.timeout(30000),
+          },
+        );
+        if (!mirrorRes.ok) {
+          throw new Error("تعذر حفظ نسخة الكتالوج (" + mirrorRes.status + ").");
+        }
+
+        treeCache.set(treeKey, { tree: nextTree, updatedAt: savedUpdatedAt });
+        return {
+          ok: true,
+          updatedAt: savedUpdatedAt,
+          unchanged: false,
+          gamesCount: nextTree.length,
+        };
+      }
+      throw new Error("الكتالوج بيتعدل من جلسة تانية حاليًا. أعد المحاولة بعد ثوانٍ.");
+    });
   }
   return {
     async getTree() {
@@ -659,6 +853,7 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
         })),
       }));
     },
+    commitAdminCatalog,
     sync(options = {}) {
       if (options?.authorization) pendingAuthorization = options.authorization;
       requested = true;
@@ -669,7 +864,7 @@ export function createErpCatalogWriter({ url, key, catalog, covers, fetcher = fe
           const auth = pendingAuthorization;
           pendingAuthorization = "";
           try {
-            await update(auth);
+            await runExclusive(() => update(auth));
             lastError = "";
           } catch (error) {
             lastError = error.message;

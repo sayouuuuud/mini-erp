@@ -10,5 +10,23 @@ export const CloudSaveStatus:React.FC=()=>{
     ]; return()=>remove.forEach(fn=>fn());
   },[]);
   if(!status)return null;
-  return <div role={failed?'alert':'status'} className={`fixed bottom-4 left-4 right-4 sm:right-auto z-[99999] max-w-lg rounded-xl p-3 text-sm shadow-lg ${failed?'bg-rose-700 text-white':'bg-zinc-800 text-white'}`} dir="rtl">{status}</div>;
+  return (
+    <div
+      role={failed?'alert':'status'}
+      className={`fixed bottom-4 left-4 right-4 sm:right-auto z-[99999] max-w-lg rounded-xl p-3 text-sm shadow-lg flex items-center justify-between gap-3 ${failed?'bg-rose-700 text-white':'bg-zinc-800 text-white'}`}
+      dir="rtl"
+    >
+      <span>{status}</span>
+      {failed && (
+        <button
+          type="button"
+          onClick={() => { setStatus(''); setFailed(false); }}
+          aria-label="إغلاق التنبيه"
+          className="shrink-0 w-6 h-6 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold flex items-center justify-center cursor-pointer"
+        >
+          ×
+        </button>
+      )}
+    </div>
+  );
 };

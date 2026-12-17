@@ -76,7 +76,8 @@ import {
   CheckSquare,
   Square,
   GripVertical,
-  SlidersHorizontal
+  SlidersHorizontal,
+  ArrowUpDown
 } from 'lucide-react';
 import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters';
 import { copyToClipboard } from '../../utils/clipboard';
@@ -115,6 +116,14 @@ import {
   BulkScope,
 } from '../../services/catalog/bulkCatalogPricing';
 import { resolveProductPointsCost } from '../../services/pricing/calculateSellingPricePure';
+import {
+  reorderGamesInTree,
+  reorderGroupsInSection,
+  reorderOrMoveProductInTree,
+  reorderSectionsInGame,
+  sortCatalogProductsByPrice,
+  SortProductsScope,
+} from '../../services/catalog/catalogOrdering';
 
 export interface MoveUndoAction {
   description: string;
@@ -345,7 +354,29 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
 
   // Drag & Drop States
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+  const [draggingItem, setDraggingItem] = useState<{
+    type: 'game' | 'section' | 'group' | 'product';
+    id: string;
+    gameId?: string;
+    sectionId?: string;
+    groupId?: string;
+  } | null>(null);
   const [dropConfirm, setDropConfirm] = useState<{ title: string; itemName: string; fromPath: string; toPath: string; onConfirm: () => void } | null>(null);
+  const [openPriceSortKey, setOpenPriceSortKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openPriceSortKey) return;
+    const closeMenu = () => setOpenPriceSortKey(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeMenu();
+    };
+    window.addEventListener('click', closeMenu);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openPriceSortKey]);
 
   // Undo System State
   const [lastUndoAction, setLastUndoAction] = useState<MoveUndoAction | null>(null);
@@ -612,10 +643,32 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
   // =============================================================
   // 🔀 REORDERING & MOVING HANDLERS (Games, Sections, Groups, Products)
   // =============================================================
+  const getLatestTreeClone = (): GameTreeItem[] =>
+    structuredClone(isFirstShippingTab ? db.getFirstShippingGameTree() : db.getGameTree());
+
+  const commitTree = (nextTree: GameTreeItem[]) => {
+    if (isFirstShippingTab) {
+      db.setFirstShippingGamesTree(nextTree);
+    } else {
+      db.setGamesTree(nextTree);
+    }
+  };
+
+  const handleSortProductsByPrice = (scope: SortProductsScope, direction: 'asc' | 'desc') => {
+    const nextTree = sortCatalogProductsByPrice(getLatestTreeClone(), scope, direction);
+    commitTree(nextTree);
+    setOpenPriceSortKey(null);
+    loadData();
+    showToast(
+      'success',
+      'تم ترتيب المنتجات حسب السعر',
+      direction === 'asc' ? 'تم الترتيب من الأقل سعراً إلى الأعلى' : 'تم الترتيب من الأعلى سعراً إلى الأقل'
+    );
+  };
 
   // 1. Move Game
   const handleMoveGame = (gameId: string, direction: 'up' | 'down') => {
-    const currentList = isFirstShippingTab ? [...firstShippingGames] : [...regularGames];
+    const currentList = getLatestTreeClone();
     const currentIndex = currentList.findIndex(g => g.id === gameId);
     if (currentIndex === -1) return;
     const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
@@ -629,18 +682,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       g.orderIndex = idx;
     });
 
-    if (isFirstShippingTab) {
-      db.setFirstShippingGamesTree(currentList);
-    } else {
-      db.setGamesTree(currentList);
-    }
+    commitTree(currentList);
     loadData();
     showToast('info', 'تمت إعادة الترتيب', 'تم حفظ ترتيب الألعاب بنجاح');
   };
 
   // 2. Move Section
   const handleMoveSection = (gameId: string, sectionId: string, direction: 'up' | 'down') => {
-    const currentList = isFirstShippingTab ? [...firstShippingGames] : [...regularGames];
+    const currentList = getLatestTreeClone();
     const g = currentList.find(item => item.id === gameId);
     if (!g || !g.sections) return;
 
@@ -657,18 +706,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       s.order = idx;
     });
 
-    if (isFirstShippingTab) {
-      db.setFirstShippingGamesTree(currentList);
-    } else {
-      db.setGamesTree(currentList);
-    }
+    commitTree(currentList);
     loadData();
     showToast('info', 'تمت إعادة الترتيب', 'تم حفظ ترتيب الأقسام بنجاح');
   };
 
   // 3. Move Group
   const handleMoveGroup = (gameId: string, sectionId: string, groupId: string, direction: 'up' | 'down') => {
-    const currentList = isFirstShippingTab ? [...firstShippingGames] : [...regularGames];
+    const currentList = getLatestTreeClone();
     const g = currentList.find(item => item.id === gameId);
     if (!g || !g.groups) return;
 
@@ -692,18 +737,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       grp.orderIndex = idx;
     });
 
-    if (isFirstShippingTab) {
-      db.setFirstShippingGamesTree(currentList);
-    } else {
-      db.setGamesTree(currentList);
-    }
+    commitTree(currentList);
     loadData();
     showToast('info', 'تمت إعادة الترتيب', 'تم حفظ ترتيب المجموعات بنجاح');
   };
 
   // 4. Move Product (reorder among siblings in same section & group)
   const handleMoveProduct = (gameId: string, productId: string, direction: 'up' | 'down') => {
-    const currentList = isFirstShippingTab ? [...firstShippingGames] : [...regularGames];
+    const currentList = getLatestTreeClone();
     const g = currentList.find(item => item.id === gameId);
     if (!g || !g.products) return;
 
@@ -731,11 +772,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       p.orderIndex = idx;
     });
 
-    if (isFirstShippingTab) {
-      db.setFirstShippingGamesTree(currentList);
-    } else {
-      db.setGamesTree(currentList);
-    }
+    commitTree(currentList);
     loadData();
     showToast('info', 'تمت إعادة الترتيب', 'تم حفظ ترتيب المنتجات بنجاح');
   };
@@ -786,7 +823,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     targetGrId?: string,
     showCustomToast: boolean = true
   ): boolean => {
-    const currentList = isFirstShippingTab ? [...firstShippingGames] : [...regularGames];
+    const currentList = getLatestTreeClone();
     const srcGame = currentList.find(g => g.id === prod.gameId);
     const targetGame = currentList.find(g => g.id === targetGId);
 
@@ -849,11 +886,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     targetGame.products.push(updatedProd);
 
     // Persist to database
-    if (isFirstShippingTab) {
-      db.setFirstShippingGamesTree(currentList);
-    } else {
-      db.setGamesTree(currentList);
-    }
+    commitTree(currentList);
 
     setLastUndoAction(undoAction);
     setUndoBanner({
@@ -905,7 +938,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     targetGId: string,
     targetSId: string
   ): boolean => {
-    const currentList = isFirstShippingTab ? [...firstShippingGames] : [...regularGames];
+    const currentList = getLatestTreeClone();
     const srcGame = currentList.find(g => g.id === srcGameId);
     const targetGame = currentList.find(g => g.id === targetGId);
 
@@ -980,11 +1013,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     targetGame.products.push(...updatedProducts);
 
     // Persist
-    if (isFirstShippingTab) {
-      db.setFirstShippingGamesTree(currentList);
-    } else {
-      db.setGamesTree(currentList);
-    }
+    commitTree(currentList);
 
     const srcSectionName = srcGame.sections.find(s => s.id === srcSectionId)?.name || 'عام';
     const sourcePath = `${srcGame.name} > ${srcSectionName} > ${group.name}`;
@@ -1041,7 +1070,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
   ): boolean => {
     if (productIds.length === 0) return false;
 
-    const currentList = isFirstShippingTab ? [...firstShippingGames] : [...regularGames];
+    const currentList = getLatestTreeClone();
     const targetGame = currentList.find(g => g.id === targetGId);
     if (!targetGame) {
       showToast('error', 'خطأ في النقل', 'لم يتم العثور على اللعبة المستهدفة');
@@ -1101,11 +1130,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     if (!targetGame.products) targetGame.products = [];
     targetGame.products.push(...movedProducts);
 
-    if (isFirstShippingTab) {
-      db.setFirstShippingGamesTree(currentList);
-    } else {
-      db.setGamesTree(currentList);
-    }
+    commitTree(currentList);
 
     const undoAction: MoveUndoAction = {
       description: `نقل جماعي لـ ${movedProducts.length} منتج`,
@@ -1160,7 +1185,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
   const handleUndoLastMove = () => {
     if (!lastUndoAction) return;
 
-    const currentList = isFirstShippingTab ? [...firstShippingGames] : [...regularGames];
+    const currentList = getLatestTreeClone();
 
     if (lastUndoAction.type === 'group' && lastUndoAction.groupData) {
       const { groupId, sourceGameId, sourceSectionId } = lastUndoAction.groupData;
@@ -1228,11 +1253,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       });
     }
 
-    if (isFirstShippingTab) {
-      db.setFirstShippingGamesTree(currentList);
-    } else {
-      db.setGamesTree(currentList);
-    }
+    commitTree(currentList);
 
     showToast('info', 'تم التراجع عن النقل ↩', `تمت استعادة العناصر إلى مواقعها السابقة بنجاح`);
     setLastUndoAction(null);
@@ -1240,14 +1261,50 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     loadData();
   };
 
-  // 7. Drag & Drop Handlers
+  // 7. Drag & Drop Handlers (Reordering + Cross-Container Moving)
+  const getDropPosition = (e: React.DragEvent, preferHorizontalRtl = false): 'before' | 'after' => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (!rect.width && !rect.height) return 'before';
+    if (preferHorizontalRtl && rect.width > 120) {
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      // In RTL grids, next item ("after") lies to the LEFT (smaller clientX) or below on stacked rows
+      if (Math.abs(e.clientX - centerX) >= Math.abs(e.clientY - centerY)) {
+        return e.clientX < centerX ? 'after' : 'before';
+      }
+    }
+    return e.clientY > rect.top + rect.height / 2 ? 'after' : 'before';
+  };
+
+  const handleDragEndAny = () => {
+    setDraggingItem(null);
+    setDragOverTarget(null);
+  };
+
+  const handleDragStartGame = (e: React.DragEvent, game: GameTreeItem) => {
+    e.stopPropagation();
+    setDraggingItem({ type: 'game', id: game.id, gameId: game.id });
+    e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'game', gameId: game.id }));
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragStartSection = (e: React.DragEvent, gameId: string, section: GameSection) => {
+    e.stopPropagation();
+    setDraggingItem({ type: 'section', id: section.id, gameId, sectionId: section.id });
+    e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'section', sectionId: section.id, gameId }));
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
   const handleDragStartProduct = (e: React.DragEvent, prod: GameProduct) => {
+    e.stopPropagation();
+    setDraggingItem({ type: 'product', id: prod.id, gameId: prod.gameId, sectionId: prod.sectionId, groupId: prod.groupId });
     e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'product', productId: prod.id, gameId: prod.gameId }));
     e.dataTransfer.effectAllowed = 'move';
   };
 
   const handleDragStartGroup = (e: React.DragEvent, gameId: string, sectionId: string, group: GameGroup) => {
     e.stopPropagation();
+    setDraggingItem({ type: 'group', id: group.id, gameId, sectionId, groupId: group.id });
     e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'group', groupId: group.id, sectionId, gameId }));
     e.dataTransfer.effectAllowed = 'move';
   };
@@ -1263,18 +1320,61 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
 
   const handleDragLeaveTarget = (e: React.DragEvent) => {
     e.preventDefault();
+    const related = e.relatedTarget as Node | null;
+    if (related && (e.currentTarget as HTMLElement).contains(related)) return;
     setDragOverTarget(null);
+  };
+
+  const handleDropOnGame = (e: React.DragEvent, targetGameId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverTarget(null);
+    setDraggingItem(null);
+
+    try {
+      const dataStr = e.dataTransfer.getData('text/plain');
+      if (!dataStr) return;
+      const data = JSON.parse(dataStr);
+      if (data.type === 'game' && data.gameId && data.gameId !== targetGameId) {
+        if (sortBy === 'name') {
+          showToast('info', 'ترتيب العرض بالاسم مفعل', 'أعد اختيار "الترتيب المخصص (الافتراضي)" لعرض الترتيب اليدوي للألعاب.');
+          return;
+        }
+        const position = getDropPosition(e, false);
+        const nextTree = reorderGamesInTree(getLatestTreeClone(), data.gameId, targetGameId, position);
+        commitTree(nextTree);
+        loadData();
+        showToast('info', 'تمت إعادة الترتيب', 'تم حفظ ترتيب الألعاب بنجاح');
+      }
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const handleDropOnSection = (e: React.DragEvent, targetGameId: string, targetSectionId: string) => {
     e.preventDefault();
     e.stopPropagation();
     setDragOverTarget(null);
+    setDraggingItem(null);
 
     try {
       const dataStr = e.dataTransfer.getData('text/plain');
       if (!dataStr) return;
       const data = JSON.parse(dataStr);
+
+      if (data.type === 'section') {
+        if (data.gameId !== targetGameId) {
+          showToast('info', 'تنبيه', 'يمكن إعادة ترتيب الأقسام بالسحب داخل نفس اللعبة فقط.');
+          return;
+        }
+        if (data.sectionId === targetSectionId) return;
+        const position = getDropPosition(e, false);
+        const nextTree = reorderSectionsInGame(getLatestTreeClone(), targetGameId, data.sectionId, targetSectionId, position);
+        commitTree(nextTree);
+        loadData();
+        showToast('info', 'تمت إعادة الترتيب', 'تم حفظ ترتيب الأقسام بنجاح');
+        return;
+      }
 
       const targetGame = games.find(g => g.id === targetGameId);
       const targetSec = targetGame?.sections.find(s => s.id === targetSectionId);
@@ -1337,6 +1437,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     e.preventDefault();
     e.stopPropagation();
     setDragOverTarget(null);
+    setDraggingItem(null);
 
     try {
       const dataStr = e.dataTransfer.getData('text/plain');
@@ -1344,7 +1445,38 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       const data = JSON.parse(dataStr);
 
       if (data.type === 'group') {
-        showToast('error', 'عملية غير صالحة ⛔', 'لا يمكن وضع مجموعة داخل مجموعة أخرى في التسلسل الهرمي!');
+        if (data.gameId === targetGameId && data.sectionId === targetSectionId) {
+          if (data.groupId === targetGroupId) return;
+          const position = getDropPosition(e, false);
+          const nextTree = reorderGroupsInSection(
+            getLatestTreeClone(),
+            targetGameId,
+            targetSectionId,
+            data.groupId,
+            targetGroupId,
+            position
+          );
+          commitTree(nextTree);
+          loadData();
+          showToast('info', 'تمت إعادة الترتيب', 'تم حفظ ترتيب المجموعات بنجاح');
+          return;
+        }
+        const srcGame = games.find(g => g.id === data.gameId);
+        const group = srcGame?.groups?.find(gr => gr.id === data.groupId);
+        const targetGame = games.find(g => g.id === targetGameId);
+        const targetSec = targetGame?.sections.find(s => s.id === targetSectionId);
+        if (!group || !targetGame || !targetSec) return;
+        const srcSec = srcGame?.sections.find(s => s.id === data.sectionId);
+        setDropConfirm({
+          title: 'تأكيد نقل المجموعة إلى القسم 📁',
+          itemName: `المجموعة: "${group.name}"`,
+          fromPath: `${srcGame?.name} > ${srcSec?.name || 'عام'} > ${group.name}`,
+          toPath: `${targetGame.name} > ${targetSec.name} > ${group.name}`,
+          onConfirm: () => {
+            executeMoveGroup(data.gameId, data.sectionId, group, targetGameId, targetSectionId);
+            setDropConfirm(null);
+          }
+        });
         return;
       }
 
@@ -1375,6 +1507,98 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
             executeMoveProduct(prod, targetGameId, targetSectionId, targetGroupId);
             setDropConfirm(null);
           }
+        });
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleDropOnProduct = (
+    e: React.DragEvent,
+    targetGameId: string,
+    targetSectionId: string,
+    targetGroupId: string | undefined,
+    targetProductId: string
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverTarget(null);
+    setDraggingItem(null);
+
+    try {
+      const dataStr = e.dataTransfer.getData('text/plain');
+      if (!dataStr) return;
+      const data = JSON.parse(dataStr);
+      if (data.type !== 'product' || !data.productId || data.productId === targetProductId) return;
+
+      const position = getDropPosition(e, true);
+      const srcGame = games.find(g => g.id === data.gameId);
+      const prod = srcGame?.products?.find(p => p.id === data.productId);
+      const targetGame = games.find(g => g.id === targetGameId);
+      const targetSec = targetGame?.sections.find(s => s.id === targetSectionId);
+      if (!prod || !targetGame || !targetSec) return;
+
+      const performReorderOrMove = () => {
+        const res = reorderOrMoveProductInTree(getLatestTreeClone(), {
+          sourceGameId: data.gameId,
+          productId: data.productId,
+          targetGameId,
+          targetSectionId,
+          targetGroupId,
+          targetProductId,
+          position,
+        });
+        if (!res.moved) return;
+
+        commitTree(res.nextTree);
+        if (!res.sameContainer) {
+          const targetGrp = targetGroupId ? targetGame.groups?.find(gr => gr.id === targetGroupId) : undefined;
+          const sourcePath = `${prod.gameName || srcGame?.name || ''} > ${prod.sectionName || 'عام'}${prod.groupName ? ' > ' + prod.groupName : ''}`;
+          const targetPath = `${targetGame.name} > ${targetSec.name}${targetGrp ? ' > ' + targetGrp.name : ''}`;
+          setLastUndoAction({
+            description: `نقل "${prod.name}"`,
+            type: 'product',
+            items: [{
+              id: prod.id,
+              name: prod.name,
+              sourceGameId: prod.gameId,
+              sourceSectionId: prod.sectionId,
+              sourceGroupId: prod.groupId,
+            }],
+            timestamp: Date.now(),
+          });
+          setUndoBanner({
+            message: `تم نقل "${prod.name}" إلى [${targetPath}] بنجاح`,
+            timestamp: Date.now(),
+          });
+          recordMoveAudit({
+            itemName: prod.name,
+            itemType: 'product',
+            sourcePath,
+            targetPath,
+          });
+          loadData();
+          showToast('success', 'تم نقل المنتج بنجاح', `تم نقل "${prod.name}" إلى [${targetPath}]`);
+        } else {
+          loadData();
+          showToast('info', 'تمت إعادة الترتيب', 'تم حفظ ترتيب المنتجات بنجاح');
+        }
+      };
+
+      if (data.gameId === targetGameId) {
+        performReorderOrMove();
+      } else {
+        const targetGrp = targetGroupId ? targetGame.groups?.find(gr => gr.id === targetGroupId) : undefined;
+        setDropConfirm({
+          title: 'تأكيد نقل المنتج 📄',
+          itemName: `المنتج: "${prod.name}"`,
+          fromPath: `${prod.gameName} > ${prod.sectionName}${prod.groupName ? ' > ' + prod.groupName : ''}`,
+          toPath: `${targetGame.name} > ${targetSec.name}${targetGrp ? ' > ' + targetGrp.name : ''}`,
+          onConfirm: () => {
+            performReorderOrMove();
+            setDropConfirm(null);
+          },
         });
       }
     } catch (err) {
@@ -1955,12 +2179,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
       return;
     }
 
-    const saveOnce = async () => {
+    const saveOnce = async (refreshBeforeSave = false) => {
       db.clearCloudSyncFailure?.();
-      try {
-        await db.refreshCloudKvKey?.(targetTreeKey);
-      } catch {
-        // Fallback to local cache if offline/mock
+      if (refreshBeforeSave) {
+        try {
+          await db.refreshCloudKvKey?.(targetTreeKey);
+        } catch {
+          // Fallback to local cache if offline/mock
+        }
       }
       const prodItem = buildAndWriteProduct();
       await db.flushCloudSync?.();
@@ -1970,10 +2196,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     try {
       let prodItem: GameProduct;
       try {
-        prodItem = await saveOnce();
+        prodItem = await saveOnce(false);
       } catch (firstErr) {
-        if (firstErr instanceof Error && firstErr.message.includes('تعارض')) {
-          prodItem = await saveOnce();
+        if (firstErr instanceof Error && (firstErr.message.includes('تعارض') || firstErr.message.includes('جلسة تانية'))) {
+          prodItem = await saveOnce(true);
         } else {
           throw firstErr;
         }
@@ -1991,13 +2217,15 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
     const targetTreeKey = isFirstShippingTab ? 'nzm_jkr_first_shipping_game_tree' : 'nzm_jkr_games_tree';
     const isCloud = typeof db.isCloudHydrated === 'function' && db.isCloudHydrated();
 
-    const runCommitAttempt = async () => {
+    const runCommitAttempt = async (refreshBeforeSave = false) => {
       if (isCloud) {
         db.clearCloudSyncFailure?.();
-        try {
-          await db.refreshCloudKvKey?.(targetTreeKey);
-        } catch {
-          // Fallback to local cache if offline/mock
+        if (refreshBeforeSave) {
+          try {
+            await db.refreshCloudKvKey?.(targetTreeKey);
+          } catch {
+            // Fallback to local cache if offline/mock
+          }
         }
       }
       const latestTree = isFirstShippingTab ? db.getFirstShippingGameTree() : db.getGameTree();
@@ -2018,11 +2246,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
 
     let result;
     try {
-      result = await runCommitAttempt();
+      result = await runCommitAttempt(false);
     } catch (firstErr) {
-      if (firstErr instanceof Error && firstErr.message.includes('تعارض')) {
+      if (firstErr instanceof Error && (firstErr.message.includes('تعارض') || firstErr.message.includes('جلسة تانية'))) {
         // Re-fetch authoritative tree and retry once cleanly
-        result = await runCommitAttempt();
+        result = await runCommitAttempt(true);
       } else {
         loadData();
         throw firstErr;
@@ -2514,7 +2742,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                   onChange={e => setSortBy(e.target.value as any)}
                   className="rounded-xl bg-gray-100 dark:bg-[#141417] border border-gray-200 dark:border-[#27272A] px-3 py-1.5 font-bold text-xs text-zinc-900 dark:text-zinc-100 outline-none"
                 >
-                  <option value="newest">الأحدث</option>
+                  <option value="newest">الترتيب المخصص (الافتراضي)</option>
                   <option value="oldest">الأقدم</option>
                   <option value="name">الاسم (أ - ي)</option>
                   <option value="most_sold">الأكثر طلباً</option>
@@ -2621,14 +2849,33 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                 return (
                   <div
                     key={game.id}
-                    className={`rounded-2xl border transition-all overflow-hidden ${isGameActive
+                    draggable={isOwner && sortBy !== 'name'}
+                    onDragStart={(e) => handleDragStartGame(e, game)}
+                    onDragOver={(e) => handleDragOverTarget(e, `game_${game.id}`)}
+                    onDragLeave={handleDragLeaveTarget}
+                    onDrop={(e) => handleDropOnGame(e, game.id)}
+                    onDragEnd={handleDragEndAny}
+                    className={`rounded-2xl border transition-all ${
+                      dragOverTarget === `game_${game.id}` && draggingItem?.type === 'game'
+                        ? 'border-2 border-dashed border-orange-500 ring-2 ring-orange-500/30 bg-orange-500/5 shadow-lg'
+                        : isGameActive
                         ? 'bg-white dark:bg-[#18181B] border-gray-200 dark:border-[#27272A] shadow-xs'
                         : 'bg-gray-50/70 dark:bg-[#141417] border-rose-500/30 opacity-85'
-                      }`}
+                    }`}
                   >
                     {/* Level 1: Game Header */}
-                    <div className="p-4 bg-gray-50/50 dark:bg-[#141417] border-b border-gray-100 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-3">
+                    <div className={`p-4 bg-gray-50/50 dark:bg-[#141417] border-b border-gray-100 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-3 ${isGameCollapsed ? 'rounded-2xl border-b-0' : 'rounded-t-2xl'}`}>
                       <div className="flex items-center gap-3">
+                        {/* Drag Handle for Game */}
+                        {isOwner && sortBy !== 'name' && (
+                          <div
+                            className="text-zinc-300 dark:text-zinc-600 hover:text-orange-500 cursor-grab active:cursor-grabbing p-0.5 shrink-0"
+                            title="اسحب اللعبة لتغيير ترتيبها"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </div>
+                        )}
+
                         {/* Collapse / Expand Chevron */}
                         <button
                           type="button"
@@ -2782,6 +3029,45 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
 
                         {isOwner && (
                           <>
+                            <div className="relative">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                icon={<ArrowUpDown className="w-3.5 h-3.5 text-orange-500" />}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const key = `game:${game.id}`;
+                                  setOpenPriceSortKey(prev => (prev === key ? null : key));
+                                }}
+                                title="ترتيب منتجات هذه اللعبة حسب السعر"
+                              >
+                                ترتيب بالسعر
+                              </Button>
+                              {openPriceSortKey === `game:${game.id}` && (
+                                <div
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="absolute left-0 top-full mt-1.5 z-50 w-48 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xl p-1.5 space-y-1 text-right"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSortProductsByPrice({ level: 'game', gameId: game.id }, 'asc')}
+                                    className="w-full text-right px-2.5 py-1.5 rounded-lg hover:bg-orange-500/10 text-zinc-800 dark:text-zinc-200 font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                                  >
+                                    <span>⬆️</span>
+                                    <span>من الأقل للأعلى سعراً</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSortProductsByPrice({ level: 'game', gameId: game.id }, 'desc')}
+                                    className="w-full text-right px-2.5 py-1.5 rounded-lg hover:bg-orange-500/10 text-zinc-800 dark:text-zinc-200 font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                                  >
+                                    <span>⬇️</span>
+                                    <span>من الأعلى للأقل سعراً</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
                             <Button
                               variant="outline"
                               size="sm"
@@ -2855,24 +3141,45 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                             return (
                               <div
                                 key={section.id}
-                                onDragOver={(e) => handleDragOverTarget(e, `sec_${section.id}`)}
+                                draggable={isOwner}
+                                onDragStart={(e) => handleDragStartSection(e, game.id, section)}
+                                onDragOver={(e) => {
+                                  if (!draggingItem || draggingItem.type !== 'game') {
+                                    handleDragOverTarget(e, `sec_${section.id}`);
+                                  }
+                                }}
                                 onDragLeave={handleDragLeaveTarget}
-                                onDrop={(e) => handleDropOnSection(e, game.id, section.id)}
-                                className={`rounded-xl border transition-all overflow-hidden ${
+                                onDrop={(e) => {
+                                  if (draggingItem?.type === 'game') return;
+                                  handleDropOnSection(e, game.id, section.id);
+                                }}
+                                onDragEnd={handleDragEndAny}
+                                className={`rounded-xl border transition-all ${
                                   dragOverTarget === `sec_${section.id}`
                                     ? 'border-2 border-dashed border-orange-500 bg-orange-500/10 shadow-lg scale-[1.002]'
                                     : 'border-gray-100 dark:border-[#27272A] bg-gray-50/30 dark:bg-[#18181B]/50'
                                 }`}
                               >
                                 {dragOverTarget === `sec_${section.id}` && (
-                                  <div className="bg-orange-500 text-white font-bold text-center py-1.5 text-xs animate-pulse">
-                                    📥 إفلات هنا للنقل إلى قسم: {section.name}
+                                  <div className="bg-orange-500 text-white font-bold text-center py-1.5 text-xs animate-pulse rounded-t-xl">
+                                    {draggingItem?.type === 'section'
+                                      ? `📥 إفلات هنا لإعادة ترتيب قسم: ${section.name}`
+                                      : `📥 إفلات هنا للنقل إلى قسم: ${section.name}`}
                                   </div>
                                 )}
 
                                 {/* Level 2: Section Header */}
-                                <div className="p-3 bg-gray-100/50 dark:bg-[#141417]/80 flex items-center justify-between gap-3 border-b border-gray-100 dark:border-[#27272A]">
+                                <div className={`p-3 bg-gray-100/50 dark:bg-[#141417]/80 flex items-center justify-between gap-3 border-b border-gray-100 dark:border-[#27272A] ${isSecCollapsed ? 'rounded-xl border-b-0' : 'rounded-t-xl'}`}>
                                   <div className="flex items-center gap-2">
+                                    {isOwner && (
+                                      <div
+                                        className="text-zinc-300 dark:text-zinc-600 hover:text-orange-500 cursor-grab active:cursor-grabbing p-0.5 shrink-0"
+                                        title="اسحب القسم لتغيير ترتيبه داخل اللعبة"
+                                      >
+                                        <GripVertical className="w-3.5 h-3.5" />
+                                      </div>
+                                    )}
+
                                     <button
                                       type="button"
                                       onClick={() => toggleSectionCollapse(section.id)}
@@ -2950,6 +3257,45 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
 
                                     {isOwner && (
                                       <>
+                                        <div className="relative">
+                                          <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              const key = `section:${game.id}:${section.id}`;
+                                              setOpenPriceSortKey(prev => (prev === key ? null : key));
+                                            }}
+                                            icon={<ArrowUpDown className="w-3 h-3 text-orange-500" />}
+                                            title="ترتيب منتجات هذا القسم حسب السعر"
+                                          >
+                                            ترتيب بالسعر
+                                          </Button>
+                                          {openPriceSortKey === `section:${game.id}:${section.id}` && (
+                                            <div
+                                              onClick={(e) => e.stopPropagation()}
+                                              className="absolute left-0 top-full mt-1 z-50 w-48 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xl p-1.5 space-y-1 text-right"
+                                            >
+                                              <button
+                                                type="button"
+                                                onClick={() => handleSortProductsByPrice({ level: 'section', gameId: game.id, sectionId: section.id }, 'asc')}
+                                                className="w-full text-right px-2.5 py-1.5 rounded-lg hover:bg-orange-500/10 text-zinc-800 dark:text-zinc-200 font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                                              >
+                                                <span>⬆️</span>
+                                                <span>من الأقل للأعلى سعراً</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleSortProductsByPrice({ level: 'section', gameId: game.id, sectionId: section.id }, 'desc')}
+                                                className="w-full text-right px-2.5 py-1.5 rounded-lg hover:bg-orange-500/10 text-zinc-800 dark:text-zinc-200 font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                                              >
+                                                <span>⬇️</span>
+                                                <span>من الأعلى للأقل سعراً</span>
+                                              </button>
+                                            </div>
+                                          )}
+                                        </div>
+
                                         <Button
                                           variant="ghost"
                                           size="sm"
@@ -3009,9 +3355,17 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                                           key={group.id}
                                           draggable={isOwner}
                                           onDragStart={(e) => handleDragStartGroup(e, game.id, section.id, group)}
-                                          onDragOver={(e) => handleDragOverTarget(e, `grp_${group.id}`)}
+                                          onDragOver={(e) => {
+                                            if (!draggingItem || draggingItem.type === 'group' || draggingItem.type === 'product') {
+                                              handleDragOverTarget(e, `grp_${group.id}`);
+                                            }
+                                          }}
                                           onDragLeave={handleDragLeaveTarget}
-                                          onDrop={(e) => handleDropOnGroup(e, game.id, section.id, group.id)}
+                                          onDrop={(e) => {
+                                            if (draggingItem && draggingItem.type !== 'group' && draggingItem.type !== 'product') return;
+                                            handleDropOnGroup(e, game.id, section.id, group.id);
+                                          }}
+                                          onDragEnd={handleDragEndAny}
                                           className={`p-3 rounded-xl border transition-all space-y-2.5 ${
                                             dragOverTarget === `grp_${group.id}`
                                               ? 'border-2 border-dashed border-purple-500 bg-purple-500/10 shadow-lg scale-[1.002]'
@@ -3020,7 +3374,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                                         >
                                           {dragOverTarget === `grp_${group.id}` && (
                                             <div className="bg-purple-600 text-white font-bold text-center py-1.5 text-xs rounded-lg animate-pulse">
-                                              📥 إفلات هنا لنقل المنتج إلى مجموعة: {group.name}
+                                              {draggingItem?.type === 'group'
+                                                ? `📥 إفلات هنا لإعادة ترتيب مجموعة: ${group.name}`
+                                                : `📥 إفلات هنا لنقل المنتج إلى مجموعة: ${group.name}`}
                                             </div>
                                           )}
 
@@ -3124,6 +3480,45 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                                               </Button>
                                               {isOwner && (
                                                 <>
+                                                  <div className="relative">
+                                                    <Button
+                                                      variant="ghost"
+                                                      size="sm"
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        const key = `group:${game.id}:${section.id}:${group.id}`;
+                                                        setOpenPriceSortKey(prev => (prev === key ? null : key));
+                                                      }}
+                                                      icon={<ArrowUpDown className="w-3 h-3 text-orange-500" />}
+                                                      title="ترتيب منتجات هذه المجموعة حسب السعر"
+                                                    >
+                                                      ترتيب بالسعر
+                                                    </Button>
+                                                    {openPriceSortKey === `group:${game.id}:${section.id}:${group.id}` && (
+                                                      <div
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        className="absolute left-0 top-full mt-1 z-50 w-48 rounded-xl bg-white dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A] shadow-xl p-1.5 space-y-1 text-right"
+                                                      >
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => handleSortProductsByPrice({ level: 'group', gameId: game.id, sectionId: section.id, groupId: group.id }, 'asc')}
+                                                          className="w-full text-right px-2.5 py-1.5 rounded-lg hover:bg-orange-500/10 text-zinc-800 dark:text-zinc-200 font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                                                        >
+                                                          <span>⬆️</span>
+                                                          <span>من الأقل للأعلى سعراً</span>
+                                                        </button>
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => handleSortProductsByPrice({ level: 'group', gameId: game.id, sectionId: section.id, groupId: group.id }, 'desc')}
+                                                          className="w-full text-right px-2.5 py-1.5 rounded-lg hover:bg-orange-500/10 text-zinc-800 dark:text-zinc-200 font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                                                        >
+                                                          <span>⬇️</span>
+                                                          <span>من الأعلى للأقل سعراً</span>
+                                                        </button>
+                                                      </div>
+                                                    )}
+                                                  </div>
+
                                                   <Button
                                                     variant="ghost"
                                                     size="sm"
@@ -3186,6 +3581,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                                                   isSelected={selectedProductIds.has(prod.id)}
                                                   onToggleSelect={() => handleToggleSelectProduct(prod.id)}
                                                   onDragStart={(e) => handleDragStartProduct(e, prod)}
+                                                  isDragOver={dragOverTarget === `prod_${prod.id}` && draggingItem?.type === 'product'}
+                                                  onDragOver={(e) => {
+                                                    if (draggingItem?.type === 'product') handleDragOverTarget(e, `prod_${prod.id}`);
+                                                  }}
+                                                  onDragLeave={handleDragLeaveTarget}
+                                                  onDrop={(e) => {
+                                                    if (draggingItem && draggingItem.type !== 'product') return;
+                                                    handleDropOnProduct(e, game.id, section.id, group.id, prod.id);
+                                                  }}
+                                                  onDragEnd={handleDragEndAny}
                                                 />
                                               ))}
                                             </div>
@@ -3218,6 +3623,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({ department = 'cust
                                             isSelected={selectedProductIds.has(prod.id)}
                                             onToggleSelect={() => handleToggleSelectProduct(prod.id)}
                                             onDragStart={(e) => handleDragStartProduct(e, prod)}
+                                            isDragOver={dragOverTarget === `prod_${prod.id}` && draggingItem?.type === 'product'}
+                                            onDragOver={(e) => {
+                                              if (draggingItem?.type === 'product') handleDragOverTarget(e, `prod_${prod.id}`);
+                                            }}
+                                            onDragLeave={handleDragLeaveTarget}
+                                            onDrop={(e) => {
+                                              if (draggingItem && draggingItem.type !== 'product') return;
+                                              handleDropOnProduct(e, game.id, section.id, undefined, prod.id);
+                                            }}
+                                            onDragEnd={handleDragEndAny}
                                           />
                                         ))}
                                       </div>
@@ -5209,6 +5624,11 @@ interface ProductCardProps {
   isSelected?: boolean;
   onToggleSelect?: () => void;
   onDragStart?: (e: React.DragEvent) => void;
+  isDragOver?: boolean;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDragLeave?: (e: React.DragEvent) => void;
+  onDrop?: (e: React.DragEvent) => void;
+  onDragEnd?: () => void;
 }
 
 const ProductCard: React.FC<ProductCardProps> = ({
@@ -5230,7 +5650,12 @@ const ProductCard: React.FC<ProductCardProps> = ({
   onQuickMove,
   isSelected,
   onToggleSelect,
-  onDragStart
+  onDragStart,
+  isDragOver,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd
 }) => {
   const isProdActive = product.isActive !== false;
   const isOutOfStock = product.availableQuantity !== undefined && product.availableQuantity !== null && product.availableQuantity <= 0;
@@ -5239,8 +5664,14 @@ const ProductCard: React.FC<ProductCardProps> = ({
     <div
       draggable={isOwner}
       onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
       className={`p-3 rounded-2xl border transition-all space-y-2.5 shadow-xs relative group ${
-        isSelected
+        isDragOver
+          ? 'border-2 border-dashed border-orange-500 ring-2 ring-orange-500/30 bg-orange-500/10'
+          : isSelected
           ? 'bg-orange-500/10 border-orange-500 ring-2 ring-orange-500/40'
           : !isProdActive || isOutOfStock
           ? 'bg-rose-500/5 border-rose-500/30'

@@ -5,6 +5,12 @@
 
 import { supabase } from '../lib/supabase';
 import { eventBus } from '../services/eventBus';
+import { computeCatalogGameDiff } from '../services/catalog/catalogOrdering';
+
+const FAST_CATALOG_TREE_KEYS = new Set([
+  'nzm_jkr_games_tree',
+  'nzm_jkr_first_shipping_game_tree',
+]);
 
 export const KEY_TO_TABLE_MAP: Record<string, string> = {
   'nzm_jkr_users': 'users',
@@ -86,6 +92,10 @@ class SupabaseStorageAdapter {
   private pendingValues = new Map<string, any>();
   private atomicTimer: ReturnType<typeof setTimeout> | null = null;
   private atomicChain: Promise<void> = Promise.resolve();
+  private catalogPending = new Map<string, any>();
+  private catalogTimer: ReturnType<typeof setTimeout> | null = null;
+  private catalogChain: Promise<void> = Promise.resolve();
+  private fastCatalogApiUnavailable = false;
   private syncFailure: Error | null = null;
   private testScope = '';
   private sessionGeneration = 0;
@@ -118,18 +128,181 @@ class SupabaseStorageAdapter {
   public clearSession(): void {
     this.sessionGeneration++;
     if (this.atomicTimer) clearTimeout(this.atomicTimer);
-    this.atomicTimer = null; this.pendingValues.clear(); this.pendingWrites.clear();
+    if (this.catalogTimer) clearTimeout(this.catalogTimer);
+    this.atomicTimer = null; this.catalogTimer = null;
+    this.pendingValues.clear(); this.catalogPending.clear(); this.pendingWrites.clear();
     if (this.realtimeChannel) { void supabase.removeChannel(this.realtimeChannel); this.realtimeChannel = null; }
     this.cache.clear(); this.persistedRecords.clear(); this.kvRecords.clear(); this.knownIdsByTable.clear();
     this.isHydrated = false; this.hydrationPromise = null; this.testScope = '';
   }
 
+  private canUseFastCatalogApi(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      typeof fetch === 'function' &&
+      !this.testScope &&
+      !this.fastCatalogApiUnavailable &&
+      typeof supabase.auth?.getSession === 'function'
+    );
+  }
+
   public async flush(): Promise<void> {
     if (typeof supabase.rpc !== 'function') return; // isolated legacy transport test double
+    if (this.catalogTimer) {
+      clearTimeout(this.catalogTimer);
+      this.catalogTimer = null;
+      this.enqueueFastCatalogCommit();
+    } else if (this.catalogPending.size) {
+      this.enqueueFastCatalogCommit();
+    }
+    await this.catalogChain;
     if (this.atomicTimer) { clearTimeout(this.atomicTimer); this.atomicTimer = null; }
     this.enqueueAtomicCommit();
     await this.atomicChain;
     if (this.syncFailure) throw this.syncFailure;
+  }
+
+  private enqueueFastCatalogCommit(): void {
+    this.catalogChain = this.catalogChain.then(async () => {
+      if (!this.catalogPending.size) return;
+      const generation = this.sessionGeneration;
+      const entries = new Map(this.catalogPending);
+      this.catalogPending.clear();
+
+      let accessToken = '';
+      try {
+        const { data } = await supabase.auth.getSession();
+        accessToken = data?.session?.access_token || '';
+      } catch {
+        accessToken = '';
+      }
+
+      if (!accessToken) {
+        for (const [k, val] of entries) {
+          this.pendingValues.set(k, val);
+        }
+        this.enqueueAtomicCommit();
+        return;
+      }
+
+      try {
+        for (const [key, nextTree] of entries) {
+          if (generation !== this.sessionGeneration) return;
+          const cleanKey = key.replace(/^nzm_jkr_/, '');
+          const prevStr = this.kvRecords.get(key) ?? this.kvRecords.get(cleanKey);
+          let prevTree: any = null;
+          if (prevStr !== undefined) {
+            try {
+              prevTree = JSON.parse(prevStr);
+            } catch {
+              prevTree = null;
+            }
+          }
+
+          const diff = computeCatalogGameDiff(Array.isArray(prevTree) ? prevTree : null, Array.isArray(nextTree) ? nextTree : []);
+          if (diff.unchanged) {
+            if (!this.catalogPending.has(key)) this.pendingWrites.delete(key);
+            continue;
+          }
+
+          const operationId = crypto.randomUUID();
+          eventBus.publish('STORAGE_SAVING', { operationId, key });
+
+          const payload = {
+            treeKey: key,
+            mode: diff.mode,
+            gameOrder: diff.gameOrder,
+            upsertedGames: diff.upsertedGames,
+            deletedGameIds: diff.deletedGameIds,
+            ...(diff.mode === 'full' ? { fullTree: diff.fullTree } : {}),
+          };
+
+          const postCommit = async () =>
+            fetch('/api/catalog/commit', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify(payload),
+              cache: 'no-store',
+            });
+
+          let response: Response;
+          try {
+            response = await postCommit();
+            if (response.status === 502 || response.status === 504) {
+              response = await postCommit();
+            }
+          } catch {
+            // Retry once on transient network drop
+            response = await postCommit();
+          }
+
+          if (generation !== this.sessionGeneration) return;
+
+          if (response.status === 404 || response.status === 503) {
+            this.fastCatalogApiUnavailable = true;
+            this.pendingValues.set(key, nextTree);
+            this.enqueueAtomicCommit();
+            continue;
+          }
+
+          const rawText = await response.text();
+          let body: any = {};
+          try {
+            body = rawText ? JSON.parse(rawText) : {};
+          } catch {
+            body = {};
+          }
+
+          if (!response.ok) {
+            throw new Error(
+              body?.error ||
+                (response.status === 409
+                  ? 'حدث تعارض أثناء حفظ الكتالوج. تم تحديث البيانات، أعد المحاولة.'
+                  : `تعذر حفظ تعديلات الكتالوج (HTTP ${response.status}).`)
+            );
+          }
+
+          const serialized = JSON.stringify(nextTree);
+          this.kvRecords.set(key, serialized);
+          this.kvRecords.set(cleanKey, serialized);
+          if (!this.catalogPending.has(key)) this.pendingWrites.delete(key);
+          this.syncFailure = null;
+          eventBus.publish('STORAGE_SAVED', {
+            operationId,
+            committedAt: body?.updatedAt,
+          });
+        }
+      } catch (cause) {
+        if (generation !== this.sessionGeneration) return;
+        if (this.catalogTimer) clearTimeout(this.catalogTimer);
+        this.catalogTimer = null;
+        this.catalogPending.clear();
+        for (const k of entries.keys()) {
+          this.pendingWrites.delete(k);
+        }
+        const conflict =
+          cause instanceof Error &&
+          (cause.message.includes('تعارض') || cause.message.includes('جلسة تانية'));
+        const failure = new Error(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : 'تعذر حفظ تعديلات الكتالوج. تم تحميل أحدث نسخة؛ أعد المحاولة.'
+        );
+        this.syncFailure = failure;
+        for (const k of entries.keys()) {
+          try {
+            await this.refreshKvKey(k);
+          } catch {
+            /* keep original failure */
+          }
+        }
+        eventBus.publish('DATA_SYNCED', { table: 'system_kv', fastCatalogRefresh: true });
+        eventBus.publish('STORAGE_ERROR', { error: failure, conflict });
+      }
+    });
   }
 
   public clearSyncFailure(): void {
@@ -503,6 +676,15 @@ class SupabaseStorageAdapter {
   private scheduleSyncToSupabase(key: string, value: any): void {
     key = this.canonicalKey(key);
     this.pendingWrites.add(key);
+    if (FAST_CATALOG_TREE_KEYS.has(key) && this.canUseFastCatalogApi()) {
+      this.catalogPending.set(key, structuredClone(value));
+      if (this.catalogTimer) clearTimeout(this.catalogTimer);
+      this.catalogTimer = setTimeout(() => {
+        this.catalogTimer = null;
+        this.enqueueFastCatalogCommit();
+      }, 250);
+      return;
+    }
     if (typeof supabase.rpc === 'function') {
       this.pendingValues.set(key,structuredClone(value));
       if (this.atomicTimer) clearTimeout(this.atomicTimer);
