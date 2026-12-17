@@ -18,6 +18,7 @@ import { PricingEngine } from '../../services/pricing/pricingEngine';
 import { FinancialEngine } from '../../services/financial/financialEngine';
 import { CustomerSource } from '../../types/customer.types';
 import { PlatformSourceSelector } from '../../components/common/PlatformSourceSelector';
+import { cleanPhoneInput } from '../../utils/phoneUtils';
 import {
   Edit3,
   User,
@@ -720,7 +721,14 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
             </div>
             <div>
               <label className="block font-bold text-zinc-700 dark:text-zinc-300 mb-1">رقم الهاتف *</label>
-              <Input value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="رقم الهاتف..." />
+              <Input
+                type="tel"
+                dir="ltr"
+                className="text-left font-mono"
+                value={customerPhone}
+                onChange={e => setCustomerPhone(cleanPhoneInput(e.target.value))}
+                placeholder="رقم الهاتف..."
+              />
             </div>
             <div>
               <label className="block font-bold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center gap-1">

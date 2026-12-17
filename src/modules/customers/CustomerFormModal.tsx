@@ -431,9 +431,12 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
 
           <Input
             label="رقم الهاتف (شرط: لا يتكرر) *"
+            type="tel"
+            dir="ltr"
+            className="text-left font-mono"
             placeholder="مثال: 01012345678 أو +2012... أو رقم دولي"
             value={formData.phone || ''}
-            onChange={e => handleFieldChange('phone', e.target.value)}
+            onChange={e => handleFieldChange('phone', cleanPhoneInput(e.target.value))}
             error={errors.phone}
             icon={<Phone className="w-4 h-4" />}
           />

@@ -11,9 +11,14 @@ import { CustomerSubscription, SubscriptionPayment } from '../types/subscription
 import { Dealer } from '../types/dealer.types';
 import { UnifiedWalletTransaction } from '../types/customer.types';
 import { db } from '../database/db';
-import { isSamePhoneNumber } from './phoneUtils';
+import { cleanPhoneInput, isSamePhoneNumber } from './phoneUtils';
 import { getTicketCustomerBalanceSnapshot } from './ticketBalanceSnapshot';
 import { JKR_OFFICIAL_LOGO_DATA_URL } from '../assets/logoBase64';
+
+const formatLtrPhoneForCanvas = (rawPhone?: string | null): string => {
+  const cleaned = cleanPhoneInput(rawPhone || '').replace(/\s+/g, ' ').trim();
+  return cleaned ? `\u2066${cleaned}\u2069` : '';
+};
 
 // =============================================================
 // OFFICIAL LOGO PRELOADER & CANVAS DRAWER
@@ -499,7 +504,7 @@ export const generateTicketInvoiceCanvas = (
 
   ctx.fillStyle = '#0F172A';
   ctx.font = 'bold 16px "Segoe UI", Tahoma, Arial, sans-serif';
-  ctx.fillText(`${ticket.customerName} (${ticket.customerPhone})`, width - 60, 208);
+  ctx.fillText(`${ticket.customerName} (${formatLtrPhoneForCanvas(ticket.customerPhone)})`, width - 60, 208);
 
   ctx.fillStyle = '#64748B';
   ctx.font = '12px "Segoe UI", Tahoma, Arial, sans-serif';
@@ -945,7 +950,7 @@ export const generateSubscriptionInvoiceCanvas = (
 
   ctx.fillStyle = '#64748B';
   ctx.font = '12px "Segoe UI", Tahoma, Arial, sans-serif';
-  ctx.fillText(`العميل: ${subscription.customerName} (${subscription.customerPhone})`, width - 60, 232);
+  ctx.fillText(`العميل: ${subscription.customerName} (${formatLtrPhoneForCanvas(subscription.customerPhone)})`, width - 60, 232);
 
   // Dates (Start & Expiry)
   ctx.fillStyle = '#1E1B4B';

@@ -21,7 +21,7 @@ import { Modal } from '../../components/common/Modal';
 import { Input } from '../../components/common/Input';
 import { DateRangeFilter } from '../../components/common/DateRangeFilter';
 import { TablePagination } from '../../components/common/TablePagination';
-import { normalizePhoneNumber, isSamePhoneNumber, isValidPhoneNumber } from '../../utils/phoneUtils';
+import { cleanPhoneInput, normalizePhoneNumber, isSamePhoneNumber, isValidPhoneNumber } from '../../utils/phoneUtils';
 import { PlatformSourceSelector, PlatformSourceBadge, getPlatformConfig, getSavedPlatformOrder } from '../../components/common/PlatformSourceSelector';
 import { CustomerSource } from '../../types/customer.types';
 import {
@@ -4700,7 +4700,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                   placeholder="ابحث برقم الهاتف أو اكتب رقم جديد..."
                   value={customerPhone}
                   onChange={e => {
-                    setCustomerPhone(e.target.value);
+                    setCustomerPhone(cleanPhoneInput(e.target.value));
                     setIsPhoneDropdownOpen(true);
                   }}
                   onFocus={() => setIsPhoneDropdownOpen(true)}
@@ -4723,7 +4723,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                       >
                         <div>
                           <strong className="break-words text-zinc-900 dark:text-zinc-100 block text-xs">{cust.name}</strong>
-                          <span className="text-[11px] font-mono text-zinc-400">{cust.phone}</span>
+                          <span dir="ltr" className="text-[11px] font-mono text-zinc-400 inline-block">{cust.phone}</span>
                         </div>
                         <div className="text-left font-mono text-[10px]">
                           <span className="text-emerald-500 font-bold block">كاش باك: {formatCurrency(cust.cashbackBalance || 0)}</span>
@@ -4743,7 +4743,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                       <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0" />
                       <div>
                         <strong className="text-rose-600 dark:text-rose-400 block text-xs">⚠️ هذا الحساب مجمد ولا يمكن التعامل معه.</strong>
-                        <span className="text-[11px] font-mono text-zinc-400">{matchedCustomer.name} ({matchedCustomer.phone})</span>
+                        <span className="text-[11px] font-mono text-zinc-400">{matchedCustomer.name} (<span dir="ltr" className="inline-block">{matchedCustomer.phone}</span>)</span>
                       </div>
                     </div>
                     <span className="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-400 text-xs">حساب مجمد 🔒</span>
@@ -4754,7 +4754,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                       <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                       <div>
                         <strong className="text-zinc-900 dark:text-zinc-100 font-bold">{matchedCustomer.name}</strong>
-                        <span className="text-zinc-400 text-[11px] font-mono mr-2 break-all">({matchedCustomer.phone})</span>
+                        <span className="text-zinc-400 text-[11px] font-mono mr-2 break-all">(<span dir="ltr" className="inline-block">{matchedCustomer.phone}</span>)</span>
                       </div>
                     </div>
 
@@ -5553,6 +5553,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           <form onSubmit={handleSaveQuickCustomer} className="space-y-4 text-right text-xs">
             <Input
               label={department === 'dealers' ? 'رقم هاتف التاجر (تم تثبيته) *' : 'رقم الهاتف (تم تثبيته) *'}
+              type="tel"
+              dir="ltr"
+              className="text-left font-mono"
               value={customerPhone}
               disabled
             />
