@@ -13830,6 +13830,21 @@ class LocalDatabase {
     const allGames = [...games, ...firstShippingGames];
     let gamesTreeModified = false;
 
+    // Atomic snapshots so a failure on any item rolls back ALL previous item deductions
+    const jkrStorageKeys = [
+      'jkr_wallets_v2',
+      'jkr_wallet_lots_v2',
+      'jkr_wallet_consumptions_v2',
+      'jkr_wallet_transactions_v2',
+      STORAGE_KEYS.STORE_WALLETS,
+      STORAGE_KEYS.GAMES_TREE
+    ];
+    const jkrSnapshots = jkrStorageKeys.map(k => ({
+      key: k,
+      val: structuredClone(this.getItem<unknown>(k, undefined as any))
+    }));
+    const prevTicketItems = structuredClone(ticket.items);
+
     const allConsumedLots: any[] = [];
     let totalFIFOCostEGP = 0;
     let totalFIFOCostUSD = 0;
@@ -14055,7 +14070,7 @@ class LocalDatabase {
       const referralEGP = ticket.referralCommissionEarned ?? pSnap.referralCommissionAmountEGP ?? 0;
       const fixedCostEGP = ticket.fixedCostAmount ?? pSnap.fixedCostEGP ?? pSnap.operationalExpensesEGP ?? 0;
       const financialCalc = calculateTicketFinancials({
-        grossSellingPriceEGP: ticket.totalProductsAmount ?? pSnap.grossSellingPriceEGP ?? 0,
+        grossSellingPriceEGP: ticket.totalProductsAmount ?? pSnap.grossSellingPriceEGP ?? ticket.requiredAmount ?? 0,
         commercialDiscountEGP: ticket.couponDiscountAmount ?? pSnap.appliedDiscountEGP ?? 0,
         cashbackUsed: ticket.cashbackUsed ?? 0,
         referralBalanceUsed: ticket.referralBalanceUsed ?? 0,
@@ -14075,6 +14090,14 @@ class LocalDatabase {
       wSnap.netProfitEGP = calculatedNetProfit;
     }
     if (hasConsumptionFailure) {
+      for (const s of jkrSnapshots) {
+        if (s.val === undefined) {
+          supabaseStorage.removeItem(s.key);
+        } else {
+          this.setItem(s.key, s.val);
+        }
+      }
+      ticket.items = prevTicketItems;
       ticket.stockDeducted = false;
       return false;
     }
@@ -14730,11 +14753,17 @@ class LocalDatabase {
 
     // 10. Automatic Stock & Priority Wallet Cascade Deductions for each item
     if (!ticket.stockDeducted) {
-      this.consumeTicketProductStock(ticket, {
+      const deductedOk = this.consumeTicketProductStock(ticket, {
         id: completedBy,
         name: completedBy,
         role: 'user'
       });
+      if (!deductedOk) {
+        return {
+          success: false,
+          message: 'تعذر إتمام التذكرة لعدم كفاية المخزون/النقاط لأحد البنود؛ تم إلغاء الخصم الجزئي والحفاظ على التذكرة كما هي'
+        };
+      }
     }
 
     // 11. Deduct holding reservation funds from w_trust upon product delivery

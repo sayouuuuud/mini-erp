@@ -180,13 +180,13 @@
 - [x] 3.03 — الإحالات (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_303_referrals.ts` 5/5)
 - [x] 3.04 — الأمانات (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_304_trust.ts` 3/3)
 - [x] 3.05 — تحويل الكاش باك (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_305_cashback_transfer.ts` 7/7)
-- [ ] 3.06 — الأرباح وتمويل التحويل
+- [x] 3.06 — الأرباح وتمويل التحويل (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_306_profit_funding.ts` 3/3)
 - [x] 3.07 — مخصص التشغيل وصرفه (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_307_operating_expenses.ts` 1/1)
 - [x] 3.08 — الديون والتحصيل (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_308_debts.ts` 11/11)
 - [x] 3.09 — الرواتب والسلف (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_309_salaries.ts` 10/10)
-- [ ] 3.10 — المصروفات والتقارير
-- [ ] 3.11 — العملات والجرد
-- [ ] 3.12 — المخزون وتكلفة البيع
+- [x] 3.10 — المصروفات والتقارير (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_310_expenses_reports.ts` 4/4)
+- [x] 3.11 — العملات والجرد (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_311_currencies_audit.ts` 5/5)
+- [x] 3.12 — المخزون وتكلفة البيع (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_312_inventory_fifo.ts` 3/3)
 - [x] 3.13 — الاحتيال والصلاحيات (اجتاز `TZ=Africa/Cairo node --import tsx --test --test-force-exit tests/test_phase3_313_fraud_permissions.ts` 9/9 + `test_ticket_fraud.cjs` 17/17 + `test_fraud_ui.cjs` PASS)
 - [x] 3.14 — ثبات الفاتورة (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_314_invoice_snapshot.ts` 6/6)
 - [ ] 3.15 — بناء مرجع حسابي مستقل وتجربة قصيرة
