@@ -189,7 +189,7 @@
 - [x] 3.12 — المخزون وتكلفة البيع (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_312_inventory_fifo.ts` 4/4)
 - [x] 3.13 — الاحتيال والصلاحيات (اجتاز `TZ=Africa/Cairo node --import tsx --test --test-force-exit tests/test_phase3_313_fraud_permissions.ts` 9/9 + `test_ticket_fraud.cjs` 17/17 + `test_fraud_ui.cjs` PASS)
 - [x] 3.14 — ثبات الفاتورة (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_314_invoice_snapshot.ts` 6/6)
-- [ ] 3.15 — بناء مرجع حسابي مستقل وتجربة قصيرة
+- [x] 3.15 — بناء مرجع حسابي مستقل وتجربة قصيرة (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_315_oracle_500.ts` 3/3؛ بذرة `315202612`: `500` خطوة، `skipped: 0`، `expectedRejections: 44`، `sale: 181`، `balance_use: 62`، `withdrawal: 64`، `cancel_withdrawal: 37`، `edit: 34`، `reservation: 9`، `transfer: 60`، `shift_close: 9`، مع إثبات الحتمية وحساسية حقن `+0.01`)
 - [ ] 3.16 — اختبار تحمّل 10,000 عملية والقبول النهائي
 
 ## البيانات التاريخية والتسليم
