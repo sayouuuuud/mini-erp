@@ -304,6 +304,8 @@ export interface StoreWalletTransaction {
   receivingPhoneNumber?: string; // رقم خط الاستقبال المستلم عليه بالمحفظة
   walletNumberId?: string; // معرف الخط الداخلي
   walletPhoneNumber?: string; // رقم الخط الداخلي
+  receiptAdjustmentType?: 'ticket_receipt_correction';
+  receiptAdjustmentRef?: string;
   performedBy?: {
     id: string;
     name: string;

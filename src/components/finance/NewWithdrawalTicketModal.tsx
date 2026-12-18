@@ -68,6 +68,16 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
   const [referralAmount, setReferralAmount] = useState<number>(0);
   const [cashbackAmount, setCashbackAmount] = useState<number>(0);
   const [withdrawalNotes, setWithdrawalNotes] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const treasuryAvailabilities = useMemo(() => {
+    if (partyType !== 'customer') return null;
+    return {
+      trust: db.getTreasuryAvailability('trust'),
+      referrals: db.getTreasuryAvailability('referrals'),
+      cashback: db.getTreasuryAvailability('cashback')
+    };
+  }, [partyType, isOpen, mainAmount, referralAmount, cashbackAmount]);
 
   // Auto-initialize if defaultPartyId or preselectedPhone is provided
   useEffect(() => {
@@ -159,83 +169,98 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
   const totalWithdrawalAmount = (Number(mainAmount) || 0) + (Number(referralAmount) || 0) + (Number(cashbackAmount) || 0);
 
   const canProceedToStep2 = Boolean(activeParty);
-  const canConfirmWithdrawal = canProceedToStep2 && totalWithdrawalAmount > 0 && !hasExceededAny;
+  const canConfirmWithdrawal = canProceedToStep2 && totalWithdrawalAmount > 0 && !hasExceededAny && !isSubmitting;
 
   // Handle final submission
-  const handleSubmitWithdrawal = (e: React.FormEvent) => {
+  const handleSubmitWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canConfirmWithdrawal || !activeParty) return;
+    if (!canConfirmWithdrawal || !activeParty || isSubmitting) return;
+    setIsSubmitting(true);
 
-    const withdrawalId = `WD${Date.now().toString().slice(-6)}`;
-    const items: BalanceWithdrawalItem[] = [];
+    try {
+      const withdrawalId = `WD-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      const items: BalanceWithdrawalItem[] = [];
 
-    if (mainAmount > 0) {
-      items.push({
-        id: `item_${Date.now()}_main`,
-        walletType: 'main',
-        walletName: 'المحفظة الأساسية (الرصيد الدائن)',
-        amount: mainAmount,
-        balanceBefore: mainWalletBalance,
-        balanceAfter: mainWalletBalance - mainAmount
-      });
+      if (mainAmount > 0) {
+        items.push({
+          id: `item_${crypto.randomUUID().slice(0, 8)}`,
+          walletType: 'main',
+          walletName: 'المحفظة الأساسية (الرصيد الدائن)',
+          amount: mainAmount,
+          balanceBefore: mainWalletBalance,
+          balanceAfter: Math.round((mainWalletBalance - mainAmount) * 100) / 100
+        });
+      }
+
+      if (referralAmount > 0) {
+        items.push({
+          id: `item_${crypto.randomUUID().slice(0, 8)}`,
+          walletType: 'referral',
+          walletName: 'محفظة الإحالة والعمولات',
+          amount: referralAmount,
+          balanceBefore: referralWalletBalance,
+          balanceAfter: Math.round((referralWalletBalance - referralAmount) * 100) / 100
+        });
+      }
+
+      if (cashbackAmount > 0) {
+        items.push({
+          id: `item_${crypto.randomUUID().slice(0, 8)}`,
+          walletType: 'cashback',
+          walletName: 'محفظة الكاش باك',
+          amount: cashbackAmount,
+          balanceBefore: cashbackWalletBalance,
+          balanceAfter: Math.round((cashbackWalletBalance - cashbackAmount) * 100) / 100
+        });
+      }
+
+      const withdrawalRecord: BalanceWithdrawal = {
+        id: withdrawalId,
+        partyType,
+        partyId: activeParty.id,
+        partyCode: activeParty.code,
+        partyName: activeParty.name,
+        partyPhone: activeParty.phone,
+        recipientPhone: recipientPhone.trim() || activeParty.phone,
+        paymentMethod,
+        totalAmount: totalWithdrawalAmount,
+        notes: withdrawalNotes.trim() || undefined,
+        recordedBy: user?.fullName || user?.username || 'موظف الحسابات',
+        createdAt: new Date().toISOString(),
+        status: 'completed',
+        items
+      };
+
+      let savedRecord = withdrawalRecord;
+      if (partyType === 'dealer') {
+        db.recordDealerBalanceWithdrawal(withdrawalRecord, user);
+      } else {
+        const res = db.recordBalanceWithdrawal(withdrawalRecord, user);
+        if (!res.success) {
+          showToast('error', 'تعذر تنفيذ السحب', res.message);
+          return;
+        }
+        if (res.withdrawal) savedRecord = res.withdrawal;
+      }
+
+      await db.flushFinancialChanges();
+
+      showToast(
+        'success',
+        'تم السحب بنجاح',
+        `تم سحب ${formatCurrency(totalWithdrawalAmount)} من محافظ ${activeParty.name} وصرفها من الخزنة المخصصة`
+      );
+
+      if (onSuccess) {
+        onSuccess(savedRecord);
+      }
+
+      onClose();
+    } catch (err) {
+      showToast('error', 'تعذر حفظ السحب على الخادم', (err as Error)?.message || 'حدث خطأ أثناء تأكيد الحفظ');
+    } finally {
+      setIsSubmitting(false);
     }
-
-    if (referralAmount > 0) {
-      items.push({
-        id: `item_${Date.now()}_ref`,
-        walletType: 'referral',
-        walletName: 'محفظة الإحالة والعمولات',
-        amount: referralAmount,
-        balanceBefore: referralWalletBalance,
-        balanceAfter: referralWalletBalance - referralAmount
-      });
-    }
-
-    if (cashbackAmount > 0) {
-      items.push({
-        id: `item_${Date.now()}_cb`,
-        walletType: 'cashback',
-        walletName: 'محفظة الكاش باك',
-        amount: cashbackAmount,
-        balanceBefore: cashbackWalletBalance,
-        balanceAfter: cashbackWalletBalance - cashbackAmount
-      });
-    }
-
-    const withdrawalRecord: BalanceWithdrawal = {
-      id: withdrawalId,
-      partyType,
-      partyId: activeParty.id,
-      partyCode: activeParty.code,
-      partyName: activeParty.name,
-      partyPhone: activeParty.phone,
-      recipientPhone: recipientPhone.trim() || activeParty.phone,
-      paymentMethod,
-      totalAmount: totalWithdrawalAmount,
-      notes: withdrawalNotes.trim() || undefined,
-      recordedBy: user?.fullName || user?.username || 'موظف الحسابات',
-      createdAt: new Date().toISOString(),
-      status: 'completed',
-      items
-    };
-
-    if (partyType === 'dealer') {
-      db.recordDealerBalanceWithdrawal(withdrawalRecord, user);
-    } else {
-      db.recordBalanceWithdrawal(withdrawalRecord, user);
-    }
-
-    showToast(
-      'success',
-      'تم السحب بنجاح',
-      `تم سحب ${formatCurrency(totalWithdrawalAmount)} من محافظ ${activeParty.name} وخصمها من الخزينة`
-    );
-
-    if (onSuccess) {
-      onSuccess(withdrawalRecord);
-    }
-
-    onClose();
   };
 
   return (
@@ -448,7 +473,14 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
               <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
-                  <span className="font-bold text-xs text-zinc-900 dark:text-white">1. المحفظة الأساسية (الرصيد الدائن)</span>
+                  <span className="font-bold text-xs text-zinc-900 dark:text-white">
+                    1. المحفظة الأساسية (الرصيد الدائن)
+                    {treasuryAvailabilities && (
+                      <span className="mr-1.5 text-[10px] font-mono text-zinc-400">
+                        [مصدر الصرف: خزنة الأمانات — المتاح: {formatCurrency(treasuryAvailabilities.trust.available)}]
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-zinc-500 font-mono">المتاح: {formatCurrency(mainWalletBalance)}</span>
@@ -491,7 +523,14 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
               <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
-                  <span className="font-bold text-xs text-zinc-900 dark:text-white">2. محفظة الإحالة والعمولات</span>
+                  <span className="font-bold text-xs text-zinc-900 dark:text-white">
+                    2. محفظة الإحالة والعمولات
+                    {treasuryAvailabilities && (
+                      <span className="mr-1.5 text-[10px] font-mono text-zinc-400">
+                        [مصدر الصرف: خزنة الإحالات — المتاح: {formatCurrency(treasuryAvailabilities.referrals.available)}]
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-zinc-500 font-mono">المتاح: {formatCurrency(referralWalletBalance)}</span>
@@ -534,7 +573,14 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
               <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-fuchsia-500 shrink-0" />
-                  <span className="font-bold text-xs text-zinc-900 dark:text-white">3. محفظة الكاش باك</span>
+                  <span className="font-bold text-xs text-zinc-900 dark:text-white">
+                    3. محفظة الكاش باك
+                    {treasuryAvailabilities && (
+                      <span className="mr-1.5 text-[10px] font-mono text-zinc-400">
+                        [مصدر الصرف: خزنة الكاش باك — المتاح: {formatCurrency(treasuryAvailabilities.cashback.available)}]
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-zinc-500 font-mono">المتاح: {formatCurrency(cashbackWalletBalance)}</span>
@@ -611,7 +657,7 @@ export const NewWithdrawalTicketModal: React.FC<NewWithdrawalTicketModalProps> =
                 disabled={!canConfirmWithdrawal}
                 className="bg-emerald-600 hover:bg-emerald-500 font-bold text-white shadow-md shadow-emerald-600/20"
               >
-                تأكيد وتنفيذ السحب فورياً
+                {isSubmitting ? 'جارٍ التأكيد والحفظ...' : 'تأكيد وتنفيذ السحب فورياً'}
               </Button>
             </div>
           </form>

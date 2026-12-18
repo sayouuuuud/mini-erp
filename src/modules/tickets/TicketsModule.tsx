@@ -73,7 +73,7 @@ import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatte
 import { copyTicketInvoiceToClipboard } from '../../utils/invoiceImageGenerator';
 import { PrintInvoiceModal } from '../../components/common/PrintInvoiceModal';
 import { CustomerProfileModal } from '../customers/CustomerProfileModal';
-import { FinancialEngine } from '../../services/financial/financialEngine';
+import { FinancialEngine, calculateTicketFinancials } from '../../services/financial/financialEngine';
 import { JKRWalletEngine } from '../../services/financial/jkrWalletEngine';
 import { PricingBreakdownModal } from '../../components/pricing/PricingBreakdownModal';
 import { BudgetHunterModal } from '../../components/pricing/BudgetHunterModal';
@@ -217,7 +217,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
   const [paymentReceivedPhone, setPaymentReceivedPhone] = useState('');
   const [senderPhoneNumber, setSenderPhoneNumber] = useState('');
   const [transferReferenceNumber, setTransferReferenceNumber] = useState('');
-  const [receivedAmount, setReceivedAmount] = useState<number>(0);
+  const [receivedAmountInput, setReceivedAmountInput] = useState<string>('');
+  const parsedReceivedAmount = receivedAmountInput.trim() === '' ? null : Number(receivedAmountInput);
+  const hasExplicitReceivedAmount = parsedReceivedAmount !== null && Number.isFinite(parsedReceivedAmount) && parsedReceivedAmount >= 0;
   const [ticketNotes, setTicketNotes] = useState('');
   const [ticketReferenceNumber, setTicketReferenceNumber] = useState('');
   const [platformSource, setPlatformSource] = useState<CustomerSource>('whatsapp');
@@ -866,8 +868,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
   const finalRequiredCash = Math.max(0, afterReferral - effectiveCreditUsed);
 
   // Excess (Overpayment) or Shortage (Underpayment)
-  const overpaymentExcess = Math.max(0, (receivedAmount || 0) - finalRequiredCash);
-  const shortageDebit = receivedAmount > 0 && receivedAmount < finalRequiredCash ? (finalRequiredCash - receivedAmount) : 0;
+  const effectivePreviewReceived = hasExplicitReceivedAmount ? parsedReceivedAmount! : finalRequiredCash;
+  const overpaymentExcess = Math.max(0, Math.round((effectivePreviewReceived - finalRequiredCash) * 100) / 100);
+  const shortageDebit = effectivePreviewReceived < finalRequiredCash ? Math.round((finalRequiredCash - effectivePreviewReceived) * 100) / 100 : 0;
 
   // Expected Automatic Profit & Cashback
   const _expectedCashbackEarned = totalItemCashback;
@@ -983,8 +986,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     }).sort((a, b) => {
       if (sortBy === 'newest') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       if (sortBy === 'oldest') return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-      if (sortBy === 'highestAmount') return (b.receivedAmount || b.requiredAmount) - (a.receivedAmount || a.requiredAmount);
-      if (sortBy === 'lowestAmount') return (a.receivedAmount || a.requiredAmount) - (b.receivedAmount || b.requiredAmount);
+      if (sortBy === 'highestAmount') return (b.receivedAmount ?? b.requiredAmount ?? 0) - (a.receivedAmount ?? a.requiredAmount ?? 0);
+      if (sortBy === 'lowestAmount') return (a.receivedAmount ?? a.requiredAmount ?? 0) - (b.receivedAmount ?? b.requiredAmount ?? 0);
       return 0;
     });
   }, [
@@ -1110,7 +1113,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     const openCount = filteredTickets.filter(t => t.status === 'new' || t.status === 'in_progress').length;
     const problemCount = filteredTickets.filter(t => t.status === 'problem' || t.status === 'fraud').length;
 
-    const totalRevenue = filteredTickets.reduce((sum, t) => sum + (t.receivedAmount || t.requiredAmount || 0), 0);
+    const totalRevenue = filteredTickets.reduce((sum, t) => sum + (t.receivedAmount ?? t.requiredAmount ?? 0), 0);
     const totalCost = filteredTickets.reduce((sum, t) => sum + (t.totalCostAmount || 0), 0);
     const totalProfit = filteredTickets.filter(t => t.status === 'completed').reduce((sum, t) => sum + (t.totalProfitMargin || 0), 0);
     const totalCashbackGiven = filteredTickets.reduce((sum, t) => sum + (t.cashbackEarned || 0), 0);
@@ -1132,7 +1135,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         if (cutoffTime > 0 && tTime <= cutoffTime) return false;
         return true;
       })
-      .reduce((sum, t) => sum + (t.receivedAmount || t.requiredAmount || 0), 0);
+      .reduce((sum, t) => sum + (t.receivedAmount ?? t.requiredAmount ?? 0), 0);
 
     return {
       totalCount,
@@ -1181,10 +1184,10 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       return true;
     });
 
-    const totalRevenue = shiftTickets.reduce((sum, t) => sum + (t.receivedAmount || t.requiredAmount || 0), 0);
+    const totalRevenue = shiftTickets.reduce((sum, t) => sum + (t.receivedAmount ?? t.requiredAmount ?? 0), 0);
     const totalCost = shiftTickets.reduce((sum, t) => sum + (t.totalCostAmount || 0), 0);
     const totalProfit = shiftTickets.reduce(
-      (sum, t) => sum + (t.totalProfitMargin !== undefined ? t.totalProfitMargin : (t.netProfit !== undefined ? t.netProfit : ((t.receivedAmount || t.requiredAmount || 0) - (t.totalCostAmount || 0)))),
+      (sum, t) => sum + (t.totalProfitMargin !== undefined ? t.totalProfitMargin : (t.netProfit !== undefined ? t.netProfit : ((t.receivedAmount ?? t.requiredAmount ?? 0) - (t.totalCostAmount || 0)))),
       0
     );
     const totalCashback = shiftTickets.reduce((sum, t) => sum + (t.cashbackEarned || 0), 0);
@@ -1242,7 +1245,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     setAppliedCouponCode('');
     setTransferReferenceNumber('');
     setSenderPhoneNumber('');
-    setReceivedAmount(0);
+    setReceivedAmountInput('');
     setTicketNotes('');
     setOperationMode('direct');
     setScheduledDeliveryDate('');
@@ -1292,7 +1295,11 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     setTransferReferenceNumber(tkt.transferReferenceNumber || tkt.referenceNumber || '');
     setTicketReferenceNumber(tkt.referenceNumber || tkt.transferReferenceNumber || '');
     setSenderPhoneNumber(tkt.senderPhoneNumber || '');
-    setReceivedAmount(tkt.receivedAmount || tkt.requiredAmount || 0);
+    setReceivedAmountInput(
+      tkt.receivedAmount !== undefined && tkt.receivedAmount !== null
+        ? String(tkt.receivedAmount)
+        : (tkt.requiredAmount !== undefined ? String(tkt.requiredAmount) : '')
+    );
 
     // Referral rate
     const savedRate = tkt.referralPercent !== undefined
@@ -2151,10 +2158,11 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     const liveFinalRequiredCash = Math.max(0, liveAfterReferral - effectiveCreditUsed);
 
     const primaryItem = validatedItems[0];
+    let pendingAutoCustomer: Customer | null = null;
     let resolvedCustomer = matchedCustomer;
     if (!resolvedCustomer) {
       const normPhone = normalizePhoneNumber(customerPhone.trim()) || customerPhone.trim();
-      const autoNewCust: Customer = {
+      pendingAutoCustomer = {
         id: 'cust_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
         code: 'JKR-' + Math.floor(1000 + Math.random() * 9000),
         name: 'عميل شحن ' + (normPhone.length >= 4 ? normPhone.slice(-4) : normPhone),
@@ -2184,18 +2192,27 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
-      db.saveCustomer(autoNewCust);
-      resolvedCustomer = autoNewCust;
+      resolvedCustomer = pendingAutoCustomer;
     }
 
     const customerId = resolvedCustomer.id;
     const customerFullName = resolvedCustomer.name;
 
-    const ticketNumber = `JKR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const existingTicketNumbers = new Set(
+      [...db.getTickets(), ...db.getDealerTickets()].map(t => t.ticketNumber).filter(Boolean)
+    );
+    const yr = new Date().getFullYear();
+    let ticketNumber = `JKR-${yr}-${Math.floor(1000 + Math.random() * 9000)}`;
+    for (let attempt = 0; attempt < 25 && existingTicketNumbers.has(ticketNumber); attempt++) {
+      ticketNumber = `JKR-${yr}-${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+    if (existingTicketNumbers.has(ticketNumber)) {
+      ticketNumber = `JKR-${yr}-${Date.now().toString().slice(-6)}`;
+    }
 
     const pricingSnapshot = FinancialEngine.generateTicketSnapshot(
       validatedItems,
-      appliedCouponDiscount + effectiveCashbackUsed + effectiveReferralUsed + effectiveCreditUsed,
+      appliedCouponDiscount,
       user || undefined
     );
 
@@ -2235,19 +2252,52 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     const effectiveReferralCommission = hasReferrer ? computedReferralTotal : 0;
     const computedReferralAllowance = !hasReferrer ? computedReferralTotal : 0;
 
-    // Golden Rule of Net Profit:
-    // Profit = Effective Revenue - Actual FIFO Cost - Actual Cashback - Actual Referral - Product Operating Expenses
-    // When customer has NO valid referrer, referral converts to profit (بدل إحالة) and is NOT deducted from profit
-    const effectiveRevenueForProfit = (receivedAmount > 0 && receivedAmount < liveFinalRequiredCash)
-      ? receivedAmount
-      : liveFinalRequiredCash;
-    const calculatedNetProfit = Math.round((effectiveRevenueForProfit - liveTotalProductsCost - computedCashbackTotal - effectiveReferralCommission - computedOperatingExpenses) * 100) / 100;
+    // Unified Pure Sale & Profit Calculation (V3.1) — separate blank input from explicit 0
+    const financialCalc = calculateTicketFinancials({
+      grossSellingPriceEGP: liveTotalProductsPrice,
+      commercialDiscountEGP: appliedCouponDiscount,
+      cashbackUsed: effectiveCashbackUsed,
+      referralBalanceUsed: effectiveReferralUsed,
+      accountBalanceUsed: effectiveCreditUsed,
+      receivedCashEGP: hasExplicitReceivedAmount ? parsedReceivedAmount! : (liveFinalRequiredCash === 0 ? 0 : undefined),
+      actualFIFOCostEGP: liveTotalProductsCost,
+      operatingExpensesEGP: computedOperatingExpenses,
+      cashbackEarnedEGP: computedCashbackTotal,
+      referralCommissionEarnedEGP: effectiveReferralCommission
+    });
 
-    const effectiveReceived = receivedAmount > 0 ? receivedAmount : liveFinalRequiredCash;
-    const liveOverpaymentExcess = Math.max(0, (receivedAmount || 0) - liveFinalRequiredCash);
-    const liveShortageDebit = receivedAmount > 0 && receivedAmount < liveFinalRequiredCash ? (liveFinalRequiredCash - receivedAmount) : 0;
+    const calculatedNetProfit = financialCalc.netProfitEGP;
+    const effectiveReceived = financialCalc.effectiveReceivedCashEGP;
+    const liveOverpaymentExcess = financialCalc.overpaymentEGP;
+    const liveShortageDebit = financialCalc.shortageEGP;
+
+    pricingSnapshot.appliedDiscountEGP = appliedCouponDiscount;
+    pricingSnapshot.cashbackAmountEGP = computedCashbackTotal;
+    pricingSnapshot.referralAmountEGP = effectiveReferralCommission;
+    pricingSnapshot.fixedCostEGP = computedOperatingExpenses;
+    pricingSnapshot.netCompanyProfitEGP = calculatedNetProfit;
+    pricingSnapshot.netProfitEGP = calculatedNetProfit;
+    (pricingSnapshot as any).formulaVersion = financialCalc.formulaVersion;
+
+    // Pre-validate funded treasury availability BEFORE any mutation
+    const creditFundingCheck = db.validateCreditUsageFunding({
+      cashbackUsed: effectiveCashbackUsed,
+      referralBalanceUsed: effectiveReferralUsed,
+      accountBalanceUsed: effectiveCreditUsed,
+      isReservation: isReservationTicket,
+      isDealer,
+      excludeTicketId: editingTicket?.id
+    });
+    if (!creditFundingCheck.allowed) {
+      notifyCashier('error', 'رصيد الخزنة غير كافٍ لاستخدام الرصيد', creditFundingCheck.message || 'رصيد الخزنة المخصصة لا يكفي لتغطية استخدام الرصيد مع الحفاظ على المحجوز لتذاكر أخرى');
+      return;
+    }
 
     if (editingTicket) {
+      db.runAtomicAction(() => {
+        if (pendingAutoCustomer) {
+          db.saveCustomer(pendingAutoCustomer);
+        }
       // Reconcile Customer Cashback
       const oldCbUsed = editingTicket.cashbackUsed || 0;
       const deltaCbUsed = effectiveCashbackUsed - oldCbUsed;
@@ -2262,9 +2312,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           db.saveCustomer(updatedCustomer as any);
         }
         if (deltaCbUsed > 0) {
-          db.debitCashbackFromSystemWallet(deltaCbUsed, customerFullName, editingTicket.ticketNumber);
+          db.debitCashbackFromSystemWallet(deltaCbUsed, customerFullName, editingTicket.ticketNumber, department === 'dealers');
         } else {
-          db.creditCashbackToSystemWallet(Math.abs(deltaCbUsed), customerFullName, editingTicket.ticketNumber);
+          db.creditCashbackToSystemWallet(Math.abs(deltaCbUsed), customerFullName, editingTicket.ticketNumber, department === 'dealers');
         }
       }
 
@@ -2282,9 +2332,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           db.saveCustomer(updatedRefCustomer as any);
         }
         if (deltaRefUsed > 0) {
-          db.debitReferralFromSystemWallet(deltaRefUsed, customerFullName, `تعديل استخدام عمولات إحالة لتذكرة #${editingTicket.ticketNumber}`);
+          db.debitReferralFromSystemWallet(deltaRefUsed, customerFullName, `تعديل استخدام عمولات إحالة لتذكرة #${editingTicket.ticketNumber}`, department === 'dealers', editingTicket.ticketNumber);
         } else {
-          db.creditReferralToSystemWallet(Math.abs(deltaRefUsed), customerFullName, `استرجاع عمولات إحالة بعد تعديل تذكرة #${editingTicket.ticketNumber}`);
+          db.creditReferralToSystemWallet(Math.abs(deltaRefUsed), customerFullName, `استرجاع عمولات إحالة بعد تعديل تذكرة #${editingTicket.ticketNumber}`, department === 'dealers');
         }
       }
 
@@ -2304,20 +2354,27 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           db.saveCustomer(updatedCreditCustomer as any);
         }
         if (deltaCreditUsed > 0) {
-          db.debitTrustFromSystemWallet(deltaCreditUsed, customerFullName, 'تعديل استخدام رصيد دائن', editingTicket.ticketNumber);
+          db.debitTrustFromSystemWallet(deltaCreditUsed, customerFullName, 'تعديل استخدام رصيد دائن', editingTicket.ticketNumber, department === 'dealers');
         } else {
-          db.creditTrustToSystemWallet(Math.abs(deltaCreditUsed), customerFullName, 'استرجاع رصيد دائن بعد تعديل تذكرة', editingTicket.ticketNumber);
+          db.creditTrustToSystemWallet(Math.abs(deltaCreditUsed), customerFullName, 'استرجاع رصيد دائن بعد تعديل تذكرة', editingTicket.ticketNumber, department === 'dealers');
         }
       }
 
-      // Reconcile Operating Expenses to w_operating_expenses
+      // Reconcile Operating Expenses to w_operating_expenses (customer department only)
       const deltaOpExp = computedOperatingExpenses - (editingTicket.fixedCostAmount || 0);
-      if (deltaOpExp !== 0) {
+      if (deltaOpExp > 0) {
         db.recordOperatingExpenseToSystemWallet(
           deltaOpExp,
           editingTicket.ticketNumber,
-          `تعديل مصاريف تشغيل وسيرفرات التذكرة (${deltaOpExp > 0 ? '+' : ''}${deltaOpExp} ج)`,
-          { customerName: customerFullName, gameName: primaryItem.gameName, performedBy: user }
+          `تعديل مصاريف تشغيل وسيرفرات التذكرة (+${deltaOpExp} ج)`,
+          { customerName: customerFullName, gameName: primaryItem.gameName, performedBy: user, isAdjustment: true, isDealer: department === 'dealers', ticketId: editingTicket.id }
+        );
+      } else if (deltaOpExp < 0) {
+        db.debitOperatingExpenseFromSystemWallet(
+          Math.abs(deltaOpExp),
+          editingTicket.ticketNumber,
+          `عكس فارق مصاريف تشغيل وسيرفرات التذكرة (${deltaOpExp} ج)`,
+          { customerName: customerFullName, gameName: primaryItem.gameName, performedBy: user, isDealer: department === 'dealers', ticketId: editingTicket.id }
         );
       }
 
@@ -2397,6 +2454,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         db.saveTicket(finalTicket);
         db.recalculateCustomerProfile(finalTicket.customerId || finalTicket.customerPhone);
       }
+      });
 
       await db.flushFinancialChanges();
       notifyCashier('success', 'تم تعديل التذكرة بنجاح', `تم حفظ وتحديث تذكرة الشحن #${editingTicket.ticketNumber}`);
@@ -2474,8 +2532,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       updatedAt: new Date().toISOString()
     };
 
-    // Validate Wallet Number Limits before submission
-    if (paymentWalletId && paymentWalletNumberId) {
+    // Validate Wallet Number Limits before entering atomic write batch
+    if (effectiveReceived > 0 && paymentWalletId && paymentWalletNumberId) {
       const limitCheck = db.validateWalletNumberLimits(paymentWalletId, paymentWalletNumberId, effectiveReceived, 'receive');
       if (!limitCheck.allowed) {
         notifyCashier('error', 'تجاوز حدود الاستقبال للخط', limitCheck.reason || 'هذا الخط غير متاح للاستقبال لتجاوزه الحد المسموح');
@@ -2483,11 +2541,22 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       }
     }
 
+    let walletLimitExceededMsg: string | undefined;
+    try {
+      db.runAtomicAction(() => {
+        if (pendingAutoCustomer) {
+          db.saveCustomer(pendingAutoCustomer);
+        }
+
     let activeCustomer = matchedCustomer;
+    const getSysBalance = (id: string) =>
+      Math.round(((isDealer ? db.getDealerWallets() : db.getStoreWallets()).find(w => w.id === id)?.balance ?? 0) * 100) / 100;
 
     // 1. Deduct Cashback if used & sync with System Wallets w_cashback
     if (effectiveCashbackUsed > 0 && activeCustomer) {
-      const nextCbBalance = Math.max(0, (activeCustomer.cashbackBalance || 0) - effectiveCashbackUsed);
+      const sysWalletId = isDealer ? 'mw_cashback' : 'w_cashback';
+      const sysBefore = getSysBalance(sysWalletId);
+      const nextCbBalance = Math.max(0, Math.round(((activeCustomer.cashbackBalance || 0) - effectiveCashbackUsed) * 100) / 100);
       activeCustomer = { ...activeCustomer, cashbackBalance: nextCbBalance };
       if (isDealer) {
         db.saveDealer(activeCustomer as any);
@@ -2498,7 +2567,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           operationName: `استخدام كاش باك في سداد تذكرة #${ticketNumber}`,
           amount: effectiveCashbackUsed,
           balanceAfter: nextCbBalance,
-          orderNumber: ticketNumber
+          orderNumber: ticketNumber,
+          ticketId: newTicket.id
         });
       } else {
         db.saveCustomer(activeCustomer as any);
@@ -2509,15 +2579,26 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           operationName: `استخدام كاش باك في سداد تذكرة #${ticketNumber}`,
           amount: effectiveCashbackUsed,
           balanceAfter: nextCbBalance,
-          orderNumber: ticketNumber
+          orderNumber: ticketNumber,
+          ticketId: newTicket.id
         });
       }
-      db.debitCashbackFromSystemWallet(effectiveCashbackUsed, customerFullName, ticketNumber);
+      db.debitCashbackFromSystemWallet(
+        effectiveCashbackUsed,
+        customerFullName,
+        ticketNumber,
+        isDealer,
+        { before: sysBefore, after: Math.max(0, Math.round((sysBefore - effectiveCashbackUsed) * 100) / 100) },
+        newTicket.id
+      );
+      activeCustomer = (isDealer ? db.getDealerById(activeCustomer.id) : db.getCustomerById(activeCustomer.id)) || activeCustomer;
     }
 
     // 2. Deduct Referral Balance if used
     if (effectiveReferralUsed > 0 && activeCustomer) {
-      const nextRefBalance = Math.max(0, (activeCustomer.referralWalletBalance || 0) - effectiveReferralUsed);
+      const sysWalletId = isDealer ? 'mw_referrals' : 'w_referrals';
+      const sysBefore = getSysBalance(sysWalletId);
+      const nextRefBalance = Math.max(0, Math.round(((activeCustomer.referralWalletBalance || 0) - effectiveReferralUsed) * 100) / 100);
       activeCustomer = { ...activeCustomer, referralWalletBalance: nextRefBalance };
       if (isDealer) {
         db.saveDealer(activeCustomer as any);
@@ -2528,7 +2609,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           operationName: `استخدام عمولات إحالة في سداد تذكرة #${ticketNumber}`,
           amount: effectiveReferralUsed,
           balanceAfter: nextRefBalance,
-          orderNumber: ticketNumber
+          orderNumber: ticketNumber,
+          ticketId: newTicket.id
         });
       } else {
         db.saveCustomer(activeCustomer as any);
@@ -2539,15 +2621,31 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           operationName: `استخدام عمولات إحالة في سداد تذكرة #${ticketNumber}`,
           amount: effectiveReferralUsed,
           balanceAfter: nextRefBalance,
-          orderNumber: ticketNumber
+          orderNumber: ticketNumber,
+          ticketId: newTicket.id
         });
       }
-      db.debitReferralFromSystemWallet(effectiveReferralUsed, customerFullName, `استخدام عمولات إحالة في سداد تذكرة #${ticketNumber}`);
+      db.debitReferralFromSystemWallet(
+        effectiveReferralUsed,
+        customerFullName,
+        `استخدام عمولات إحالة في سداد تذكرة #${ticketNumber}`,
+        isDealer,
+        ticketNumber,
+        { before: sysBefore, after: Math.max(0, Math.round((sysBefore - effectiveReferralUsed) * 100) / 100) },
+        newTicket.id
+      );
+      activeCustomer = (isDealer ? db.getDealerById(activeCustomer.id) : db.getCustomerById(activeCustomer.id)) || activeCustomer;
+    }
+
+    if (activeCustomer) {
+      resolvedCustomer = (isDealer ? db.getDealerById(activeCustomer.id) : db.getCustomerById(activeCustomer.id)) || activeCustomer;
     }
 
     // 3. Deduct Account Credit if used (Reservations defer deduction until product delivery)
     if (effectiveCreditUsed > 0 && resolvedCustomer) {
       if (!isReservationTicket) {
+        const sysWalletId = isDealer ? 'mw_debts' : 'w_trust';
+        const sysBefore = getSysBalance(sysWalletId);
         const nextAccountBalance = Math.round(((resolvedCustomer.accountBalance || 0) - effectiveCreditUsed) * 100) / 100;
         resolvedCustomer = {
           ...resolvedCustomer,
@@ -2563,7 +2661,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             operationName: `استخدام رصيد دائن في سداد تذكرة #${ticketNumber}`,
             amount: effectiveCreditUsed,
             balanceAfter: nextAccountBalance,
-            orderNumber: ticketNumber
+            orderNumber: ticketNumber,
+            ticketId: newTicket.id
           });
         } else {
           db.saveCustomer(resolvedCustomer as any);
@@ -2574,11 +2673,21 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             operationName: `استخدام رصيد دائن في سداد تذكرة #${ticketNumber}`,
             amount: effectiveCreditUsed,
             balanceAfter: nextAccountBalance,
-            orderNumber: ticketNumber
+            orderNumber: ticketNumber,
+            ticketId: newTicket.id
           });
         }
-        db.debitTrustFromSystemWallet(effectiveCreditUsed, customerFullName, 'استخدام رصيد دائن في سداد تذكرة', ticketNumber);
+        db.debitTrustFromSystemWallet(
+          effectiveCreditUsed,
+          customerFullName,
+          'استخدام رصيد دائن في سداد تذكرة',
+          ticketNumber,
+          isDealer,
+          { before: sysBefore, after: Math.max(0, Math.round((sysBefore - effectiveCreditUsed) * 100) / 100) },
+          newTicket.id
+        );
         newTicket.creditDeducted = true;
+        resolvedCustomer = (isDealer ? db.getDealerById(resolvedCustomer.id) : db.getCustomerById(resolvedCustomer.id)) || resolvedCustomer;
       } else {
         // Defer credit deduction until delivery
         newTicket.creditDeducted = false;
@@ -2603,7 +2712,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             operationName: `فائض دفع لتذكرة ${ticketNumber} (+${liveOverpaymentExcess} ج)`,
             amount: liveOverpaymentExcess,
             balanceAfter: nextAccountBalance,
-            orderNumber: ticketNumber
+            orderNumber: ticketNumber,
+            ticketId: newTicket.id
           });
         } else {
           db.saveCustomer(resolvedCustomer as any);
@@ -2614,7 +2724,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             operationName: `فائض دفع لتذكرة ${ticketNumber} (+${liveOverpaymentExcess} ج)`,
             amount: liveOverpaymentExcess,
             balanceAfter: nextAccountBalance,
-            orderNumber: ticketNumber
+            orderNumber: ticketNumber,
+            ticketId: newTicket.id
           });
         }
         newTicket.overpaymentSettled = true;
@@ -2635,7 +2746,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             operationName: `عجز دفع لتذكرة ${ticketNumber} (-${liveShortageDebit} ج)`,
             amount: liveShortageDebit,
             balanceAfter: nextAccountBalance,
-            orderNumber: ticketNumber
+            orderNumber: ticketNumber,
+            ticketId: newTicket.id
           });
         } else {
           db.saveCustomer(resolvedCustomer as any);
@@ -2646,7 +2758,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
             operationName: `عجز دفع لتذكرة ${ticketNumber} (-${liveShortageDebit} ج)`,
             amount: liveShortageDebit,
             balanceAfter: nextAccountBalance,
-            orderNumber: ticketNumber
+            orderNumber: ticketNumber,
+            ticketId: newTicket.id
           });
         }
         newTicket.shortageSettled = true;
@@ -2671,7 +2784,10 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         name: user?.fullName || 'المسؤول',
         role: user?.role || 'user'
       });
-      newTicket.stockDeducted = Boolean(isDeducted);
+      if (!isDeducted) {
+        throw new Error('تعذر خصم المخزون أو النقاط لإحدى الباقات');
+      }
+      newTicket.stockDeducted = true;
     } else {
       newTicket.stockDeducted = false;
     }
@@ -2679,7 +2795,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     // Auto-sync Cashback & Profit to System Wallets (EXCEPT for reservations - synced upon delivery)
     if (!isReservationTicket) {
       if (newTicket.cashbackEarned && newTicket.cashbackEarned > 0) {
-        db.creditCashbackToSystemWallet(newTicket.cashbackEarned, customerFullName, ticketNumber, isDealer);
+        db.creditCashbackToSystemWallet(newTicket.cashbackEarned, customerFullName, ticketNumber, isDealer, undefined, newTicket.id);
         newTicket.cashbackSynced = true;
       }
       if (newTicket.totalProfitMargin !== undefined && newTicket.totalProfitMargin !== 0) {
@@ -2687,7 +2803,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
           customerName: customerFullName,
           gameName: newTicket.gameName,
           referralAllowance: newTicket.referralAllowance,
-          isDealer
+          isDealer,
+          ticketId: newTicket.id
         });
         newTicket.profitSynced = true;
       }
@@ -2721,10 +2838,10 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
     // Auto-sync Overpayment or Reservation to Trust System Wallet w_trust
     if (liveOverpaymentExcess > 0) {
-      db.creditTrustToSystemWallet(liveOverpaymentExcess, customerFullName, 'فائض دفع وتغذية أمانات تذكرة', ticketNumber);
+      db.creditTrustToSystemWallet(liveOverpaymentExcess, customerFullName, 'فائض دفع وتغذية أمانات تذكرة', ticketNumber, isDealer, undefined, newTicket.id);
     }
     if (operationMode === 'reservation' && effectiveReceived > 0) {
-      db.creditTrustToSystemWallet(effectiveReceived, customerFullName, 'مبلغ حجز واستلام معلق لتذكرة حجز', ticketNumber);
+      db.creditTrustToSystemWallet(effectiveReceived, customerFullName, 'مبلغ حجز واستلام معلق لتذكرة حجز', ticketNumber, isDealer, undefined, newTicket.id);
     }
 
     // Auto-sync Operating Expenses to Operating Expenses System Wallet w_operating_expenses
@@ -2733,29 +2850,44 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         computedOperatingExpenses,
         ticketNumber,
         'مصاريف تشغيل وسيرفرات مستقطعة من تذكرة شحن',
-        { customerName: customerFullName, gameName: newTicket.gameName, performedBy: user }
+        { customerName: customerFullName, gameName: newTicket.gameName, performedBy: user, isDealer, ticketId: newTicket.id }
       );
     }
 
-    // Credit receiving wallet & line, and monitor monthly limits with full source tracking
-    const walletRes = db.recordWalletReceivingPayment(
-      newTicket.paymentWalletId || newTicket.paymentWallet || paymentWalletId || paymentWallet,
-      newTicket.paymentWalletNumberId || newTicket.paymentReceivedPhone || paymentWalletNumberId || paymentReceivedPhone,
-      effectiveReceived,
-      ticketNumber,
-      customerFullName,
-      { id: user?.id || 'sys', name: user?.fullName || 'المسؤول', role: user?.role || 'user' },
-      {
-        ticketId: newTicket.id,
-        customerPhone: newTicket.customerPhone,
-        gameName: newTicket.gameName,
-        senderPhoneNumber: newTicket.senderPhoneNumber,
-        receivingPhoneNumber: newTicket.paymentReceivedPhone
-      }
-    );
+    // Credit receiving wallet & line only when cash > 0, and roll back the entire batch on failure
+    if (effectiveReceived > 0) {
+      const walletRes = db.recordWalletReceivingPayment(
+        newTicket.paymentWalletId || newTicket.paymentWallet || paymentWalletId || paymentWallet,
+        newTicket.paymentWalletNumberId || newTicket.paymentReceivedPhone || paymentWalletNumberId || paymentReceivedPhone,
+        effectiveReceived,
+        ticketNumber,
+        customerFullName,
+        { id: user?.id || 'sys', name: user?.fullName || 'المسؤول', role: user?.role || 'user' },
+        {
+          ticketId: newTicket.id,
+          customerPhone: newTicket.customerPhone,
+          gameName: newTicket.gameName,
+          senderPhoneNumber: newTicket.senderPhoneNumber,
+          receivingPhoneNumber: newTicket.paymentReceivedPhone
+        }
+      );
 
-    if (walletRes.isLimitExceeded) {
-      showToast('warning', '⚠️ تنبيه استهلاك الليمت', walletRes.message || 'تم استهلاك الحد الشهري للمحفظة/الرقم!');
+      if (!walletRes.success) {
+        throw new Error(walletRes.message || 'تعذر تسجيل المبلغ المحصل في محفظة الاستقبال');
+      }
+
+      if (walletRes.isLimitExceeded) {
+        walletLimitExceededMsg = walletRes.message || 'تم استهلاك الحد الشهري للمحفظة/الرقم!';
+      }
+    }
+      });
+    } catch (atomicErr) {
+      notifyCashier('error', 'لم يكتمل حفظ التذكرة', (atomicErr as Error)?.message || 'تعذر تسجيل المبلغ المحصل في محفظة الاستقبال');
+      return;
+    }
+
+    if (walletLimitExceededMsg) {
+      showToast('warning', '⚠️ تنبيه استهلاك الليمت', walletLimitExceededMsg);
     }
 
     await db.flushFinancialChanges();
@@ -4307,12 +4439,12 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                           <div className="flex items-center gap-1.5">
                             <span className="text-[10px] text-zinc-400 font-bold">المستلم:</span>
                             <strong className="font-mono text-zinc-900 dark:text-zinc-100 text-sm font-black">
-                              {formatCurrency(tkt.receivedAmount !== undefined && tkt.receivedAmount > 0 ? tkt.receivedAmount : tkt.requiredAmount)}
+                              {formatCurrency(tkt.receivedAmount !== undefined && tkt.receivedAmount !== null ? tkt.receivedAmount : tkt.requiredAmount)}
                             </strong>
                           </div>
 
                           {/* Show Required Amount if different from received */}
-                          {tkt.receivedAmount !== undefined && tkt.receivedAmount > 0 && tkt.receivedAmount !== tkt.requiredAmount && (
+                          {tkt.receivedAmount !== undefined && tkt.receivedAmount !== null && tkt.receivedAmount !== tkt.requiredAmount && (
                             <div className="flex items-center gap-1 text-[11px] font-mono text-zinc-400">
                               <span>المطلوب:</span>
                               <span className="line-through text-zinc-500">{formatCurrency(tkt.requiredAmount)}</span>
@@ -4324,7 +4456,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                             <span className="text-[10px] text-rose-500 font-bold block bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20">
                               عجز (مدين): -{tkt.shortageAmount} ج
                             </span>
-                          ) : tkt.receivedAmount !== undefined && tkt.receivedAmount > 0 && tkt.receivedAmount < tkt.requiredAmount ? (
+                          ) : tkt.receivedAmount !== undefined && tkt.receivedAmount !== null && tkt.receivedAmount < tkt.requiredAmount ? (
                             <span className="text-[10px] text-rose-500 font-bold block bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20">
                               متبقي: -{Math.round((tkt.requiredAmount - tkt.receivedAmount) * 100) / 100} ج
                             </span>
@@ -4564,8 +4696,8 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                                 ? tkt.items.map(i => `• ${i.gameName}: ${i.productName} (ID: ${i.playerGameId})`).join('\n')
                                 : `• ${tkt.gameName}: ${tkt.gameProductName} (ID: ${tkt.playerGameId})`;
                               const platformName = getPlatformConfig(tkt.platformSource).name;
-                              const effectiveReceived = tkt.receivedAmount !== undefined && tkt.receivedAmount > 0 ? tkt.receivedAmount : tkt.requiredAmount;
-                              const msg = `🎮 مرحباً بك ${tkt.customerName}! ✨\n━━━━━━━━━━━━━━━\n📦 تفاصيل تذكرتك #${tkt.ticketNumber}:\n${itemsTxt}\n━━━━━━━━━━━━━━━\n🌐 مصدر التواصل:\n${platformName}\n━━━━━━━━━━━━━━━\n💰 المبلغ المستلم: ${effectiveReceived} ج${tkt.receivedAmount && tkt.receivedAmount !== tkt.requiredAmount ? ` (المطلوب: ${tkt.requiredAmount} ج)` : ''}${tkt.shortageAmount ? `\n⚠️ متبقي (مدين): -${tkt.shortageAmount} ج` : ''}\n🎁 كاش باك: +${tkt.cashbackEarned} ج\n━━━━━━━━━━━━━━━\nNZM JKR Top Up 🌟`;
+                              const effectiveReceived = tkt.receivedAmount !== undefined && tkt.receivedAmount !== null ? tkt.receivedAmount : tkt.requiredAmount;
+                              const msg = `🎮 مرحباً بك ${tkt.customerName}! ✨\n━━━━━━━━━━━━━━━\n📦 تفاصيل تذكرتك #${tkt.ticketNumber}:\n${itemsTxt}\n━━━━━━━━━━━━━━━\n🌐 مصدر التواصل:\n${platformName}\n━━━━━━━━━━━━━━━\n💰 المبلغ المستلم: ${effectiveReceived} ج${tkt.receivedAmount !== undefined && tkt.receivedAmount !== null && tkt.receivedAmount !== tkt.requiredAmount ? ` (المطلوب: ${tkt.requiredAmount} ج)` : ''}${tkt.shortageAmount ? `\n⚠️ متبقي (مدين): -${tkt.shortageAmount} ج` : ''}\n🎁 كاش باك: +${tkt.cashbackEarned} ج\n━━━━━━━━━━━━━━━\nNZM JKR Top Up 🌟`;
                               window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
                             }}
                             className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500 hover:text-white transition-colors"
@@ -5411,9 +5543,11 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                         id="cashier-received-amount"
                         label="المبلغ المستلم فعلياً (جنيه)"
                         type="number"
+                        min="0"
+                        step="0.01"
                         placeholder={finalRequiredCash.toString()}
-                        value={receivedAmount || ''}
-                        onChange={e => setReceivedAmount(parseFloat(e.target.value) || 0)}
+                        value={receivedAmountInput}
+                        onChange={e => setReceivedAmountInput(e.target.value)}
                       />
                     </div>
                   </div>

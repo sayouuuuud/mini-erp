@@ -36,6 +36,7 @@ export const CustomerFinanceWithdrawalsTab: React.FC = () => {
   const { showToast } = useNotifications();
 
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [isCancelling, setIsCancelling] = useState(false);
   const handleRefresh = () => setRefreshTrigger(prev => prev + 1);
 
   const withdrawals = useMemo(() => db.getBalanceWithdrawals(), [refreshTrigger]);
@@ -97,26 +98,40 @@ export const CustomerFinanceWithdrawalsTab: React.FC = () => {
   const averageWithdrawal = completedCount > 0 ? Math.round(totalWithdrawnAllTime / completedCount) : 0;
 
   // Handle Cancellation
-  const handleConfirmCancel = (e: React.FormEvent) => {
+  const handleConfirmCancel = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cancelModalWithdrawal) return;
+    if (!cancelModalWithdrawal || isCancelling) return;
+    setIsCancelling(true);
 
-    db.cancelBalanceWithdrawal(
-      cancelModalWithdrawal.id,
-      cancellationReason.trim() || 'إلغاء بناء على طلب الإدارة',
-      false,
-      user
-    );
+    try {
+      const res = db.cancelBalanceWithdrawal(
+        cancelModalWithdrawal.id,
+        cancellationReason.trim() || 'إلغاء بناء على طلب الإدارة',
+        false,
+        user
+      );
 
-    showToast(
-      'info',
-      'تم إلغاء السحب',
-      `تم إلغاء التذكرة #${cancelModalWithdrawal.id} وإعادة ${formatCurrency(cancelModalWithdrawal.totalAmount)} لمحافظ العميل والخزينة`
-    );
+      if (!res.success) {
+        showToast('error', 'تعذر إلغاء السحب', res.message);
+        return;
+      }
 
-    setCancelModalWithdrawal(null);
-    setCancellationReason('');
-    handleRefresh();
+      await db.flushFinancialChanges();
+
+      showToast(
+        'info',
+        'تم إلغاء السحب',
+        `تم إلغاء التذكرة #${cancelModalWithdrawal.id} وإعادة ${formatCurrency(cancelModalWithdrawal.totalAmount)} لمحافظ العميل والخزنة المخصصة`
+      );
+
+      setCancelModalWithdrawal(null);
+      setCancellationReason('');
+      handleRefresh();
+    } catch (err) {
+      showToast('error', 'تعذر تأكيد الإلغاء على الخادم', (err as Error)?.message || 'حدث خطأ أثناء تأكيد الحفظ');
+    } finally {
+      setIsCancelling(false);
+    }
   };
 
   // Export Excel
@@ -379,7 +394,7 @@ export const CustomerFinanceWithdrawalsTab: React.FC = () => {
           <form onSubmit={handleConfirmCancel} className="space-y-4 text-right" dir="rtl">
             <div className="p-3 bg-rose-50 dark:bg-rose-950/20 rounded-xl border border-rose-500/20 text-xs text-rose-800 dark:text-rose-300">
               <span className="font-bold block mb-1">تنبيه إداري:</span>
-              سيؤدي إلغاء هذه العملية إلى إعادة المبالغ المسحوبة ({formatCurrency(cancelModalWithdrawal.totalAmount)}) إلى محافظ العميل فورياً، وإيداع المبلغ المخصوم مجدداً في الخزينة الرئيسية.
+              سيؤدي إلغاء هذه العملية إلى إعادة المبالغ المسحوبة ({formatCurrency(cancelModalWithdrawal.totalAmount)}) إلى محافظ العميل فورياً، وإرجاع النقد المخصوم إلى الخزنة المخصصة الأصلية لكل بند.
             </div>
 
             <div>
@@ -395,11 +410,11 @@ export const CustomerFinanceWithdrawalsTab: React.FC = () => {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-              <Button type="button" variant="secondary" size="sm" onClick={() => setCancelModalWithdrawal(null)}>
+              <Button type="button" variant="secondary" size="sm" disabled={isCancelling} onClick={() => setCancelModalWithdrawal(null)}>
                 تراجع
               </Button>
-              <Button type="submit" variant="danger" size="sm" className="font-bold">
-                تأكيد إلغاء السحب واسترداد الأرصدة
+              <Button type="submit" variant="danger" size="sm" disabled={isCancelling} className="font-bold">
+                {isCancelling ? 'جارٍ الإلغاء والحفظ...' : 'تأكيد إلغاء السحب واسترداد الأرصدة'}
               </Button>
             </div>
           </form>

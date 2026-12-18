@@ -594,6 +594,14 @@ export interface BalanceWithdrawalItem {
   amount: number;
   balanceBefore: number;
   balanceAfter: number;
+  sourceTreasuryId?: string;
+  treasuryTransactionId?: string;
+  customerTransactionId?: string;
+  systemWalletTransactionId?: string;
+  reversalTransactionId?: string;
+  reversalTreasuryTransactionId?: string;
+  reversalCustomerTransactionId?: string;
+  legacySafeWithdrawal?: boolean;
 }
 
 export interface BalanceWithdrawal {

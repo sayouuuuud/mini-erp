@@ -41,8 +41,80 @@ export const INITIAL_PRICING_CONFIG: PricingConfig = {
 };
 
 import { PricingEngine } from '../pricing/pricingEngine';
+import { money } from '../systemWalletProjection';
+
+export interface TicketFinancialCalculationInput {
+  grossSellingPriceEGP: number;
+  commercialDiscountEGP?: number;
+  cashbackUsed?: number;
+  referralBalanceUsed?: number;
+  accountBalanceUsed?: number;
+  receivedCashEGP?: number | null;
+  actualFIFOCostEGP: number;
+  operatingExpensesEGP?: number;
+  cashbackEarnedEGP?: number;
+  referralCommissionEarnedEGP?: number;
+}
+
+export interface TicketFinancialCalculationResult {
+  netSaleEGP: number;
+  totalCreditsUsedEGP: number;
+  requiredCashEGP: number;
+  effectiveReceivedCashEGP: number;
+  allocatedCashEGP: number;
+  overpaymentEGP: number;
+  shortageEGP: number;
+  approvedSettlementEGP: number;
+  netProfitEGP: number;
+  formulaVersion: 'v3.1';
+}
+
+export function calculateTicketFinancials(
+  input: TicketFinancialCalculationInput
+): TicketFinancialCalculationResult {
+  const netSaleEGP = money(Math.max(0, (Number(input.grossSellingPriceEGP) || 0) - (Number(input.commercialDiscountEGP) || 0)));
+  const totalCreditsUsedEGP = money(
+    (Number(input.cashbackUsed) || 0) +
+    (Number(input.referralBalanceUsed) || 0) +
+    (Number(input.accountBalanceUsed) || 0)
+  );
+  const requiredCashEGP = money(Math.max(0, netSaleEGP - totalCreditsUsedEGP));
+  const effectiveReceivedCashEGP =
+    input.receivedCashEGP !== undefined && input.receivedCashEGP !== null
+      ? money(Math.max(0, Number(input.receivedCashEGP) || 0))
+      : requiredCashEGP;
+  const allocatedCashEGP = money(Math.min(effectiveReceivedCashEGP, requiredCashEGP));
+  const overpaymentEGP = money(Math.max(0, effectiveReceivedCashEGP - requiredCashEGP));
+  const shortageEGP = money(Math.max(0, requiredCashEGP - effectiveReceivedCashEGP));
+  const approvedSettlementEGP = money(Math.min(netSaleEGP, allocatedCashEGP + totalCreditsUsedEGP));
+  const rawFIFOCost = Number(input.actualFIFOCostEGP) || 0;
+  const rawOperatingExpenses = Number(input.operatingExpensesEGP) || 0;
+  const rawCashbackEarned = Number(input.cashbackEarnedEGP) || 0;
+  const rawReferralEarned = Number(input.referralCommissionEarnedEGP) || 0;
+  const netProfitEGP = money(
+    approvedSettlementEGP -
+    rawFIFOCost -
+    rawOperatingExpenses -
+    rawCashbackEarned -
+    rawReferralEarned
+  );
+
+  return {
+    netSaleEGP,
+    totalCreditsUsedEGP,
+    requiredCashEGP,
+    effectiveReceivedCashEGP,
+    allocatedCashEGP,
+    overpaymentEGP,
+    shortageEGP,
+    approvedSettlementEGP,
+    netProfitEGP,
+    formulaVersion: 'v3.1'
+  };
+}
 
 export class FinancialEngine {
+  public static calculateTicketFinancials = calculateTicketFinancials;
   /**
    * Delegated to Engine ①: PricingEngine
    */
@@ -179,10 +251,16 @@ export class FinancialEngine {
     const totalDeductions =
       totalCashbackEGP + totalReferralEGP;
 
-    // Strict Approved Formula: Net Profit = Sale Price - FIFO Cost - Operating - Cashback - Referral
-    const netCompanyProfitEGP = Math.round(
-      (netCollected - totalCostEGP - totalFixedCostEGP - totalCashbackEGP - totalReferralEGP) * 100
-    ) / 100;
+    // Strict Approved Formula: Net Profit = Approved Sale - FIFO Cost - Operating - Cashback - Referral
+    const financialCalc = calculateTicketFinancials({
+      grossSellingPriceEGP: totalGrossSellingEGP,
+      commercialDiscountEGP: discountEGP,
+      actualFIFOCostEGP: totalCostEGP,
+      operatingExpensesEGP: totalFixedCostEGP,
+      cashbackEarnedEGP: totalCashbackEGP,
+      referralCommissionEarnedEGP: totalReferralEGP
+    });
+    const netCompanyProfitEGP = financialCalc.netProfitEGP;
     const netMarginPercent =
       netCollected > 0 ? Math.round((netCompanyProfitEGP / netCollected) * 1000) / 10 : 0;
 

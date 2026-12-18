@@ -10,17 +10,19 @@ const start = source.indexOf('  public recordWalletReceivingPayment(');
 const end = source.indexOf('\n  public ', start + 1);
 assert(start >= 0 && end > start, 'Receiving method must exist');
 const method = stripTypeScriptTypes(`class ReceivingDatabase {\n${source.slice(start, end)}\n}`);
-const context = vm.createContext({ STORAGE_KEYS: { STORE_WALLETS: 'wallets', STORE_WALLET_TRANSACTIONS: 'transactions' }, initialStoreWalletTransactions: [], Date });
+const context = vm.createContext({ STORAGE_KEYS: { STORE_WALLETS: 'wallets', STORE_WALLET_TRANSACTIONS: 'transactions' }, initialStoreWalletTransactions: [], initialStoreWallets: [], Date });
 vm.runInContext(`${method}\nglobalThis.db = new ReceivingDatabase();`, context);
 const db = context.db;
 const ticketNumber = 'JKR-2026-4369';
 let wallets;
 let transactions;
 db.getStoreWallets = () => wallets;
-db.getItem = () => transactions;
+db.getItem = key => key === 'wallets' ? wallets : transactions;
 db.setItem = (key, value) => { assert.equal(key, 'wallets'); wallets = value; };
 db.addStoreWalletTransaction = tx => transactions.push(tx);
 db.addNotification = () => {};
+db.getTickets = () => [];
+db.getDealerTickets = () => [];
 
 function reset(existing = []) {
   wallets = [{ id: 'receiving', name: 'Receiving cash', type: 'operating', currency: 'EGP', balance: 0,
@@ -45,6 +47,14 @@ assert.equal(wallets[0].balance, 803, 'Retry must not credit the payment twice')
 assert.equal(wallets[0].numbers[0].operationsCount, 1);
 assert.equal(transactions.length, 2);
 console.log('PASS: profit entry, wallet/line balance, limits, and duplicate retry');
+
+reset([{ walletId: 'receiving', type: 'deposit', amount: 803, sourceType: 'ticket',
+  sourceTicketId: 'different-ticket', sourceTicketNumber: ticketNumber }]);
+receive();
+assert.equal(wallets[0].balance, 803, 'Another ticket with the same display number cannot suppress collection');
+assert.equal(transactions.at(-1).sourceTicketId, 'test-ticket');
+assert.equal(transactions.at(-1).walletNumberId, 'line');
+console.log('PASS: internal ticket ID and receiving line recorded');
 
 reset([{ walletId: 'another-wallet', type: 'deposit', sourceType: 'ticket', sourceTicketNumber: ticketNumber }]);
 receive('Receiving cash');

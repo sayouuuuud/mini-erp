@@ -15,7 +15,7 @@ import {
 import { GameTreeItem, GameProduct, StoreWallet } from '../../types/topup.types';
 import { JKRWalletEngine } from '../../services/financial/jkrWalletEngine';
 import { PricingEngine } from '../../services/pricing/pricingEngine';
-import { FinancialEngine } from '../../services/financial/financialEngine';
+import { FinancialEngine, calculateTicketFinancials } from '../../services/financial/financialEngine';
 import { CustomerSource } from '../../types/customer.types';
 import { PlatformSourceSelector } from '../../components/common/PlatformSourceSelector';
 import { cleanPhoneInput } from '../../utils/phoneUtils';
@@ -290,30 +290,45 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
 
   const maxEditQuantity = 999999;
 
-  // Live Recalculations: FIFO, Operating, Cashback, Referral, Net Profit
+  // Live Recalculations: FIFO, Operating, Cashback, Referral, Net Profit (multi-item aware)
   const calculations = useMemo(() => {
-    const totalSale = Math.round(((unitPrice || 0) * (quantity || 1)) * 100) / 100;
-    const netSale = Math.max(0, totalSale - (discountAmount || 0));
+    const primarySale = Math.round(((unitPrice || 0) * (quantity || 1)) * 100) / 100;
 
-    // FIFO Cost
-    let fifoCost = 0;
+    // Primary item FIFO Cost
+    let primaryFifoCost = 0;
     if (selectedProduct) {
       const targetWId = pointsValidation.walletId || selectedProduct.primaryWalletId || selectedProduct.walletTypeId;
       const pts = (selectedProduct.pointsCostPerUnit || 0) * (quantity || 1);
       if (targetWId && pts > 0) {
         const costRes = JKRWalletEngine.getWalletEffectivePointCost(targetWId, pts);
-        fifoCost = Math.round(costRes.totalCostEGP * 100) / 100;
+        primaryFifoCost = Math.round(costRes.totalCostEGP * 100) / 100;
       } else {
         const unitCost = selectedProduct.costPriceEGP || ((selectedProduct.costUSD || 0) * 50);
-        fifoCost = Math.round((unitCost * (quantity || 1)) * 100) / 100;
+        primaryFifoCost = Math.round((unitCost * (quantity || 1)) * 100) / 100;
       }
+    } else if (ticket?.items?.[0]) {
+      const pItm = ticket.items[0];
+      primaryFifoCost = Math.round(((pItm.costPrice || 0) * (pItm.quantity || 1)) * 100) / 100;
     }
+
+    // Include any additional cart items (multi-item tickets)
+    const extraItems = (ticket?.items && ticket.items.length > 1) ? ticket.items.slice(1) : [];
+    const extraSale = Math.round(extraItems.reduce((s, it) => s + (it.totalPrice ?? ((it.unitPrice || 0) * (it.quantity || 1))), 0) * 100) / 100;
+    const extraFifoCost = Math.round(extraItems.reduce((s, it) => s + ((it.costPrice || 0) * (it.quantity || 1)), 0) * 100) / 100;
+    const extraFixedCost = Math.round(extraItems.reduce((s, it) => s + ((it.fixedCostEGP || 0) * (it.quantity || 1)), 0) * 100) / 100;
+    const extraCashback = Math.round(extraItems.reduce((s, it) => s + (it.cashbackAmountEGP || 0), 0) * 100) / 100;
+    const extraReferral = Math.round(extraItems.reduce((s, it) => s + (it.referralAmountEGP || 0), 0) * 100) / 100;
+
+    const totalSale = Math.round((primarySale + extraSale) * 100) / 100;
+    const netSale = Math.max(0, Math.round((totalSale - (discountAmount || 0)) * 100) / 100);
+    const fifoCost = Math.round((primaryFifoCost + extraFifoCost) * 100) / 100;
 
     // Operating Expenses
     const fixedCostPerUnit = selectedProduct?.fixedCostPerOrder !== undefined
       ? selectedProduct.fixedCostPerOrder
-      : (pricingConfig.manualFixedCostEGP || 5);
-    const operatingExpenses = Math.round((fixedCostPerUnit * (quantity || 1)) * 100) / 100;
+      : (ticket?.items?.[0]?.fixedCostEGP !== undefined ? ticket.items[0].fixedCostEGP : (pricingConfig.manualFixedCostEGP || 5));
+    const primaryOpExp = Math.round((fixedCostPerUnit * (quantity || 1)) * 100) / 100;
+    const operatingExpenses = Math.round((primaryOpExp + extraFixedCost) * 100) / 100;
 
     // Cashback: strictly use customer profile cashbackRate (if enabled on game and product)
     const isCbEligible = selectedGame?.cashbackEnabled !== false &&
@@ -323,7 +338,13 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
           ? selectedProduct.cashbackPercent
           : resolvedCustomerCashbackRate)
       : 0;
-    const cashback = isCbEligible ? Math.round(((netSale * cbPercent) / 100) * 100) / 100 : 0;
+    const primaryNetSaleShare = totalSale > 0 ? Math.max(0, primarySale - ((discountAmount || 0) * (primarySale / totalSale))) : Math.max(0, primarySale - (discountAmount || 0));
+    const primaryCashback = selectedProduct
+      ? (isCbEligible ? Math.round(((primaryNetSaleShare * cbPercent) / 100) * 100) / 100 : 0)
+      : (ticket?.items?.[0]?.cashbackAmountEGP || 0);
+    const cashback = extraItems.length > 0 && !selectedProduct
+      ? Math.round((primaryCashback + extraCashback) * 100) / 100
+      : (extraItems.length > 0 ? Math.round((primaryCashback + extraCashback) * 100) / 100 : primaryCashback);
 
     // Referral: strictly lower of client rate vs product rate for company benefit
     const parsedRef = parseFloat(referralPercentInput);
@@ -334,19 +355,40 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
       ? Number(selectedProduct.partnerCommissionPercent)
       : (pricingConfig.referralPercent ?? 2.0);
     const effectiveRefPercent = isRefEligible ? Math.min(refPercent, prodRefLimit) : 0;
-    const rawReferral = isRefEligible ? Math.round(((netSale * (effectiveRefPercent / 100))) * 100) / 100 : 0;
+    const primaryRawRef = selectedProduct
+      ? (isRefEligible ? Math.round(((primaryNetSaleShare * (effectiveRefPercent / 100))) * 100) / 100 : 0)
+      : (ticket?.items?.[0]?.referralAmountEGP || 0);
 
     const hasReferrer = db.hasValidReferrer(ticket?.customerId || ticket?.customerPhone || customer?.id || customer?.phone, ticket?.department);
-    const referral = hasReferrer ? rawReferral : 0;
-    const referralAllowance = !hasReferrer ? rawReferral : 0;
+    const rawTotalRef = extraItems.length > 0 ? Math.round((primaryRawRef + extraReferral) * 100) / 100 : primaryRawRef;
+    const referral = hasReferrer ? rawTotalRef : 0;
+    const referralAllowance = !hasReferrer ? rawTotalRef : 0;
 
-    // Strict Formula: Net Profit = Sale Price - FIFO Cost - Cashback - Referral - Operating Expenses
-    // When customer has no referrer, referral converts to profit as "بدل إحالة" and is NOT deducted from profit
-    const netProfit = Math.round((netSale - fifoCost - cashback - referral - operatingExpenses) * 100) / 100;
+    // Strict Formula via calculateTicketFinancials (includes used credits & commercial discount)
+    const finCalc = calculateTicketFinancials({
+      grossSellingPriceEGP: totalSale,
+      commercialDiscountEGP: discountAmount || 0,
+      cashbackUsed: ticket?.cashbackUsed || 0,
+      referralBalanceUsed: ticket?.referralBalanceUsed || 0,
+      accountBalanceUsed: ticket?.accountBalanceUsed || 0,
+      receivedCashEGP: receivedAmount,
+      actualFIFOCostEGP: fifoCost,
+      operatingExpensesEGP: operatingExpenses,
+      cashbackEarnedEGP: cashback,
+      referralCommissionEarnedEGP: referral
+    });
+    const netProfit = finCalc.netProfitEGP;
 
     return {
       totalSale,
       netSale,
+      requiredCash: finCalc.requiredCashEGP,
+      overpayment: finCalc.overpaymentEGP,
+      shortage: finCalc.shortageEGP,
+      primaryFifoCost,
+      primaryOpExp,
+      primaryCashback,
+      primaryRawRef,
       fifoCost,
       operatingExpenses,
       cashback,
@@ -357,7 +399,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
       refPercent: effectiveRefPercent,
       cbPercent
     };
-  }, [unitPrice, quantity, discountAmount, selectedProduct, selectedGame, customer, referralPercentInput, resolvedCustomerCashbackRate, ticket]);
+  }, [unitPrice, quantity, discountAmount, receivedAmount, selectedProduct, selectedGame, customer, referralPercentInput, resolvedCustomerCashbackRate, ticket, pointsValidation.walletId]);
 
   if (!ticket) return null;
 
@@ -568,8 +610,21 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
       notes: diffDescriptions.join(' | ')
     };
 
-    // Construct updated TicketItem
-    const updatedItem: TicketItem = {
+    // Only recalculate financials & pricing snapshot when financial inputs actually changed
+    const isPrimaryItemChanged =
+      (prevItem?.productId || '') !== (selectedProduct?.id || '') ||
+      prevQty !== quantity ||
+      prevUnitP !== unitPrice;
+
+    const isFinancialChange =
+      isPrimaryItemChanged ||
+      (ticket.couponDiscountAmount || 0) !== discountAmount ||
+      (ticket.receivedAmount ?? 0) !== receivedAmount ||
+      Math.abs((parseFloat(referralPercentInput) || 0) - (ticket.referralPercent || 0)) > 0.0001;
+
+    const extraItems = (ticket.items && ticket.items.length > 1) ? ticket.items.slice(1) : [];
+
+    const updatedPrimaryItem: TicketItem = {
       id: prevItem?.id || ('itm_' + Date.now()),
       gameId: selectedGame?.id || prevItem?.gameId || '',
       gameName: selectedGame?.name || ticket.gameName,
@@ -582,28 +637,80 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
       playerGameId: playerGameId.trim(),
       quantity,
       unitPrice,
-      totalPrice: calculations.totalSale,
-      costPrice: Math.round((calculations.fifoCost / (quantity || 1)) * 100) / 100,
-      fixedCostEGP: calculations.operatingExpenses / (quantity || 1),
+      totalPrice: Math.round(((unitPrice || 0) * (quantity || 1)) * 100) / 100,
+      costPrice: Math.round((calculations.primaryFifoCost / (quantity || 1)) * 100) / 100,
+      fixedCostEGP: calculations.primaryOpExp / (quantity || 1),
       cashbackPercent: calculations.cbPercent,
-      cashbackAmountEGP: calculations.cashback,
+      cashbackAmountEGP: calculations.primaryCashback,
       referralPercent: calculations.refPercent,
-      referralAmountEGP: calculations.referral,
+      referralAmountEGP: calculations.primaryRawRef,
       netProfitEGP: calculations.netProfit,
-      walletTypeId: pointsValidation.walletId || selectedProduct?.primaryWalletId || selectedProduct?.walletTypeId,
+      walletTypeId: pointsValidation.walletId || prevItem?.walletTypeId || selectedProduct?.primaryWalletId || selectedProduct?.walletTypeId,
       consumedWalletId: pointsValidation.walletId || prevItem?.consumedWalletId || selectedProduct?.primaryWalletId || selectedProduct?.walletTypeId,
       consumedWalletName: pointsValidation.walletName || prevItem?.consumedWalletName,
       consumedPoints: (selectedProduct?.pointsCostPerUnit || 0) * quantity,
       pointsCostPerUnit: selectedProduct?.pointsCostPerUnit || 0
     };
 
-    // Calculate overpayment/shortage
-    const liveRequired = calculations.netSale;
-    const overpayment = Math.max(0, (receivedAmount || 0) - liveRequired);
-    const shortage = (receivedAmount > 0 && receivedAmount < liveRequired) ? (liveRequired - receivedAmount) : 0;
+    const nextItems: TicketItem[] = isPrimaryItemChanged
+      ? [updatedPrimaryItem, ...extraItems]
+      : (ticket.items?.length
+          ? ticket.items.map((it, idx) => idx === 0 ? { ...it, playerGameId: playerGameId.trim() } : it)
+          : []);
 
-    // Generate fresh pricing snapshot
-    const pricingSnapshot = FinancialEngine.generateTicketSnapshot([updatedItem], discountAmount, user || undefined);
+    // When only payment/discount/referral changed on an existing multi-item ticket, preserve existing item totals & costs
+    const preservedTotalSale = isPrimaryItemChanged
+      ? calculations.totalSale
+      : (ticket.totalProductsAmount ?? (nextItems.length > 0 ? Math.round(nextItems.reduce((s, it) => s + (it.totalPrice ?? ((it.unitPrice || 0) * (it.quantity || 1))), 0) * 100) / 100 : calculations.totalSale));
+    const preservedFifoCost = isPrimaryItemChanged
+      ? calculations.fifoCost
+      : (ticket.totalCostAmount ?? (nextItems.length > 0 ? Math.round(nextItems.reduce((s, it) => s + ((it.costPrice || 0) * (it.quantity || 1)), 0) * 100) / 100 : calculations.fifoCost));
+    const preservedOpExp = isPrimaryItemChanged
+      ? calculations.operatingExpenses
+      : (ticket.fixedCostAmount ?? calculations.operatingExpenses);
+    const preservedCashback = isPrimaryItemChanged
+      ? calculations.cashback
+      : (ticket.cashbackEarned ?? calculations.cashback);
+    const preservedReferral = isPrimaryItemChanged
+      ? calculations.referral
+      : (Math.abs((parseFloat(referralPercentInput) || 0) - (ticket.referralPercent || 0)) > 0.0001
+          ? calculations.referral
+          : (ticket.referralCommissionEarned ?? calculations.referral));
+
+    const editCalc = calculateTicketFinancials({
+      grossSellingPriceEGP: preservedTotalSale,
+      commercialDiscountEGP: discountAmount || 0,
+      cashbackUsed: ticket.cashbackUsed || 0,
+      referralBalanceUsed: ticket.referralBalanceUsed || 0,
+      accountBalanceUsed: ticket.accountBalanceUsed || 0,
+      receivedCashEGP: receivedAmount,
+      actualFIFOCostEGP: preservedFifoCost,
+      operatingExpensesEGP: preservedOpExp,
+      cashbackEarnedEGP: preservedCashback,
+      referralCommissionEarnedEGP: preservedReferral
+    });
+
+    const liveRequired = isFinancialChange ? editCalc.requiredCashEGP : (ticket.requiredAmount ?? editCalc.requiredCashEGP);
+    const overpayment = isFinancialChange ? editCalc.overpaymentEGP : (ticket.overpaymentAmount || 0);
+    const shortage = isFinancialChange ? editCalc.shortageEGP : (ticket.shortageAmount || 0);
+    const finalNetProfit = isFinancialChange ? editCalc.netProfitEGP : (ticket.netProfit ?? ticket.totalProfitMargin ?? editCalc.netProfitEGP);
+
+    let pricingSnapshot = ticket.pricingSnapshot;
+    if (isFinancialChange || !pricingSnapshot) {
+      const snapItems = nextItems.length > 0 ? nextItems : [updatedPrimaryItem];
+      pricingSnapshot = FinancialEngine.generateTicketSnapshot(snapItems, discountAmount, user || undefined);
+      pricingSnapshot.appliedDiscountEGP = discountAmount;
+      pricingSnapshot.grossSellingPriceEGP = preservedTotalSale;
+      pricingSnapshot.netCollectedFromCustomerEGP = editCalc.approvedSettlementEGP;
+      pricingSnapshot.actualFIFOCostEGP = preservedFifoCost;
+      pricingSnapshot.costEGP = preservedFifoCost;
+      pricingSnapshot.cashbackAmountEGP = preservedCashback;
+      pricingSnapshot.referralAmountEGP = preservedReferral;
+      pricingSnapshot.fixedCostEGP = preservedOpExp;
+      pricingSnapshot.netCompanyProfitEGP = finalNetProfit;
+      pricingSnapshot.netProfitEGP = finalNetProfit;
+      (pricingSnapshot as any).formulaVersion = editCalc.formulaVersion;
+    }
 
     const updatedTicket: CustomerTicket = {
       ...ticket,
@@ -611,32 +718,36 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
       platformSource,
-      gameName: updatedItem.gameName,
-      gameSection: updatedItem.sectionName || 'عام',
-      gameProductName: updatedItem.productName,
-      items: [updatedItem],
-      stockDeducted: true,
+      gameName: isPrimaryItemChanged ? updatedPrimaryItem.gameName : ticket.gameName,
+      gameSection: isPrimaryItemChanged ? (updatedPrimaryItem.sectionName || 'عام') : ticket.gameSection,
+      gameProductName: isPrimaryItemChanged
+        ? (nextItems.length > 1 ? `${updatedPrimaryItem.productName} (+${nextItems.length - 1} باقات)` : updatedPrimaryItem.productName)
+        : ticket.gameProductName,
+      items: nextItems,
+      stockDeducted: ticket.stockDeducted,
       requiredAmount: liveRequired,
-      totalProductsAmount: calculations.totalSale,
-      totalCostAmount: calculations.fifoCost,
-      fixedCostAmount: calculations.operatingExpenses,
-      cashbackEarned: calculations.cashback,
-      cashbackPercent: calculations.cbPercent,
-      cashbackPercentage: calculations.cbPercent,
-      referralCommissionEarned: calculations.referral,
-      referralAllowance: calculations.referralAllowance,
-      referralAllowanceReason: calculations.referralAllowance > 0
-        ? (ticket.department === 'dealers' ? 'بدل إحالة (تاجر غير مرتبط بإحالة)' : 'بدل إحالة (عميل غير مرتبط بإحالة)')
-        : undefined,
-      referralPercent: calculations.refPercent,
-      referralPercentage: calculations.refPercent,
-      totalProfitMargin: calculations.netProfit,
-      netProfit: calculations.netProfit,
-      receivedAmount,
+      totalProductsAmount: preservedTotalSale,
+      totalCostAmount: preservedFifoCost,
+      fixedCostAmount: preservedOpExp,
+      cashbackEarned: preservedCashback,
+      cashbackPercent: isPrimaryItemChanged ? calculations.cbPercent : ticket.cashbackPercent,
+      cashbackPercentage: isPrimaryItemChanged ? calculations.cbPercent : ticket.cashbackPercentage,
+      referralCommissionEarned: preservedReferral,
+      referralAllowance: isFinancialChange ? calculations.referralAllowance : ticket.referralAllowance,
+      referralAllowanceReason: isFinancialChange
+        ? (calculations.referralAllowance > 0
+            ? (ticket.department === 'dealers' ? 'بدل إحالة (تاجر غير مرتبط بإحالة)' : 'بدل إحالة (عميل غير مرتبط بإحالة)')
+            : undefined)
+        : ticket.referralAllowanceReason,
+      referralPercent: isFinancialChange ? calculations.refPercent : ticket.referralPercent,
+      referralPercentage: isFinancialChange ? calculations.refPercent : ticket.referralPercentage,
+      totalProfitMargin: finalNetProfit,
+      netProfit: finalNetProfit,
+      receivedAmount: isFinancialChange ? receivedAmount : ticket.receivedAmount,
       overpaymentAmount: overpayment,
       shortageAmount: shortage,
       couponCode: couponCode.trim() || undefined,
-      couponDiscountAmount: discountAmount,
+      couponDiscountAmount: isFinancialChange ? discountAmount : ticket.couponDiscountAmount,
       paymentGateway,
       paymentWallet,
       paymentWalletId: paymentWalletId || ticket.paymentWalletId,

@@ -97,6 +97,9 @@ class SupabaseStorageAdapter {
   private catalogChain: Promise<void> = Promise.resolve();
   private fastCatalogApiUnavailable = false;
   private syncFailure: Error | null = null;
+  private batchDepth = 0;
+  private batchDirtyKeys = new Set<string>();
+  private batchSnapshots = new Map<string, { hadCache: boolean; prevCache: any; hadAlt: boolean; prevAlt: any }>();
   private testScope = '';
   private sessionGeneration = 0;
   private realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
@@ -356,6 +359,12 @@ class SupabaseStorageAdapter {
         if (table && Array.isArray(value)) {
           const previous = this.persistedRecords.get(table) || new Map<string, string>();
           const next = new Map<string, string>();
+          const walletTable = table === 'store_wallets' || table === 'dealer_wallets';
+          const priorWalletIds = walletTable
+            ? this.orderedRows(table, [...previous.values()].map(row => JSON.parse(row))).map(wallet => wallet.id)
+            : [];
+          const sameWalletOrder = walletTable && value.length === priorWalletIds.length &&
+            value.every((wallet, index) => wallet.id === priorWalletIds[index]);
           value.forEach((item: any, index: number) => {
             const id = String(item.id || item.code || `${table}_${index+1}`);
             let data = structuredClone(item);
@@ -363,10 +372,24 @@ class SupabaseStorageAdapter {
               if (previous.has(id)) next.set(id,previous.get(id)!);
               return; // virtual cumulative balances never enter the persistence batch
             }
-            if (table === 'store_wallets' || table === 'dealer_wallets') data._erpOrder = index;
+            const saved = previous.get(id);
+            const walletBefore = walletTable && saved !== undefined ? JSON.parse(saved) : null;
+            if (walletTable) {
+              if (walletBefore && (sameWalletOrder || data.type === 'treasury')) {
+                // The hydrated view fills in display order for legacy wallets.
+                // A cashier receipt must not persist that metadata on other accounts.
+                if (walletBefore._erpOrder === undefined) delete data._erpOrder;
+                else data._erpOrder = walletBefore._erpOrder;
+              } else {
+                data._erpOrder = index;
+              }
+            }
             if (this.testScope) data._erpTestScope = this.testScope;
             const serialized = JSON.stringify(data); next.set(id, serialized);
-            if (previous.get(id) !== serialized) changes.push({table,id,exists:previous.has(id),before:previous.has(id)?JSON.parse(previous.get(id)!):null,after:data});
+            if (saved !== serialized) {
+              const before = saved === undefined ? null : walletBefore ?? JSON.parse(saved);
+              changes.push({table,id,exists:saved !== undefined,before,after:data});
+            }
           });
           for (const [id, old] of previous) if (!next.has(id)) changes.push({table,id,exists:true,before:JSON.parse(old),after:null});
           nextCollections.set(table,next);
@@ -456,9 +479,12 @@ class SupabaseStorageAdapter {
 
   // 1. Reactive In-Memory Read (0ms latency)
   public getItem<T>(key: string, defaultValue: T): T {
+    const maybeClone = <V,>(v: V): V =>
+      this.batchDepth > 0 && v !== null && typeof v === 'object' ? structuredClone(v) : v;
+
     if (this.cache.has(key)) {
       const val = this.cache.get(key);
-      return val !== undefined && val !== null ? val : defaultValue;
+      return val !== undefined && val !== null ? maybeClone(val) : defaultValue;
     }
 
     // Check counterpart key (with or without nzm_jkr_ prefix)
@@ -466,8 +492,10 @@ class SupabaseStorageAdapter {
     if (this.cache.has(altKey)) {
       const altVal = this.cache.get(altKey);
       if (altVal !== undefined && altVal !== null) {
-        this.cache.set(key, altVal);
-        return altVal;
+        if (this.batchDepth === 0) {
+          this.cache.set(key, altVal);
+        }
+        return maybeClone(altVal);
       }
     }
 
@@ -487,19 +515,36 @@ class SupabaseStorageAdapter {
     // prevents overwriting the real Supabase data that the hydration will populate.
     // Components that call this before hydration will get the defaultValue, but
     // the SUPABASE_HYDRATED event will trigger a re-read once data is available.
-    if (this.isHydrated) {
+    if (this.isHydrated && this.batchDepth === 0) {
       this.cache.set(key, initialVal);
       this.cache.set(altKey, initialVal);
     }
-    return initialVal;
+    return maybeClone(initialVal);
   }
 
   // 2. Reactive In-Memory Write + Asynchronous Supabase Persistence
   public setItem<T>(key: string, value: T): boolean {
     if (this.maintenanceActive) throw new Error('انتظر انتهاء مسح البيانات أو استعادة النسخة الاحتياطية');
     value = structuredClone(value);
-    this.cache.set(key, value);
     const altKey = key.startsWith('nzm_jkr_') ? key.replace(/^nzm_jkr_/, '') : `nzm_jkr_${key}`;
+
+    if (this.batchDepth > 0) {
+      const canonical = this.canonicalKey(key);
+      if (!this.batchSnapshots.has(canonical)) {
+        this.batchSnapshots.set(canonical, {
+          hadCache: this.cache.has(canonical),
+          prevCache: this.cache.has(canonical) ? structuredClone(this.cache.get(canonical)) : undefined,
+          hadAlt: this.cache.has(altKey),
+          prevAlt: this.cache.has(altKey) ? structuredClone(this.cache.get(altKey)) : undefined,
+        });
+      }
+      this.cache.set(key, value);
+      this.cache.set(altKey, value);
+      this.batchDirtyKeys.add(canonical);
+      return true;
+    }
+
+    this.cache.set(key, value);
     this.cache.set(altKey, value);
 
     // CRITICAL GUARD: Do NOT sync to Supabase until hydration is complete.
@@ -515,6 +560,46 @@ class SupabaseStorageAdapter {
     this.notifyLocalChange();
 
     return true;
+  }
+
+  public runAtomicLocalBatch<T>(fn: () => T): T {
+    this.batchDepth += 1;
+    let committed = false;
+    try {
+      const result = fn();
+      if (this.batchDepth === 1) {
+        const dirty = Array.from(this.batchDirtyKeys);
+        this.batchDirtyKeys.clear();
+        this.batchSnapshots.clear();
+        if (this.isHydrated && dirty.length > 0) {
+          for (const canonical of dirty) {
+            this.scheduleSyncToSupabase(canonical, this.cache.get(canonical));
+          }
+          this.notifyLocalChange();
+        }
+      }
+      committed = true;
+      return result;
+    } finally {
+      if (!committed && this.batchDepth === 1) {
+        for (const [canonical, snap] of this.batchSnapshots.entries()) {
+          const shortKey = canonical.replace(/^nzm_jkr_/, '');
+          if (snap.hadCache) {
+            this.cache.set(canonical, snap.prevCache);
+          } else {
+            this.cache.delete(canonical);
+          }
+          if (snap.hadAlt) {
+            this.cache.set(shortKey, snap.prevAlt);
+          } else {
+            this.cache.delete(shortKey);
+          }
+        }
+        this.batchSnapshots.clear();
+        this.batchDirtyKeys.clear();
+      }
+      this.batchDepth = Math.max(0, this.batchDepth - 1);
+    }
   }
 
   public removeItem(key: string): void {

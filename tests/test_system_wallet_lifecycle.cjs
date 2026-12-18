@@ -350,10 +350,13 @@ Date.now=()=>originalNow()+tick++;
  });
  await test('D06','cashback redemption releases funded reserve into the next distribution',()=>{
   seedReserve('cashback',20);const t=completeShiftTicket('DIST-CREDIT',{receivedAmount:980,requiredAmount:980,cashbackUsed:20});
+  db.addUnifiedWalletTransaction({customerId:'customer',walletType:'cashback',type:'redeemed',amount:20,balanceAfter:0,operationName:'audit cashback use',ticketId:t.id,orderNumber:t.ticketNumber});
   assert(split([t.id]).success);assert.equal(reserve('cashback'),10);assert.equal(snap('closed').operating,0);assert.equal(db.getVaultBalance(),700);assert.equal(physical(),1000);return {};
  });
  await test('D07','an unfunded redemption refuses closure without creating cash',()=>{
-  const t=completeShiftTicket('DIST-UNFUNDED',{receivedAmount:980,requiredAmount:980,cashbackUsed:20});assert.throws(()=>db.getShiftDistributionPlan([t.id]),/غير كاف/);assert.equal(db.getVaultBalance(),0);return {};
+  const t=completeShiftTicket('DIST-UNFUNDED',{receivedAmount:980,requiredAmount:980,cashbackUsed:20});
+  db.addUnifiedWalletTransaction({customerId:'customer',walletType:'cashback',type:'redeemed',amount:20,balanceAfter:0,operationName:'audit cashback use',ticketId:t.id,orderNumber:t.ticketNumber});
+  assert.throws(()=>db.getShiftDistributionPlan([t.id]),/غير كاف/);assert.equal(db.getVaultBalance(),0);return {};
  });
  await test('D08','a genuine losing sale is funded by the profit reserve',()=>{
   seedReserve('profits',30);const t=completeShiftTicket('DIST-LOSS',{receivedAmount:50,requiredAmount:50,totalCostAmount:70,netProfit:-27,totalProfitMargin:-27,fixedCostAmount:5,cashbackEarned:1,referralCommissionEarned:1});

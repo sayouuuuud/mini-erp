@@ -393,6 +393,7 @@ export interface UnifiedWalletTransaction {
   amount: number; // + or -
   balanceAfter: number;
   orderNumber?: string;
+  ticketId?: string;
   notes?: string;
   createdAt: string;
 
