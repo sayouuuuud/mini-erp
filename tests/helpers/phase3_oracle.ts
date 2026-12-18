@@ -613,11 +613,39 @@ async function ensureBundle() {
   return cachedBundleOutfile;
 }
 
+function fastDeepClone<T>(v: T): T {
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) {
+    const n = v.length;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = fastDeepClone(v[i]);
+    return out as unknown as T;
+  }
+  if (v instanceof Date) return new Date(v.getTime()) as unknown as T;
+  if (v instanceof Map) {
+    const m = new Map();
+    for (const [k, val] of v) m.set(k, fastDeepClone(val));
+    return m as unknown as T;
+  }
+  if (v instanceof Set) {
+    const s = new Set();
+    for (const val of v) s.add(fastDeepClone(val));
+    return s as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const k in v as Record<string, unknown>) {
+    if (Object.prototype.hasOwnProperty.call(v, k)) {
+      out[k] = fastDeepClone((v as Record<string, unknown>)[k]);
+    }
+  }
+  return out as T;
+}
+
 function createTransport(seed: { tables: Map<string, any[]>; kv: Map<string, any> }) {
   const tables = new Map<string, any[]>();
-  for (const [k, v] of seed.tables.entries()) tables.set(k, structuredClone(v));
+  for (const [k, v] of seed.tables.entries()) tables.set(k, fastDeepClone(v));
   const kv = new Map<string, any>();
-  for (const [k, v] of seed.kv.entries()) kv.set(k, structuredClone(v));
+  for (const [k, v] of seed.kv.entries()) kv.set(k, fastDeepClone(v));
 
   const makeQuery = (table: string) => {
     const state = { filters: [] as Array<(r: any) => boolean>, isSingle: false, isMaybeSingle: false, start: 0, end: undefined as number | undefined };
@@ -625,17 +653,17 @@ function createTransport(seed: { tables: Map<string, any[]>; kv: Map<string, any
       if (table === 'system_kv') {
         let rows = [...kv.entries()].map(([key, value]) => ({
           key,
-          value: structuredClone(value),
+          value,
           updated_at: '2026-12-18T10:00:00.000Z',
         }));
         for (const f of state.filters) rows = rows.filter(f);
-        if (state.isSingle || state.isMaybeSingle) return { data: rows[0] || null, error: null };
-        return { data: rows.slice(state.start, state.end), error: null };
+        if (state.isSingle || state.isMaybeSingle) return { data: rows[0] ? fastDeepClone(rows[0]) : null, error: null };
+        return { data: fastDeepClone(rows.slice(state.start, state.end)), error: null };
       }
-      let rows = structuredClone(tables.get(table) || []);
-      for (const f of state.filters) rows = rows.filter(f);
-      if (state.isSingle || state.isMaybeSingle) return { data: rows[0] || null, error: null };
-      return { data: rows.slice(state.start, state.end), error: null };
+      const raw = tables.get(table) || [];
+      let rows = state.filters.length > 0 ? raw.filter((r) => state.filters.every((f) => f(r))) : raw;
+      if (state.isSingle || state.isMaybeSingle) return { data: rows[0] ? fastDeepClone(rows[0]) : null, error: null };
+      return { data: fastDeepClone(rows.slice(state.start, state.end)), error: null };
     };
     const q: any = {
       select() { return q; },
@@ -723,6 +751,10 @@ export interface SimulationConfig {
   seed: number;
   steps: number;
   rehydrateOnShiftClose?: boolean;
+  /** Rehydrate every N shift closes (defaults to 1 = every shift close). */
+  rehydrateEveryNShifts?: number;
+  /** Progress callback fired periodically. */
+  onProgress?: (step: number, totalSteps: number, elapsedMs: number) => void;
   /** Optional sabotage hook for mutation testing (never touches production files). */
   sabotage?: (ctx: { step: number; command: OpType | 'expected_rejection'; db: any; oracle: IndependentAccountingOracle }) => void;
 }
@@ -742,6 +774,17 @@ const ADMIN_USER = { id: 'usr_admin_oracle', name: 'أدمن المرجع', full
 const CASHIER_USER = { id: 'usr_cashier_oracle', name: 'كاشير المرجع', fullName: 'كاشير المرجع', role: 'cashier' };
 
 export async function runEnduranceSimulation(config: SimulationConfig): Promise<SimulationResult> {
+  const prevStructuredClone = globalThis.structuredClone;
+  (globalThis as any).structuredClone = fastDeepClone;
+  const simStartMs = Date.now();
+  try {
+    return await runEnduranceSimulationInner(config, simStartMs);
+  } finally {
+    globalThis.structuredClone = prevStructuredClone;
+  }
+}
+
+async function runEnduranceSimulationInner(config: SimulationConfig, simStartMs: number): Promise<SimulationResult> {
   const outfile = await ensureBundle();
   const rng = createSeededRng(config.seed);
 
@@ -1179,9 +1222,13 @@ export async function runEnduranceSimulation(config: SimulationConfig): Promise<
       opsByType.shift_close += 1;
 
       if (config.rehydrateOnShiftClose !== false) {
-        await supabaseStorage.flush();
-        await supabaseStorage.resetAndHydrate();
-        rehydrationsVerified += 1;
+        const everyN = Math.max(1, config.rehydrateEveryNShifts || 1);
+        const isLastStep = step === config.steps - 1;
+        if (opsByType.shift_close % everyN === 0 || isLastStep) {
+          await supabaseStorage.flush();
+          await supabaseStorage.resetAndHydrate();
+          rehydrationsVerified += 1;
+        }
       }
     } else if (roll < 0.08) {
       // Deliberate expected rejection (must NOT mutate any account!)
@@ -1467,6 +1514,9 @@ export async function runEnduranceSimulation(config: SimulationConfig): Promise<
     }
 
     mixTrace(`${step}:${command}:${expected.totalCashQ}:${expected.mainVaultQ}:${expected.treasuriesQ.profits}`);
+    if (config.onProgress && (step + 1) % 1000 === 0) {
+      config.onProgress(step + 1, config.steps, Date.now() - simStartMs);
+    }
   }
 
   // Verify bystander control customer remained 100% untouched across all steps

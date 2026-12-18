@@ -12677,16 +12677,31 @@ class LocalDatabase {
     }
   }
 
-  private systemWalletActivity(wallet: StoreWallet, tickets: CustomerTicket[]): StoreWalletTransaction[] {
+  private systemWalletActivity(
+    wallet: StoreWallet,
+    tickets: CustomerTicket[],
+    preIndexed?: {
+      actualByWalletId: Map<string, StoreWalletTransaction[]>;
+      unifiedByType: Map<string, UnifiedWalletTransaction[]>;
+      ticketIdOrNumSet: Set<string>;
+      eligibleOrFraudTickets: CustomerTicket[];
+    }
+  ): StoreWalletTransaction[] {
     const isDealer = wallet.id.startsWith('mw_');
-    const audit = this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.STORE_WALLET_TRANSACTIONS, []);
-    const dealerAudit = isDealer ? this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.DEALER_WALLET_TRANSACTIONS, []) : [];
-    const actual = [...new Map([...audit, ...dealerAudit].map(tx => [tx.id, tx])).values()]
-      .filter(tx => tx.walletId === wallet.id && isActualWalletMovement(tx));
+    let actual: StoreWalletTransaction[];
+    if (preIndexed) {
+      actual = preIndexed.actualByWalletId.get(wallet.id) || [];
+    } else {
+      const audit = this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.STORE_WALLET_TRANSACTIONS, []);
+      const dealerAudit = isDealer ? this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.DEALER_WALLET_TRANSACTIONS, []) : [];
+      actual = [...new Map([...audit, ...dealerAudit].map(tx => [tx.id, tx])).values()]
+        .filter(tx => tx.walletId === wallet.id && isActualWalletMovement(tx));
+    }
     const type = wallet.systemType === 'cashback' ? 'cashback' : wallet.systemType === 'referrals' ? 'referral' : undefined;
     if (!type) return actual;
     // Redemptions belong to the current paying ticket, unlike cancellation undo entries.
-    const used = tickets.filter(t => isEligibleTicket(t) || t.status === 'fraud').flatMap(ticket => {
+    const relevantTickets = preIndexed ? preIndexed.eligibleOrFraudTickets : tickets.filter(t => isEligibleTicket(t) || t.status === 'fraud');
+    const used = relevantTickets.flatMap(ticket => {
       const amount = money(Number(type === 'cashback' ? ticket.cashbackUsed || 0 : ticket.referralBalanceUsed || 0) * retainedTicketRatio(ticket));
       if (amount <= 0) return [];
       return [{ id: `redemption:${wallet.id}:${ticket.id}`, walletId: wallet.id, walletName: wallet.name,
@@ -12695,8 +12710,18 @@ class LocalDatabase {
         sourceTicketId: ticket.id, sourceTicketNumber: ticket.ticketNumber, referenceNumber: ticket.ticketNumber,
         createdAt: ticket.createdAt }];
     });
-    const unified = this.getItem<UnifiedWalletTransaction[]>(isDealer ? STORAGE_KEYS.DEALER_TRANSACTIONS : STORAGE_KEYS.CASHBACK, []);
-    const independent = unified.filter(tx => tx.walletType === type && (!tx.orderNumber || (!/^(JKR-|TKT-|DTKT-)/.test(tx.orderNumber) && !tickets.some(t => t.id === tx.orderNumber || t.ticketNumber === tx.orderNumber)))).map(tx => ({
+    const unified = preIndexed
+      ? (preIndexed.unifiedByType.get(type) || [])
+      : this.getItem<UnifiedWalletTransaction[]>(isDealer ? STORAGE_KEYS.DEALER_TRANSACTIONS : STORAGE_KEYS.CASHBACK, []).filter(tx => tx.walletType === type);
+    const ticketIdOrNumSet = preIndexed ? preIndexed.ticketIdOrNumSet : (() => {
+      const s = new Set<string>();
+      for (const t of tickets) {
+        if (t.id) s.add(t.id);
+        if (t.ticketNumber) s.add(t.ticketNumber);
+      }
+      return s;
+    })();
+    const independent = unified.filter(tx => !tx.orderNumber || (!/^(JKR-|TKT-|DTKT-)/.test(tx.orderNumber) && !ticketIdOrNumSet.has(tx.orderNumber))).map(tx => ({
       id: `profile:${tx.id}`, walletId: wallet.id, walletName: wallet.name,
       type: (unifiedWalletDelta(tx) > 0 ? 'deposit' : 'withdrawal') as 'deposit' | 'withdrawal',
       amount: Math.abs(tx.amount), currency: wallet.currency, balanceBefore: 0, balanceAfter: 0,
@@ -12708,12 +12733,48 @@ class LocalDatabase {
   private projectSystemWallets(wallets: StoreWallet[], isDealer: boolean): StoreWallet[] {
     const tickets = this.getItem<CustomerTicket[]>(isDealer ? STORAGE_KEYS.DEALER_TICKETS : STORAGE_KEYS.TICKETS, []);
     const profiles = isDealer ? this.getDealers(true) : this.getCustomers(true);
+
+    // Pre-index ledgers once per projection instead of scanning O(N) per system wallet
+    const audit = this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.STORE_WALLET_TRANSACTIONS, []);
+    const dealerAudit = isDealer ? this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.DEALER_WALLET_TRANSACTIONS, []) : [];
+    const seenIds = new Set<string>();
+    const actualByWalletId = new Map<string, StoreWalletTransaction[]>();
+    const pushAudit = (list: StoreWalletTransaction[]) => {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const tx = list[i];
+        if (seenIds.has(tx.id)) continue;
+        seenIds.add(tx.id);
+        if (!isActualWalletMovement(tx)) continue;
+        let bucket = actualByWalletId.get(tx.walletId);
+        if (!bucket) { bucket = []; actualByWalletId.set(tx.walletId, bucket); }
+        bucket.push(tx);
+      }
+    };
+    if (isDealer) pushAudit(dealerAudit);
+    pushAudit(audit);
+
+    const unifiedAll = this.getItem<UnifiedWalletTransaction[]>(isDealer ? STORAGE_KEYS.DEALER_TRANSACTIONS : STORAGE_KEYS.CASHBACK, []);
+    const unifiedByType = new Map<string, UnifiedWalletTransaction[]>();
+    for (const tx of unifiedAll) {
+      let bucket = unifiedByType.get(tx.walletType);
+      if (!bucket) { bucket = []; unifiedByType.set(tx.walletType, bucket); }
+      bucket.push(tx);
+    }
+    const ticketIdOrNumSet = new Set<string>();
+    const eligibleOrFraudTickets: CustomerTicket[] = [];
+    for (const t of tickets) {
+      if (t.id) ticketIdOrNumSet.add(t.id);
+      if (t.ticketNumber) ticketIdOrNumSet.add(t.ticketNumber);
+      if (isEligibleTicket(t) || t.status === 'fraud') eligibleOrFraudTickets.push(t);
+    }
+    const preIndexed = { actualByWalletId, unifiedByType, ticketIdOrNumSet, eligibleOrFraudTickets };
+
     return wallets.map(wallet => {
       if (!wallet.isSystemWallet) return wallet;
       const contributions = contributionTransactions(wallet, tickets);
       const gross = money(contributions.reduce((sum, tx) => sum + (tx.type === 'loss' ? -tx.amount : tx.amount), 0));
       const earned = money(contributions.filter(isStoreWalletTxPositive).reduce((sum, tx) => sum + tx.amount, 0));
-      const actual = this.systemWalletActivity(wallet, tickets);
+      const actual = this.systemWalletActivity(wallet, tickets, preIndexed);
       const settledLoss = money(actual.filter(tx => tx.sourceType === 'loss_settlement').reduce((sum, tx) => sum + tx.amount, 0));
       const incoming = money(actual.filter(tx => tx.sourceType !== 'loss_settlement' && isStoreWalletTxPositive(tx)).reduce((sum, tx) => sum + Math.abs(tx.amount), 0));
       const outgoing = money(actual.filter(tx => !isStoreWalletTxPositive(tx)).reduce((sum, tx) => sum + Math.abs(tx.amount), 0));
@@ -14257,9 +14318,10 @@ class LocalDatabase {
       }
     }
 
-    // Atomic snapshot before steps 1–9 so a stock-deduction failure at step 10
-    // rolls back all customer/dealer/referrer balances, ledgers, and referrals.
-    const preCompleteTicket = structuredClone(ticket);
+    // Atomic snapshot before steps 1–9 (only needed when step 10 stock deduction will run)
+    // so a stock-deduction failure at step 10 rolls back all customer/dealer/referrer state.
+    const needsStockRollback = !ticket.stockDeducted;
+    const preCompleteTicket = needsStockRollback ? structuredClone(ticket) : null;
     const preCompleteKeys = [
       STORAGE_KEYS.TICKETS,
       STORAGE_KEYS.DEALER_TICKETS,
@@ -14279,10 +14341,12 @@ class LocalDatabase {
       STORAGE_KEYS.SAFE_TRANSACTIONS,
       STORAGE_KEYS.DEALER_SAFE_TRANSACTIONS,
     ];
-    const preCompleteSnapshots = preCompleteKeys.map(k => ({
-      key: k,
-      val: structuredClone(this.getItem<unknown>(k, undefined as any)),
-    }));
+    const preCompleteSnapshots = needsStockRollback
+      ? preCompleteKeys.map(k => ({
+          key: k,
+          val: structuredClone(this.getItem<unknown>(k, undefined as any)),
+        }))
+      : [];
     const rollbackPreComplete = () => {
       for (const s of preCompleteSnapshots) {
         if (s.val === undefined) {
@@ -14291,9 +14355,11 @@ class LocalDatabase {
           this.setItem(s.key, s.val);
         }
       }
-      Object.assign(ticket, preCompleteTicket);
-      for (const k of Object.keys(ticket)) {
-        if (!(k in preCompleteTicket)) delete (ticket as any)[k];
+      if (preCompleteTicket) {
+        Object.assign(ticket, preCompleteTicket);
+        for (const k of Object.keys(ticket)) {
+          if (!(k in preCompleteTicket)) delete (ticket as any)[k];
+        }
       }
     };
 

@@ -190,7 +190,7 @@
 - [x] 3.13 — الاحتيال والصلاحيات (اجتاز `TZ=Africa/Cairo node --import tsx --test --test-force-exit tests/test_phase3_313_fraud_permissions.ts` 9/9 + `test_ticket_fraud.cjs` 17/17 + `test_fraud_ui.cjs` PASS)
 - [x] 3.14 — ثبات الفاتورة (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_314_invoice_snapshot.ts` 6/6)
 - [x] 3.15 — بناء مرجع حسابي مستقل وتجربة قصيرة (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_315_oracle_500.ts` 3/3؛ بذرة `315202612`: `500` خطوة، `skipped: 0`، `expectedRejections: 44`، `sale: 181`، `balance_use: 62`، `withdrawal: 64`، `cancel_withdrawal: 37`، `edit: 34`، `reservation: 9`، `transfer: 60`، `shift_close: 9`، مع إثبات الحتمية وحساسية حقن `+0.01`)
-- [ ] 3.16 — اختبار تحمّل 10,000 عملية والقبول النهائي
+- [x] 3.16 — اختبار تحمّل 10,000 عملية والقبول النهائي (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_316_endurance_10000.ts` 1/1؛ بذرة `316202612`: `10000` خطوة متصلة، `skipped: 0`، `expectedRejections: 816`، `rehydrationsVerified: 47`، `sale: 3398`، `balance_use: 680`، `withdrawal: 1342`، `cancel_withdrawal: 965`، `edit: 684`، `reservation: 716`، `transfer: 934`، `shift_close: 465`، `traceDigest: "b87b2fe6"`، مع نجاح `check.sh full` 15/15 وكل اختبارات `3.01`–`3.15`)
 
 ## البيانات التاريخية والتسليم
 

@@ -771,7 +771,7 @@ class SupabaseStorageAdapter {
       return;
     }
     if (typeof supabase.rpc === 'function') {
-      this.pendingValues.set(key,structuredClone(value));
+      this.pendingValues.set(key, value);
       if (this.atomicTimer) clearTimeout(this.atomicTimer);
       this.atomicTimer = setTimeout(() => {this.atomicTimer = null;this.enqueueAtomicCommit();},150);
       return;
