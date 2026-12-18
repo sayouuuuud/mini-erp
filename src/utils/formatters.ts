@@ -11,6 +11,50 @@ export const getDisplayCurrency = (): 'EGP' | 'USD' => {
   return 'EGP';
 };
 
+export interface DocumentedExchangeRateInfo {
+  rate: number;
+  source: string;
+  updatedAt: string | null;
+}
+
+/**
+ * Returns documented USD/EGP exchange rate metadata ONLY if explicitly stored with an audit trail
+ * (updatedAt or rateHistory). Never silently falls back to a hardcoded rate like 50.
+ */
+export const getDocumentedExchangeRateInfo = (): DocumentedExchangeRateInfo | null => {
+  try {
+    const rateRaw = localStorage.getItem('nzm_jkr_daily_exchange_rate');
+    if (rateRaw) {
+      const rateParsed = JSON.parse(rateRaw);
+      const rate = Number(rateParsed?.rateUSD_EGP);
+      const hasDocumentation = Boolean(
+        rateParsed?.updatedAt ||
+        (Array.isArray(rateParsed?.rateHistory) && rateParsed.rateHistory.length > 0)
+      );
+      if (Number.isFinite(rate) && rate > 0 && hasDocumentation) {
+        const updatedAt =
+          rateParsed?.updatedAt ||
+          (Array.isArray(rateParsed?.rateHistory) && rateParsed.rateHistory[0]?.timestamp) ||
+          null;
+        const source = String(
+          rateParsed?.source ||
+            rateParsed?.updatedBy ||
+            (Array.isArray(rateParsed?.rateHistory) && rateParsed.rateHistory[0]?.changedBy) ||
+            'سعر الصرف الموثق'
+        );
+        return { rate, source, updatedAt };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+};
+
+export const getDocumentedExchangeRate = (): number | null => {
+  return getDocumentedExchangeRateInfo()?.rate ?? null;
+};
+
 export const getDailyExchangeRateValue = (): number => {
   try {
     const rateRaw = localStorage.getItem('nzm_jkr_daily_exchange_rate');
@@ -37,19 +81,44 @@ export const formatCurrency = (amount: number | undefined | null, forcedCurrency
   if (curr === 'USD') {
     // Convert base EGP amount to USD based on the daily exchange rate
     const amountInUSD = amount / rate;
-    const formattedNum = amountInUSD.toLocaleString('en-US', {
+    const isNeg = amountInUSD < 0;
+    const formattedNum = Math.abs(amountInUSD).toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     });
-    return `$${formattedNum}`;
+    return `${isNeg ? '-' : ''}$${formattedNum}`;
   }
 
-  const formattedNum = amount.toLocaleString('en-US', {
+  const isNeg = amount < 0;
+  const formattedNum = Math.abs(amount).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   });
 
-  return `${formattedNum} ج.م`;
+  return `${isNeg ? '-' : ''}${formattedNum} ج.م`;
+};
+
+/**
+ * Formats an amount already denominated in `currency` without applying an EGP->USD conversion,
+ * always preserving the explicit leading minus sign for negative balances or deficits.
+ */
+export const formatNativeCurrency = (
+  amount: number | undefined | null,
+  currency: 'EGP' | 'USD' | string = 'EGP'
+): string => {
+  const cur = (currency || 'EGP').toUpperCase();
+  if (amount === undefined || amount === null || Number.isNaN(Number(amount))) {
+    return cur === 'USD' ? '$0.00' : cur === 'EGP' ? '0.00 ج.م' : `0.00 ${cur}`;
+  }
+  const num = Number(amount);
+  const isNeg = num < 0;
+  const formattedNum = Math.abs(num).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  if (cur === 'USD') return `${isNeg ? '-' : ''}$${formattedNum}`;
+  if (cur === 'EGP') return `${isNeg ? '-' : ''}${formattedNum} ج.م`;
+  return `${isNeg ? '-' : ''}${formattedNum} ${cur}`;
 };
 
 export const isStoreWalletTxPositive = (t: {

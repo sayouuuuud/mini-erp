@@ -323,6 +323,10 @@ export interface DailyClosureReport {
   closingBalanceUSD: number;
   avgUsdPurchaseRate: number;
   totalTransactionsCount: number;
+  /** Independent physical count vs book-derived closure provenance (never assume summary closures are physical counts) */
+  closingSource?: 'counted_physical' | 'derived_summary';
+  countedCashEGP?: number;
+  countedCashUSD?: number;
   notes?: string;
 }
 
@@ -423,6 +427,10 @@ export interface DepartmentFinancialBreakdown {
   revenue: number;
   cost: number;
   netProfit: number;
+  cashCollected?: number;
+  netCashFlow?: number;
+  isCashFlowOnly?: boolean;
+  incompleteCount?: number;
   transactionsCount: number;
   percentageOfTotalRevenue: number;
   percentageOfTotalProfit: number;
@@ -460,6 +468,7 @@ export interface UnifiedFinanceFilter {
   customStartDate?: string;
   customEndDate?: string;
   department: UnifiedFinanceDepartment;
+  currency?: 'all' | 'EGP' | 'USD';
   gameName?: string;
   planId?: string;
   personQuery?: string;
@@ -481,8 +490,11 @@ export interface UnifiedFinancialTransaction {
   typeLabelArabic: string;
   category: SafeCategory | string;
   amount: number;
+  cashCollected?: number;
   costAmount?: number;
   netProfit?: number;
+  isMetricIncomplete?: boolean;
+  missingFields?: string[];
   currency: 'EGP' | 'USD';
   referenceId?: string;
   referenceNumber?: string;
@@ -508,20 +520,37 @@ export interface UnifiedFinancialTransaction {
 
 export interface FinanceMetrics {
   totalRevenue: number;
+  totalCashCollected?: number;
   totalCosts: number;
   grossProfit: number;
   netProfit: number;
+  netCashFlow?: number;
+  displayCurrency?: 'EGP' | 'USD';
+  cashFlowByCurrency?: Record<'EGP' | 'USD', { inflow: number; outflow: number; net: number }>;
   vaultBalance: number;
+  mainVaultBalanceEGP?: number;
+  treasuriesBalanceEGP?: number;
+  operatingWalletsBalanceEGP?: number;
+  combinedLiquidityEGP?: number;
   totalDebtsReceivable: number;
   totalDebtsPayable: number;
   totalCashbackPaid: number;
   totalReferralCommissionPaid: number;
   totalExternalCommissionPaid?: number;
+  ticketOperatingAllocations?: number;
   totalDiscounts?: number;
+  customerBalanceRedemptions?: number;
+  dealerBalanceRedemptions?: number;
   totalRefunds?: number;
   totalTransfersVolume?: number;
   totalWalletsBalance?: number;
   monthlyExpenses: number;
+
+  hasIncompleteData?: boolean;
+  incompleteMetrics?: Array<'cost' | 'profit' | 'revenue'>;
+  missingCostCount?: number;
+  missingProfitCount?: number;
+  incompleteRecordsNote?: string;
 
   // Counts & Volume Metrics
   totalOperationsCount?: number;
@@ -554,6 +583,7 @@ export interface FinanceMetrics {
 
   // Real Multi-Department Integrations
   customerRevenue?: number;
+  customerCashCollected?: number;
   customerCost?: number;
   customerProfit?: number;
   customerTxCount?: number;
@@ -563,6 +593,7 @@ export interface FinanceMetrics {
   customerDiscounts?: number;
 
   dealerRevenue?: number;
+  dealerCashCollected?: number;
   dealerCost?: number;
   dealerProfit?: number;
   dealerTxCount?: number;

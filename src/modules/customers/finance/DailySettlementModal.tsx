@@ -7,8 +7,9 @@ import { Input } from '../../../components/common/Input';
 import { db } from '../../../database/db';
 import { useAuth } from '../../../context/AuthContext';
 import { useNotifications } from '../../../context/NotificationContext';
-import { DailyClosureReport } from '../../../types/finance.types';
-import { formatCurrency, formatDateTime } from '../../../utils/formatters';
+import { DailyClosureReport, SafeTransaction } from '../../../types/finance.types';
+import { formatCurrency } from '../../../utils/formatters';
+import { getCairoTodayKey, toCairoDateKey } from '../../../utils/cairoTime';
 import {
   CalendarCheck,
   DollarSign,
@@ -27,6 +28,82 @@ interface DailySettlementModalProps {
   onSettlementSaved?: () => void;
 }
 
+export function getSafeTxSignedFlow(tx: SafeTransaction): { egp: number; usd: number } {
+  const cur = (tx.currency || 'EGP').toUpperCase();
+  if (tx.type === 'exchange') {
+    const rawEgp =
+      typeof tx.egpAmount === 'number' && Number.isFinite(tx.egpAmount)
+        ? Math.abs(tx.egpAmount)
+        : typeof tx.usdAmount === 'number' && Number.isFinite(tx.usdAmount) && typeof tx.usdExchangeRate === 'number' && tx.usdExchangeRate > 0
+        ? Math.abs(tx.usdAmount) * tx.usdExchangeRate
+        : Math.abs(Number(tx.amount ?? 0));
+    const rawUsd =
+      typeof tx.usdAmount === 'number' && Number.isFinite(tx.usdAmount)
+        ? Math.abs(tx.usdAmount)
+        : typeof tx.usdExchangeRate === 'number' && tx.usdExchangeRate > 0 && Number.isFinite(Number(tx.amount))
+        ? Math.abs(Number(tx.amount)) / tx.usdExchangeRate
+        : typeof tx.egpAmount === 'number' && Number.isFinite(tx.egpAmount) && typeof tx.usdExchangeRate === 'number' && tx.usdExchangeRate > 0
+        ? Math.abs(tx.egpAmount) / tx.usdExchangeRate
+        : 0;
+    return {
+      egp: tx.exchangeType === 'sell_usd' ? rawEgp : -rawEgp,
+      usd: tx.exchangeType === 'buy_usd' ? rawUsd : -rawUsd
+    };
+  }
+
+  if (cur === 'USD') {
+    const rawUsd =
+      typeof tx.usdAmount === 'number' && Number.isFinite(tx.usdAmount)
+        ? Math.abs(tx.usdAmount)
+        : typeof tx.usdExchangeRate === 'number' && tx.usdExchangeRate > 0 && Number.isFinite(Number(tx.amount))
+        ? Math.abs(Number(tx.amount)) / tx.usdExchangeRate
+        : Math.abs(Number(tx.amount ?? 0));
+    let signedUsd = 0;
+    if (tx.type === 'cash_in') signedUsd = rawUsd;
+    else if (tx.type === 'cash_out') signedUsd = -rawUsd;
+    else if (tx.type === 'settlement') signedUsd = Number(tx.amount ?? 0) >= 0 ? rawUsd : -rawUsd;
+    return { egp: 0, usd: signedUsd };
+  }
+
+  let signedEgp = 0;
+  if (tx.type === 'cash_in') signedEgp = Math.abs(Number(tx.amount ?? 0));
+  else if (tx.type === 'cash_out') signedEgp = -Math.abs(Number(tx.amount ?? 0));
+  else if (tx.type === 'settlement') signedEgp = Number(tx.amount ?? 0);
+  return { egp: signedEgp, usd: 0 };
+}
+
+export function summarizeDailySafeTxs(safeTxs: SafeTransaction[], cairoDay: string) {
+  const todaysTxs = safeTxs.filter(t => toCairoDateKey(t.createdAt) === cairoDay);
+  let todayIncomeEGP = 0;
+  let todayExpensesEGP = 0;
+  let todayEgpNet = 0;
+  let todayUsdNet = 0;
+  let todayUsdIn = 0;
+  let todayUsdOut = 0;
+
+  for (const t of todaysTxs) {
+    const { egp, usd } = getSafeTxSignedFlow(t);
+    todayEgpNet += egp;
+    todayUsdNet += usd;
+    if (t.type !== 'exchange') {
+      if (egp > 0) todayIncomeEGP += egp;
+      else if (egp < 0) todayExpensesEGP += Math.abs(egp);
+      if (usd > 0) todayUsdIn += usd;
+      else if (usd < 0) todayUsdOut += Math.abs(usd);
+    }
+  }
+
+  return {
+    todaysTxs,
+    todayIncomeEGP,
+    todayExpensesEGP,
+    todayEgpNet,
+    todayUsdNet,
+    todayUsdIn,
+    todayUsdOut
+  };
+}
+
 export const DailySettlementModal: React.FC<DailySettlementModalProps> = ({
   isOpen,
   onClose,
@@ -39,83 +116,72 @@ export const DailySettlementModal: React.FC<DailySettlementModalProps> = ({
   const [actualCashEGP, setActualCashEGP] = useState<string>('');
   const [actualCashUSD, setActualCashUSD] = useState<string>('');
 
-  const today = new Date().toISOString().split('T')[0];
-  const summary = useMemo(() => db.getMainVaultSummary(), [isOpen]);
-  const safeTxs = useMemo(() => db.getSafeTransactions(), [isOpen]);
+  const initialCairoDay = getCairoTodayKey(new Date());
+  const [openedCairoDay, setOpenedCairoDay] = useState<string>(initialCairoDay);
+  const today = openedCairoDay || initialCairoDay;
+  const summary = useMemo(() => db.getMainVaultSummary(), [isOpen, today]);
+  const safeTxs = useMemo(() => db.getSafeTransactions(), [isOpen, today]);
 
-  // Today's transactions
-  const todaysTxs = useMemo(() => {
-    return safeTxs.filter(t => t.createdAt.startsWith(today));
-  }, [safeTxs, today]);
-
-  const todayIncomeEGP = useMemo(() => {
-    return todaysTxs
-      .filter(t => t.currency !== 'USD' && (t.type === 'cash_in' || (t.type === 'settlement' && t.amount >= 0)))
-      .reduce((sum, t) => sum + t.amount, 0);
-  }, [todaysTxs]);
-
-  const todayExpensesEGP = useMemo(() => {
-    return todaysTxs
-      .filter(t => t.currency !== 'USD' && (t.type === 'cash_out' || (t.type === 'settlement' && t.amount < 0)))
-      .reduce((sum, t) => sum + Math.abs(t.amount), 0);
-  }, [todaysTxs]);
-
-  const todayUSDIn = useMemo(() => {
-    return todaysTxs
-      .filter(t => t.currency === 'USD' && t.type === 'cash_in')
-      .reduce((sum, t) => sum + (t.usdAmount || t.amount), 0);
-  }, [todaysTxs]);
-
-  const todayUSDOut = useMemo(() => {
-    return todaysTxs
-      .filter(t => t.currency === 'USD' && t.type === 'cash_out')
-      .reduce((sum, t) => sum + (t.usdAmount || t.amount), 0);
-  }, [todaysTxs]);
-
-  const todayExchangeEGPNet = useMemo(() => {
-    return todaysTxs
-      .filter(t => t.type === 'exchange')
-      .reduce((sum, t) => {
-        const egp = t.egpAmount || t.amount;
-        return t.exchangeType === 'sell_usd' ? sum + egp : sum - egp;
-      }, 0);
-  }, [todaysTxs]);
-
-  const todayExchangeUSDNet = useMemo(() => {
-    return todaysTxs
-      .filter(t => t.type === 'exchange')
-      .reduce((sum, t) => {
-        const usd = t.usdAmount || 0;
-        return t.exchangeType === 'buy_usd' ? sum + usd : sum - usd;
-      }, 0);
-  }, [todaysTxs]);
+  const {
+    todaysTxs,
+    todayIncomeEGP,
+    todayExpensesEGP,
+    todayEgpNet,
+    todayUsdNet
+  } = useMemo(() => summarizeDailySafeTxs(safeTxs, today), [safeTxs, today]);
+  const previewOpeningEGP = summary.balanceEGP - todayEgpNet;
+  const previewOpeningUSD = summary.balanceUSD - todayUsdNet;
 
   const handleSaveSettlement = (e: React.FormEvent) => {
     e.preventDefault();
 
+    const submitToday = getCairoTodayKey(new Date());
+    if (submitToday !== today) {
+      setOpenedCairoDay(submitToday);
+      showToast(
+        'warning',
+        'تغيّر اليوم بتوقيت القاهرة (منتصف الليل)',
+        `تم تحديث يوم الإقفال من ${today} إلى ${submitToday}؛ راجع المعاينة وأعد تأكيد الحفظ.`
+      );
+      return;
+    }
+
+    const freshSummary = db.getMainVaultSummary();
+    const freshStats = summarizeDailySafeTxs(db.getSafeTransactions(), submitToday);
+
+    const parsedEgp = actualCashEGP.trim() !== '' ? Number(actualCashEGP) : NaN;
+    const parsedUsd = actualCashUSD.trim() !== '' ? Number(actualCashUSD) : NaN;
+    const hasCountedEgp = Number.isFinite(parsedEgp);
+    const hasCountedUsd = Number.isFinite(parsedUsd);
+    const isCountedPhysical = hasCountedEgp || hasCountedUsd;
+
+    const noteParts: string[] = [];
+    if (notes.trim()) noteParts.push(notes.trim());
+    if (hasCountedEgp) noteParts.push(`النقد الفعلي المدخل (ج.م): ${parsedEgp}`);
+    if (hasCountedUsd) noteParts.push(`النقد الفعلي المدخل ($): ${parsedUsd}`);
+
     const report: DailyClosureReport = {
       id: `closure_${Date.now()}`,
-      date: today,
+      date: submitToday,
       closedAt: new Date().toISOString(),
       closedBy: user?.fullName || user?.username || 'مسؤول الحسابات',
-      openingBalanceEGP: summary.balanceEGP - (todayIncomeEGP - todayExpensesEGP + todayExchangeEGPNet),
-      closingBalanceEGP: summary.balanceEGP,
-      totalIncomeEGP: todayIncomeEGP,
-      totalExpensesEGP: todayExpensesEGP,
-      netEGP: todayIncomeEGP - todayExpensesEGP,
-      openingBalanceUSD: summary.balanceUSD - (todayUSDIn - todayUSDOut + todayExchangeUSDNet),
-      closingBalanceUSD: summary.balanceUSD,
-      avgUsdPurchaseRate: summary.avgUsdPurchaseRate,
-      totalTransactionsCount: todaysTxs.length,
-      notes: notes.trim()
-        ? notes + (actualCashEGP ? ` | النقد الفعلي المدخل: ${actualCashEGP} ج.م` : '')
-        : actualCashEGP
-        ? `النقد الفعلي المدخل: ${actualCashEGP} ج.م`
-        : undefined
+      openingBalanceEGP: freshSummary.balanceEGP - freshStats.todayEgpNet,
+      closingBalanceEGP: freshSummary.balanceEGP,
+      totalIncomeEGP: freshStats.todayIncomeEGP,
+      totalExpensesEGP: freshStats.todayExpensesEGP,
+      netEGP: freshStats.todayIncomeEGP - freshStats.todayExpensesEGP,
+      openingBalanceUSD: freshSummary.balanceUSD - freshStats.todayUsdNet,
+      closingBalanceUSD: freshSummary.balanceUSD,
+      closingSource: isCountedPhysical ? 'counted_physical' : 'derived_summary',
+      ...(hasCountedEgp ? { countedCashEGP: parsedEgp } : {}),
+      ...(hasCountedUsd ? { countedCashUSD: parsedUsd } : {}),
+      avgUsdPurchaseRate: freshSummary.avgUsdPurchaseRate,
+      totalTransactionsCount: freshStats.todaysTxs.length,
+      notes: noteParts.length > 0 ? noteParts.join(' | ') : undefined
     };
 
     db.saveDailyClosure(report, user);
-    showToast('success', 'تم الإغلاق بنجاح', `تم اعتماد التسوية وحفظ تقرير الإغلاق اليومي لتاريخ ${today}`);
+    showToast('success', 'تم الإغلاق بنجاح', `تم اعتماد التسوية وحفظ تقرير الإغلاق اليومي لتاريخ ${submitToday}`);
     if (onSettlementSaved) onSettlementSaved();
     onClose();
   };
@@ -189,6 +255,9 @@ export const DailySettlementModal: React.FC<DailySettlementModalProps> = ({
             <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 block mt-1">
               {formatCurrency(summary.balanceEGP)}
             </span>
+            <span className="text-[11px] text-zinc-500 block mt-1">
+              افتتاح اليوم: {formatCurrency(previewOpeningEGP)} • صافي اليوم: {formatCurrency(todayEgpNet)}
+            </span>
             <div className="mt-3">
               <label className="text-[11px] font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
                 النقد الفعلي بالخزينة (ج.م) لمطابقة العجز/الزيادة:
@@ -209,7 +278,7 @@ export const DailySettlementModal: React.FC<DailySettlementModalProps> = ({
               ${summary.balanceUSD.toLocaleString('en-US', { minimumFractionDigits: 2 })}
             </span>
             <span className="text-[11px] text-zinc-500 block mt-1">
-              متوسط الشراء: {summary.avgUsdPurchaseRate.toFixed(2)} ج.م / $
+              افتتاح اليوم: ${previewOpeningUSD.toLocaleString('en-US', { minimumFractionDigits: 2 })} • صافي اليوم: {todayUsdNet >= 0 ? '+' : '-'}${Math.abs(todayUsdNet).toLocaleString('en-US', { minimumFractionDigits: 2 })} • متوسط الشراء: {summary.avgUsdPurchaseRate.toFixed(2)} ج.م / $
             </span>
             <div className="mt-3">
               <label className="text-[11px] font-bold text-zinc-700 dark:text-zinc-300 block mb-1">

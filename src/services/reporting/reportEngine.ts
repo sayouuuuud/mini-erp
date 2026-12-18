@@ -10,6 +10,7 @@ import {
 import { Employee, SalarySlip, AttendanceRecord } from '../../types/finance.types';
 import * as XLSX from 'xlsx';
 import { formatDateTime, formatDate, formatCurrency } from '../../utils/formatters';
+import { toCairoDateKey } from '../../utils/cairoTime';
 import { JKR_OFFICIAL_LOGO_DATA_URL } from '../../assets/logoBase64';
 
 export class ReportEngine {
@@ -106,27 +107,34 @@ export class ReportEngine {
     const netProfit = metrics.netProfit;
 
     doc.title = 'تقرير ملخص الأداء العام والمؤشرات المالية (Dashboard Summary)';
-    doc.subtitle = 'نظرة شاملة وموحدة على حجم العمليات، الإيرادات، الأرباح والمصروفات (Single Source of Truth)';
+    doc.subtitle = metrics.hasIncompleteData
+      ? `تنبيه: ${metrics.incompleteRecordsNote}`
+      : 'نظرة شاملة وموحدة على حجم العمليات، الإيرادات، الأرباح والمصروفات (Single Source of Truth)';
 
     doc.kpis = [
       { label: 'إجمالي العمليات', value: `${metrics.totalOperationsCount || tickets.length} عملية`, color: 'orange' },
-      { label: 'إجمالي الإيرادات', value: `${totalRevenue.toLocaleString()} ج.م`, color: 'blue' }
+      { label: 'المبيعات / الإيرادات', value: `${totalRevenue.toLocaleString()} ج.م`, color: 'blue' },
+      { label: 'التحصيل النقدي الفعلي', value: `${(metrics.totalCashCollected ?? totalRevenue).toLocaleString()} ج.م`, color: 'blue' }
     ];
 
     if (config.showCosts) {
-      doc.kpis.push({ label: 'تكلفة البضاعة (-)', value: `-${Math.round(totalCost).toLocaleString()} ج.م`, color: 'red' });
+      doc.kpis.push({ label: 'التكاليف المباشرة والعامة (-)', value: `-${Math.round(totalCost).toLocaleString()} ج.م`, color: 'red' });
     }
     if (config.showExpenses) {
       doc.kpis.push({ label: 'المصروفات التشغيلية (-)', value: `-${totalExpenses.toLocaleString()} ج.م`, color: 'red' });
     }
     if (config.showProfits) {
-      doc.kpis.push({ label: 'صافي الأرباح المحققة (=)', value: `${Math.round(netProfit).toLocaleString()} ج.م`, color: 'green' });
+      doc.kpis.push({
+        label: metrics.netProfit < 0 ? 'صافي الخسارة (=)' : 'صافي الأرباح المحققة (=)',
+        value: `${(Math.round(netProfit * 100) / 100).toLocaleString()} ج.م`,
+        color: metrics.netProfit < 0 ? 'red' : 'green'
+      });
     }
 
     // Game breakdown table
     const gameRows = games.map(g => {
       const gameTickets = tickets.filter(t => t.gameName === g.name || t.gameId === g.id);
-      const rev = gameTickets.reduce((s, t) => s + (t.receivedAmount || 0), 0);
+      const rev = gameTickets.reduce((s, t) => s + Number(t.receivedAmount ?? 0), 0);
       return {
         game: g.name,
         code: g.code,
@@ -388,13 +396,15 @@ export class ReportEngine {
         productName: t?.gameProductName || 'شحن باقة ألعاب',
         gameName: t?.gameName || 'اللعبة',
         quantity: 1,
-        unitPrice: t?.receivedAmount || t?.requiredAmount || 0,
-        totalPrice: t?.receivedAmount || t?.requiredAmount || 0
+        unitPrice: t?.receivedAmount ?? t?.requiredAmount ?? 0,
+        totalPrice: t?.receivedAmount ?? t?.requiredAmount ?? 0
       }
     ];
 
-    const subtotal = items.reduce((s: number, it: any) => s + (it.totalPrice || (it.unitPrice * (it.quantity || 1))), 0);
-    const finalAmount = t?.receivedAmount || t?.requiredAmount || subtotal;
+    const subtotal = items.reduce((s: number, it: any) => s + (it.totalPrice ?? ((it.unitPrice ?? 0) * (it.quantity || 1))), 0);
+    const requiredAmount = t?.requiredAmount ?? subtotal;
+    const receivedAmount = t?.receivedAmount ?? (t?.requiredAmount ?? subtotal);
+    const finalAmount = receivedAmount;
     const isReservation = t?.isReservation || t?.operationMode === 'reservation';
     const isReservationPending = isReservation && t?.status !== 'completed';
     const isReservationDelivered = isReservation && t?.status === 'completed';
@@ -437,10 +447,10 @@ export class ReportEngine {
     ];
 
     const kpis: any[] = [
-      { label: isReservationPending ? 'المبلغ المطلوب إجمالاً' : 'المبلغ المطلوب', value: `${(t?.requiredAmount || finalAmount).toLocaleString()} ج.م`, color: 'orange' },
-      { label: isReservationPending ? 'مقدم الحجز المسدد' : 'المبلغ المستلم (المدفوع)', value: `${(t?.receivedAmount || finalAmount).toLocaleString()} ج.م`, color: 'green' },
-      { label: isReservationPending ? 'كاش باك مستحق عند التسليم' : 'كاش باك المعاملة (+)', value: `+${t?.cashbackEarned || 0} ج.م`, color: 'blue' },
-      { label: isReservationPending ? 'رصيد الكاش باك الحالي' : 'رصيد الكاش باك بعد المعاملة', value: `${cashbackBalance.toLocaleString()} ج.م`, color: 'green' }
+      { label: isReservationPending ? 'المبلغ المطلوب إجمالاً' : 'المبلغ المطلوب', value: `${Number(requiredAmount || 0).toLocaleString()} ج.م`, color: 'orange' },
+      { label: isReservationPending ? 'مقدم الحجز المسدد' : 'المبلغ المستلم (المدفوع)', value: `${Number(receivedAmount || 0).toLocaleString()} ج.م`, color: 'green' },
+      { label: isReservationPending ? 'كاش باك مستحق عند التسليم' : 'كاش باك المعاملة (+)', value: `+${Number(t?.cashbackEarned || 0).toLocaleString()} ج.م`, color: 'blue' },
+      { label: isReservationPending ? 'رصيد الكاش باك الحالي' : 'رصيد الكاش باك بعد المعاملة', value: `${Number(cashbackBalance || 0).toLocaleString()} ج.م`, color: 'green' }
     ];
 
     if (primaryBalance !== 0) {
@@ -764,27 +774,104 @@ export class ReportEngine {
   // 10. SHIFT SETTLEMENT REPORT (تقرير تسوية الوردية والعمليات)
   // -------------------------------------------------------------
   private static buildShiftSettlementReport(doc: ReportDocumentData, config: ReportConfig, customPayload?: any): ReportDocumentData {
-    const tickets = this.filterTicketsByDate(db.getTickets(), config);
-    const expenses = this.filterExpensesByDate(db.getExpenses(), config);
+    // Align completed selection strictly with db.getFinanceMetrics (status === 'completed'; never include canceled/new/refunded)
+    const sourceTickets = Array.isArray(customPayload?.tickets)
+      ? customPayload.tickets
+      : this.filterTicketsByDate(db.getTickets(), config);
+    const tickets = sourceTickets.filter((t: any) => t?.status === 'completed');
 
-    const revenue = customPayload?.revenue ?? tickets.reduce((s, t) => s + (t.receivedAmount || t.requiredAmount || 0), 0);
-    const cost = customPayload?.cost ?? tickets.reduce((s, t) => s + (t.totalCostAmount || t.costPrice || 0), 0);
-    const cashback = customPayload?.cashback ?? tickets.reduce((s, t) => s + (t.cashbackEarned || 0), 0);
-    const referral = customPayload?.referral ?? tickets.reduce((s, t) => s + (t.referralCommissionEarned || 0), 0);
-    const operatingExpenses = customPayload?.operatingExpenses ?? tickets.reduce((s, t) => s + (t.fixedCostAmount || t.pricingSnapshot?.fixedCostEGP || 0), 0);
-    const profit = customPayload?.profit ?? (revenue - cost - cashback - referral - operatingExpenses);
+    let computedRevenue = 0;
+    let computedCost = 0;
+    let computedCashback = 0;
+    let computedReferral = 0;
+    let computedOperating = 0;
+    let computedProfit = 0;
+    let missingCollectionCount = 0;
+    let missingCostCount = 0;
+    let missingProfitCount = 0;
+
+    for (const t of tickets) {
+      // Cash collected strictly from receivedAmount (distinguish explicit 0 from missing; NEVER infer requiredAmount)
+      if (t.receivedAmount !== undefined && t.receivedAmount !== null && Number.isFinite(Number(t.receivedAmount))) {
+        computedRevenue += Number(t.receivedAmount);
+      } else {
+        missingCollectionCount += 1;
+      }
+
+      const rawCost =
+        t.totalCostAmount !== undefined && t.totalCostAmount !== null ? t.totalCostAmount : t.costPrice;
+      const hasCost = rawCost !== undefined && rawCost !== null && Number.isFinite(Number(rawCost));
+      if (hasCost) {
+        computedCost += Number(rawCost);
+      } else {
+        missingCostCount += 1;
+      }
+
+      const rawProfit =
+        t.netProfit !== undefined && t.netProfit !== null ? t.netProfit : t.totalProfitMargin;
+      const hasProfit = rawProfit !== undefined && rawProfit !== null && Number.isFinite(Number(rawProfit));
+      if (hasProfit) {
+        computedProfit += Number(rawProfit);
+      } else {
+        missingProfitCount += 1;
+      }
+
+      computedCashback += Number(t.cashbackEarned ?? 0);
+      computedReferral += Number(t.referralCommissionEarned ?? 0);
+      computedOperating += Number(t.fixedCostAmount ?? t.pricingSnapshot?.fixedCostEGP ?? 0);
+    }
+
+    const hasPayloadRevenue = customPayload?.revenue !== undefined && customPayload?.revenue !== null && Number.isFinite(Number(customPayload.revenue));
+    const hasPayloadCost = customPayload?.cost !== undefined && customPayload?.cost !== null && Number.isFinite(Number(customPayload.cost));
+    const hasPayloadProfit = customPayload?.profit !== undefined && customPayload?.profit !== null && Number.isFinite(Number(customPayload.profit));
+
+    const revenue = hasPayloadRevenue ? Number(customPayload.revenue) : computedRevenue;
+    const cost = hasPayloadCost ? Number(customPayload.cost) : computedCost;
+    const cashback = customPayload?.cashback ?? computedCashback;
+    const referral = customPayload?.referral ?? computedReferral;
+    const operatingExpenses = customPayload?.operatingExpenses ?? computedOperating;
+    const profit = hasPayloadProfit ? Number(customPayload.profit) : computedProfit;
+
+    const incompleteRev = !hasPayloadRevenue && missingCollectionCount > 0;
+    const incompleteCost = !hasPayloadCost && missingCostCount > 0;
+    const incompleteProfit = !hasPayloadProfit && missingProfitCount > 0;
+    const incompleteNotes: string[] = [];
+    if (incompleteRev) incompleteNotes.push(`${missingCollectionCount} بدون مبلغ تحصيل موثق`);
+    if (incompleteCost) incompleteNotes.push(`${missingCostCount} بدون تكلفة موثقة`);
+    if (incompleteProfit) incompleteNotes.push(`${missingProfitCount} بدون صافي ربح موثق`);
+    const incompleteSuffix = incompleteNotes.length > 0 ? ` • غير مكتمل (${incompleteNotes.join('، ')})` : '';
+
+    const fmtMoney = (n: number) => {
+      const rounded = Math.round((n + Number.EPSILON) * 100) / 100;
+      const abs = Math.abs(rounded);
+      const body = abs.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+      return { rounded, body };
+    };
+    const profitFmt = fmtMoney(profit);
+    const profitValue =
+      (profitFmt.rounded < 0 ? `-${profitFmt.body} ج.م` : `+${profitFmt.body} ج.م`) +
+      (incompleteProfit ? ' (غير مكتمل)' : '');
+    const profitColor = profitFmt.rounded < 0 ? 'red' : incompleteProfit ? 'orange' : 'green';
 
     doc.title = 'تقرير تسوية وتصفية الوردية المالية الشامل (Shift Settlement)';
-    doc.subtitle = `الفترة الزمنية: ${doc.periodLabel} • عدد التذاكر المنجزة: ${tickets.length}`;
+    doc.subtitle = `الفترة الزمنية: ${doc.periodLabel} • عدد التذاكر المنجزة: ${tickets.length}${incompleteSuffix}`;
 
     // 6 Standard Shift KPIs
     doc.kpis = [
-      { label: '1. إجمالي الوارد (Revenue)', value: `${revenue.toLocaleString()} ج.م`, color: 'blue' },
-      { label: '2. تكلفة البضاعة (FIFO Cost)', value: `-${Math.round(cost).toLocaleString()} ج.م`, color: 'red' },
-      { label: '3. صافي الأرباح المحققة', value: `+${Math.round(profit).toLocaleString()} ج.م`, color: 'green' },
-      { label: '4. إجمالي الكاش باك (أمانات)', value: `-${cashback.toLocaleString()} ج.م`, color: 'orange' },
-      { label: '5. إجمالي عمولات الإحالة', value: `-${referral.toLocaleString()} ج.م`, color: 'purple' },
-      { label: '6. مصاريف التشغيل والسيرفرات', value: `-${operatingExpenses.toLocaleString()} ج.م`, color: 'red' }
+      {
+        label: '1. إجمالي الوارد (Revenue)',
+        value: `${fmtMoney(revenue).body} ج.م${incompleteRev ? ' (غير مكتمل)' : ''}`,
+        color: incompleteRev ? 'orange' : 'blue'
+      },
+      {
+        label: '2. تكلفة البضاعة (FIFO Cost)',
+        value: `-${fmtMoney(cost).body} ج.م${incompleteCost ? ' (غير مكتمل)' : ''}`,
+        color: incompleteCost ? 'orange' : 'red'
+      },
+      { label: '3. صافي الأرباح المحققة', value: profitValue, color: profitColor },
+      { label: '4. إجمالي الكاش باك (أمانات)', value: `-${fmtMoney(cashback).body} ج.م`, color: 'orange' },
+      { label: '5. إجمالي عمولات الإحالة', value: `-${fmtMoney(referral).body} ج.م`, color: 'purple' },
+      { label: '6. مصاريف التشغيل والسيرفرات', value: `-${fmtMoney(operatingExpenses).body} ج.م`, color: 'red' }
     ];
 
     // Table 1: Used Reception Wallets
@@ -879,17 +966,25 @@ export class ReportEngine {
       });
     }
 
-    // Table 5: Ticket Details
-    const rows = tickets.map(t => ({
-      ticketNo: t.ticketNumber,
-      date: formatDateTime(t.createdAt),
-      customer: t.customerName,
-      gameProduct: `${t.gameName} — ${t.gameProductName}`,
-      playerId: t.playerGameId || '-',
-      amount: `${t.receivedAmount || t.requiredAmount} ج`,
-      cashback: `+${t.cashbackEarned || 0} ج`,
-      status: t.status === 'completed' ? 'مكتملة' : t.status
-    }));
+    // Table 5: Ticket Details (aligned strictly with completedTickets, explicit receivedAmount, & incompleteness)
+    const rows = tickets.map((t: any) => {
+      const hasColl = t.receivedAmount !== undefined && t.receivedAmount !== null && Number.isFinite(Number(t.receivedAmount));
+      const collectedVal = hasColl ? Number(t.receivedAmount) : 0;
+      const rawP = t.netProfit !== undefined && t.netProfit !== null ? t.netProfit : t.totalProfitMargin;
+      const hasP = rawP !== undefined && rawP !== null && Number.isFinite(Number(rawP));
+      const rowProfit = hasP ? `${Number(rawP).toLocaleString()} ج` : 'غير مكتمل';
+      return {
+        ticketNo: t.ticketNumber,
+        date: formatDateTime(t.createdAt),
+        customer: t.customerName,
+        gameProduct: `${t.gameName || ''} — ${t.gameProductName || ''}`,
+        playerId: t.playerGameId || '-',
+        amount: hasColl ? `${collectedVal} ج` : '0 ج (تحصيل غير مسجل)',
+        profit: rowProfit,
+        cashback: `+${t.cashbackEarned || 0} ج`,
+        status: hasColl && hasP ? 'مكتملة' : 'مكتملة (بيانات غير مكتملة)'
+      };
+    });
 
     doc.tables.push({
       title: 'جدول تفاصيل عمليات الوردية المنجزة',
@@ -900,6 +995,7 @@ export class ReportEngine {
         { header: 'اللعبة والمنتج', key: 'gameProduct' },
         { header: 'الـ ID', key: 'playerId', align: 'center' },
         { header: 'المبلغ المستلم', key: 'amount', align: 'left' },
+        { header: 'صافي الربح', key: 'profit', align: 'left' },
         { header: 'الكاش باك', key: 'cashback', align: 'left' },
         { header: 'الحالة', key: 'status', align: 'center' }
       ],
@@ -907,7 +1003,9 @@ export class ReportEngine {
       totals: {
         ticketNo: `العدد: ${tickets.length}`,
         amount: `${revenue.toLocaleString()} ج`,
-        cashback: `+${cashback.toLocaleString()} ج`
+        profit: `${profitFmt.rounded < 0 ? '-' : '+'}${profitFmt.body} ج${incompleteProfit ? ' (غير مكتمل)' : ''}`,
+        cashback: `+${cashback.toLocaleString()} ج`,
+        status: incompleteNotes.length > 0 ? `تنبيه: ${incompleteNotes.join('، ')}` : 'مكتمل'
       }
     });
 
@@ -1048,7 +1146,7 @@ export class ReportEngine {
   // -------------------------------------------------------------
   private static filterTicketsByDate(tickets: any[], config: ReportConfig): any[] {
     return tickets.filter(t => {
-      const d = (t.createdAt || '').split('T')[0];
+      const d = toCairoDateKey(t.createdAt) || (t.createdAt || '').split('T')[0];
       if (config.startDate && d < config.startDate) return false;
       if (config.endDate && d > config.endDate) return false;
       if (config.filterCustomerId && t.customerId !== config.filterCustomerId) return false;
@@ -1060,7 +1158,8 @@ export class ReportEngine {
 
   private static filterExpensesByDate(expenses: any[], config: ReportConfig): any[] {
     return expenses.filter(e => {
-      const d = (e.date || e.createdAt || '').split('T')[0];
+      const raw = e.date || e.createdAt || '';
+      const d = toCairoDateKey(raw) || raw.split('T')[0];
       if (config.startDate && d < config.startDate) return false;
       if (config.endDate && d > config.endDate) return false;
       return true;

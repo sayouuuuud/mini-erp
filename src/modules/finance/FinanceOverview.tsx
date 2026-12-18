@@ -9,7 +9,7 @@ import {
   UnifiedFinancialTransaction,
   FinanceMetrics
 } from '../../types/finance.types';
-import { formatCurrency, formatDateTime } from '../../utils/formatters';
+import { formatNativeCurrency, formatDateTime } from '../../utils/formatters';
 import { exportToExcel } from '../../utils/excelExport';
 import {
   TrendingUp,
@@ -23,7 +23,8 @@ import {
   ArrowDownLeft,
   Layers,
   Sparkles,
-  CreditCard
+  CreditCard,
+  AlertTriangle
 } from 'lucide-react';
 
 interface FinanceOverviewProps {
@@ -65,9 +66,11 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
       'التاريخ': formatDateTime(t.createdAt),
       'القسم': t.departmentNameArabic,
       'نوع المعاملة': t.typeLabelArabic,
-      'المبلغ (ج.م)': t.amount,
-      'التكلفة': t.costAmount || 0,
-      'صافي الربح': t.netProfit || 0,
+      'قيمة البيع / الحركة': t.amount,
+      'التحصيل النقدي الفعلي': t.cashCollected !== undefined ? t.cashCollected : '',
+      'التكلفة': t.costAmount !== undefined ? t.costAmount : 'غير مكتمل',
+      'صافي الربح': t.netProfit !== undefined ? t.netProfit : 'غير مكتمل',
+      'العملة': t.currency || 'EGP',
       'الطرف / العميل': t.partyName || '-',
       'المحفظة / الحساب': t.walletName || '-',
       'رقم المرجع': t.referenceNumber || t.referenceId || '-',
@@ -150,59 +153,96 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
         </div>
       </div>
 
+      {/* Incomplete Metrics Warning */}
+      {metrics?.hasIncompleteData && (
+        <div className="p-3.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+          <div>
+            <strong className="font-black block">المؤشر غير مكتمل — تم استبعاد التقديرات الوهمية</strong>
+            <span className="text-[11px]">{metrics.incompleteRecordsNote}</span>
+          </div>
+        </div>
+      )}
+
       {/* Primary KPI Cards Grid */}
       {metrics && (
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          {/* Net Profit */}
-          <Card className="p-3.5 relative overflow-hidden border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 to-transparent">
+          {/* Net Profit or Cash Flow */}
+          <Card className={`p-3.5 relative overflow-hidden ${metrics.netProfit < 0 ? 'border-rose-500/40 bg-gradient-to-br from-rose-500/10 to-transparent' : 'border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 to-transparent'}`}>
             <div className="flex items-center justify-between text-zinc-400 mb-1">
-              <span className="text-[11px] font-bold">صافي الأرباح</span>
-              <TrendingUp className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span className="text-[11px] font-bold">
+                {metrics.netCashFlow !== undefined ? 'صافي التدفق النقدي' : 'صافي الأرباح'}
+              </span>
+              <TrendingUp className={`w-4 h-4 shrink-0 ${metrics.netProfit < 0 ? 'text-rose-500' : 'text-emerald-500'}`} />
             </div>
-            <div className="text-base sm:text-lg font-black text-emerald-500">
-              {formatCurrency(metrics.netProfit, 'EGP')}
+            <div
+              dir="ltr"
+              className={`text-base sm:text-lg font-black inline-block tabular-nums ${
+                (metrics.netCashFlow !== undefined ? metrics.netCashFlow : metrics.netProfit) < 0
+                  ? 'text-rose-500'
+                  : 'text-emerald-500'
+              }`}
+            >
+              {formatNativeCurrency(metrics.netCashFlow !== undefined ? metrics.netCashFlow : metrics.netProfit, metrics.displayCurrency || 'EGP')}
             </div>
-            <div className="text-[10px] text-zinc-400 mt-1 flex items-center gap-1">
-              <span>إجمالي: {formatCurrency(metrics.grossProfit, 'EGP')}</span>
+            <div className="text-[10px] text-zinc-400 mt-1 flex items-center gap-1 flex-wrap">
+              {metrics.hasIncompleteData && (
+                <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-400 font-bold">غير مكتمل</span>
+              )}
+              <span>
+                {metrics.netCashFlow !== undefined
+                  ? 'حركة نقدية — ليست ربحًا'
+                  : `مجمل: ${formatNativeCurrency(metrics.grossProfit, 'EGP')}`}
+              </span>
             </div>
           </Card>
 
-          {/* Revenue */}
+          {/* Revenue vs Cash Collection */}
           <Card className="p-3.5 relative overflow-hidden border-blue-500/30 bg-gradient-to-br from-blue-500/10 to-transparent">
             <div className="flex items-center justify-between text-zinc-400 mb-1">
-              <span className="text-[11px] font-bold">الإيرادات المجمعة</span>
+              <span className="text-[11px] font-bold">المبيعات / الإيرادات</span>
               <DollarSign className="w-4 h-4 text-blue-500 shrink-0" />
             </div>
-            <div className="text-base sm:text-lg font-black text-blue-500">
-              {formatCurrency(metrics.totalRevenue, 'EGP')}
+            <div dir="ltr" className="text-base sm:text-lg font-black text-blue-500 inline-block tabular-nums">
+              {formatNativeCurrency(metrics.totalRevenue, metrics.displayCurrency || 'EGP')}
             </div>
             <div className="text-[10px] text-zinc-400 mt-1">
-              {metrics.totalOperationsCount || 0} عملية مسجلة
+              التحصيل النقدي:{' '}
+              <strong dir="ltr" className="inline-block font-mono">
+                {formatNativeCurrency(metrics.totalCashCollected ?? metrics.totalRevenue, metrics.displayCurrency || 'EGP')}
+              </strong>
             </div>
           </Card>
 
-          {/* Vault Balance */}
+          {/* Main Vault Balance (distinct from Combined Liquidity) */}
           <Card className="p-3.5 relative overflow-hidden border-amber-500/30 bg-gradient-to-br from-amber-500/10 to-transparent">
             <div className="flex items-center justify-between text-zinc-400 mb-1">
-              <span className="text-[11px] font-bold">رصيد الخزينة</span>
+              <span className="text-[11px] font-bold">رصيد الخزينة الرئيسية</span>
               <Wallet className="w-4 h-4 text-amber-500 shrink-0" />
             </div>
-            <div className="text-base sm:text-lg font-black text-amber-500">
-              {formatCurrency(metrics.vaultBalance, 'EGP')}
+            <div dir="ltr" className="text-base sm:text-lg font-black text-amber-500 inline-block tabular-nums">
+              {formatNativeCurrency(metrics.mainVaultBalanceEGP ?? metrics.vaultBalance, 'EGP')}
             </div>
-            <div className="text-[10px] text-zinc-400 mt-1">نقدية جاهزة بالصندوق</div>
+            <div className="text-[10px] text-zinc-400 mt-1">
+              الشامل (الرئيسية + الخزن + الاستقبال):{' '}
+              <strong dir="ltr" className="inline-block font-mono">
+                {formatNativeCurrency(metrics.combinedLiquidityEGP ?? metrics.vaultBalance, 'EGP')}
+              </strong>
+            </div>
           </Card>
 
-          {/* Wallets Balance */}
+          {/* Wallets + Separate Treasuries Balance */}
           <Card className="p-3.5 relative overflow-hidden border-cyan-500/30 bg-gradient-to-br from-cyan-500/10 to-transparent">
             <div className="flex items-center justify-between text-zinc-400 mb-1">
-              <span className="text-[11px] font-bold">أرصدة المحافظ والبنوك</span>
+              <span className="text-[11px] font-bold">المحافظ والخزن المنفصلة</span>
               <CreditCard className="w-4 h-4 text-cyan-500 shrink-0" />
             </div>
-            <div className="text-base sm:text-lg font-black text-cyan-500">
-              {formatCurrency(metrics.totalWalletsBalance || 0, 'EGP')}
+            <div dir="ltr" className="text-base sm:text-lg font-black text-cyan-500 inline-block tabular-nums">
+              {formatNativeCurrency(metrics.totalWalletsBalance || 0, 'EGP')}
             </div>
-            <div className="text-[10px] text-zinc-400 mt-1">فودافون كاش، إنستاباي، بنوك</div>
+            <div className="text-[10px] text-zinc-400 mt-1">
+              خزن: {formatNativeCurrency(metrics.treasuriesBalanceEGP || 0, 'EGP')} • استقبال: {formatNativeCurrency(metrics.operatingWalletsBalanceEGP || 0, 'EGP')}
+            </div>
           </Card>
 
           {/* Expenses */}
@@ -211,8 +251,8 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
               <span className="text-[11px] font-bold">المصروفات التشغيلية</span>
               <Receipt className="w-4 h-4 text-rose-500 shrink-0" />
             </div>
-            <div className="text-base sm:text-lg font-black text-rose-500">
-              {formatCurrency(metrics.monthlyExpenses, 'EGP')}
+            <div dir="ltr" className="text-base sm:text-lg font-black text-rose-500 inline-block tabular-nums">
+              {formatNativeCurrency(metrics.monthlyExpenses, 'EGP')}
             </div>
             <div className="text-[10px] text-zinc-400 mt-1">إيجارات، مرتبات، خدمات</div>
           </Card>
@@ -224,10 +264,10 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
               <Scale className="w-4 h-4 text-purple-500 shrink-0" />
             </div>
             <div className="text-sm font-black text-emerald-400">
-              لنا: {formatCurrency(metrics.totalDebtsReceivable, 'EGP')}
+              لنا: <span dir="ltr" className="inline-block tabular-nums">{formatNativeCurrency(metrics.totalDebtsReceivable, 'EGP')}</span>
             </div>
             <div className="text-[11px] font-black text-rose-400 mt-0.5">
-              علينا: {formatCurrency(metrics.totalDebtsPayable, 'EGP')}
+              علينا: <span dir="ltr" className="inline-block tabular-nums">{formatNativeCurrency(metrics.totalDebtsPayable, 'EGP')}</span>
             </div>
           </Card>
         </div>
@@ -246,17 +286,42 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">الإيراد:</span>
-                  <strong className="text-zinc-900 dark:text-zinc-200 font-bold">{formatCurrency(dept.revenue, 'EGP')}</strong>
+                  <span className="text-[10px] text-zinc-400 block">
+                    {dept.isCashFlowOnly ? 'الوارد:' : 'المبيعات / الإيراد:'}
+                  </span>
+                  <strong dir="ltr" className="text-zinc-900 dark:text-zinc-200 font-bold inline-block tabular-nums">
+                    {formatNativeCurrency(dept.revenue, 'EGP')}
+                  </strong>
                 </div>
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">الربح الصافي:</span>
-                  <strong className="text-emerald-500 font-bold">{formatCurrency(dept.netProfit, 'EGP')}</strong>
+                  <span className="text-[10px] text-zinc-400 block">
+                    {dept.isCashFlowOnly ? 'صافي الحركة النقدية:' : 'الربح الصافي:'}
+                  </span>
+                  {dept.isCashFlowOnly ? (
+                    <strong dir="ltr" className={`font-bold inline-block tabular-nums ${(dept.netCashFlow || 0) < 0 ? 'text-rose-500' : 'text-cyan-500'}`}>
+                      {formatNativeCurrency(dept.netCashFlow || 0, 'EGP')}
+                    </strong>
+                  ) : (
+                    <strong dir="ltr" className={`font-bold inline-block tabular-nums ${dept.netProfit < 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
+                      {formatNativeCurrency(dept.netProfit, 'EGP')}
+                    </strong>
+                  )}
                 </div>
               </div>
               <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-[#27272A]/50 flex items-center justify-between text-[10px] text-zinc-400">
-                <span>نسبة الربح من الإجمالي:</span>
-                <span className="font-black text-orange-500">{dept.percentageOfTotalProfit}%</span>
+                {dept.isCashFlowOnly ? (
+                  <>
+                    <span>الصادر:</span>
+                    <span dir="ltr" className="font-mono text-zinc-300">{formatNativeCurrency(dept.cost, 'EGP')}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {dept.incompleteCount ? `غير مكتمل (${dept.incompleteCount})` : 'نسبة الربح من الإجمالي:'}
+                    </span>
+                    <span className="font-black text-orange-500" dir="ltr">{dept.percentageOfTotalProfit}%</span>
+                  </>
+                )}
               </div>
             </Card>
           ))}
@@ -360,32 +425,41 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
                       </td>
                       <td className="p-3 font-black whitespace-nowrap">
                         <span
-                          className={
+                          dir="ltr"
+                          className={`inline-block tabular-nums ${
                             isRefund || isExpense
                               ? 'text-rose-500'
                               : 'text-emerald-500'
-                          }
+                          }`}
                         >
                           {isRefund || isExpense ? '-' : '+'}
-                          {formatCurrency(Math.abs(tx.amount || 0), tx.currency)}
+                          {formatNativeCurrency(Math.abs(tx.amount || 0), tx.currency)}
                         </span>
+                        {tx.cashCollected !== undefined && tx.cashCollected !== tx.amount && (
+                          <span dir="ltr" className="block text-[10px] text-zinc-400 font-mono">
+                            نقد: {formatNativeCurrency(tx.cashCollected, tx.currency)}
+                          </span>
+                        )}
                       </td>
                       <td className="p-3 font-bold whitespace-nowrap">
                         {tx.netProfit !== undefined ? (
                           <span
-                            className={
+                            dir="ltr"
+                            className={`inline-block tabular-nums ${
                               tx.netProfit > 0
                                 ? 'text-emerald-400'
                                 : tx.netProfit < 0
                                 ? 'text-rose-400'
                                 : 'text-zinc-400'
-                            }
+                            }`}
                           >
                             {tx.netProfit > 0 ? '+' : ''}
-                            {formatCurrency(tx.netProfit, tx.currency)}
+                            {formatNativeCurrency(tx.netProfit, tx.currency)}
                           </span>
                         ) : (
-                          <span className="text-zinc-500">-</span>
+                          <span className="text-amber-500 text-[10px] font-bold">
+                            {tx.isMetricIncomplete ? 'غير مكتمل' : '-'}
+                          </span>
                         )}
                       </td>
                       <td className="p-3 text-zinc-800 dark:text-zinc-200 max-w-[150px] truncate">
@@ -487,25 +561,41 @@ export const FinanceOverview: React.FC<FinanceOverviewProps> = ({
                 <strong className="text-zinc-900 dark:text-zinc-100 font-bold">{selectedTx.typeLabelArabic}</strong>
               </div>
               <div className="flex justify-between gap-2 py-1 border-b border-gray-200 dark:border-[#27272A]/50">
-                <span className="text-zinc-400">المبلغ:</span>
-                <strong className="text-emerald-500 font-black text-sm">
-                  {formatCurrency(selectedTx.amount, selectedTx.currency)}
+                <span className="text-zinc-400">القيمة:</span>
+                <strong dir="ltr" className="text-emerald-500 font-black text-sm inline-block tabular-nums">
+                  {formatNativeCurrency(selectedTx.amount, selectedTx.currency)}
                 </strong>
               </div>
-              {selectedTx.costAmount !== undefined && (
+              {selectedTx.cashCollected !== undefined && (
+                <div className="flex justify-between py-1 border-b border-gray-200 dark:border-[#27272A]/50">
+                  <span className="text-zinc-400">التحصيل النقدي الفعلي:</span>
+                  <strong dir="ltr" className="text-cyan-400 inline-block tabular-nums">{formatNativeCurrency(selectedTx.cashCollected, selectedTx.currency)}</strong>
+                </div>
+              )}
+              {selectedTx.costAmount !== undefined ? (
                 <div className="flex justify-between py-1 border-b border-gray-200 dark:border-[#27272A]/50">
                   <span className="text-zinc-400">التكلفة:</span>
-                  <strong className="text-zinc-800 dark:text-zinc-200">{formatCurrency(selectedTx.costAmount, selectedTx.currency)}</strong>
+                  <strong dir="ltr" className="text-zinc-800 dark:text-zinc-200 inline-block tabular-nums">{formatNativeCurrency(selectedTx.costAmount, selectedTx.currency)}</strong>
                 </div>
-              )}
-              {selectedTx.netProfit !== undefined && (
+              ) : selectedTx.isMetricIncomplete ? (
+                <div className="flex justify-between py-1 border-b border-gray-200 dark:border-[#27272A]/50">
+                  <span className="text-zinc-400">التكلفة:</span>
+                  <strong className="text-amber-500">غير مكتمل</strong>
+                </div>
+              ) : null}
+              {selectedTx.netProfit !== undefined ? (
                 <div className="flex justify-between py-1 border-b border-gray-200 dark:border-[#27272A]/50">
                   <span className="text-zinc-400">صافي الربح:</span>
-                  <strong className={selectedTx.netProfit >= 0 ? 'text-emerald-400 font-black' : 'text-rose-400 font-black'}>
-                    {formatCurrency(selectedTx.netProfit, selectedTx.currency)}
+                  <strong dir="ltr" className={`inline-block tabular-nums ${selectedTx.netProfit >= 0 ? 'text-emerald-400 font-black' : 'text-rose-400 font-black'}`}>
+                    {formatNativeCurrency(selectedTx.netProfit, selectedTx.currency)}
                   </strong>
                 </div>
-              )}
+              ) : selectedTx.isMetricIncomplete ? (
+                <div className="flex justify-between py-1 border-b border-gray-200 dark:border-[#27272A]/50">
+                  <span className="text-zinc-400">صافي الربح:</span>
+                  <strong className="text-amber-500">غير مكتمل</strong>
+                </div>
+              ) : null}
               {selectedTx.walletName && (
                 <div className="flex justify-between py-1 border-b border-gray-200 dark:border-[#27272A]/50">
                   <span className="text-zinc-400">المحفظة / الحساب:</span>

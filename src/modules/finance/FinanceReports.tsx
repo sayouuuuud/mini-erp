@@ -4,7 +4,7 @@ import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import { DateRangeFilter } from '../../components/common/DateRangeFilter';
 import { FinanceMetrics } from '../../types/finance.types';
-import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters';
+import { formatNativeCurrency, formatDate } from '../../utils/formatters';
 import { exportToExcel } from '../../utils/excelExport';
 import { ReportTemplateType } from '../../services/reporting/reportTypes';
 import {
@@ -14,15 +14,13 @@ import {
   TrendingUp,
   TrendingDown,
   DollarSign,
-  Wallet,
   Scale,
   Receipt,
   CheckCircle2,
-  Calendar,
   Building,
   Sparkles,
-  Layers,
-  CreditCard
+  CreditCard,
+  AlertTriangle
 } from 'lucide-react';
 
 interface FinanceReportsProps {
@@ -113,36 +111,59 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({
     );
   }, [metrics]);
 
+  // Only period general operating expenses NOT already subtracted inside ticket netProfit
   const operatingDeductions = useMemo(() => {
     if (!metrics) return 0;
-    return (
-      (metrics.monthlyExpenses || 0) +
-      (metrics.totalCashbackPaid || 0) +
-      (metrics.totalReferralCommissionPaid || 0) +
-      (metrics.totalExternalCommissionPaid || 0) +
-      (metrics.totalRefunds || 0)
-    );
+    return metrics.monthlyExpenses || 0;
   }, [metrics]);
 
-  // Export full income statement to Excel
+  // Export full income statement to Excel using the exact same accounting definition & currency unit
   const handleExportIncomeStatement = () => {
     if (!metrics) return;
-    const data = [
-      { 'البند المالي': 'إيرادات قسم الزبائن والشحن', 'القيمة (ج.م)': metrics.customerRevenue || 0 },
-      { 'البند المالي': 'إيرادات قسم التجار والموزعين', 'القيمة (ج.م)': metrics.dealerRevenue || 0 },
-      { 'البند المالي': 'إيرادات قسم الوساطة ومخزن الحسابات', 'القيمة (ج.م)': metrics.middlemanRevenue || 0 },
-      { 'البند المالي': 'إيرادات قسم الاشتراكات الرقمية', 'القيمة (ج.م)': metrics.subscriptionsRevenue || 0 },
-      { 'البند المالي': '--- إجمالي الإيرادات المجمعة ---', 'القيمة (ج.م)': metrics.totalRevenue },
-      { 'البند المالي': 'تكاليف البضاعة والخدمات المباشرة (COGS)', 'القيمة (ج.م)': -directCOGS },
-      { 'البند المالي': '--- مجمل الربح (Gross Profit) ---', 'القيمة (ج.م)': metrics.grossProfit },
-      { 'البند المالي': 'المصروفات التشغيلية والإدارية', 'القيمة (ج.م)': -(metrics.monthlyExpenses || 0) },
-      { 'البند المالي': 'مكافآت الكاش باك الممنوحة للعملاء', 'القيمة (ج.م)': -(metrics.totalCashbackPaid || 0) },
-      { 'البند المالي': 'عمولات شركاء النجاح والإحالات', 'القيمة (ج.م)': -(metrics.totalReferralCommissionPaid || 0) },
-      { 'البند المالي': 'عمولات الوسطاء الخارجيين', 'القيمة (ج.م)': -(metrics.totalExternalCommissionPaid || 0) },
-      { 'البند المالي': 'المستردات والإلغاءات', 'القيمة (ج.م)': -(metrics.totalRefunds || 0) },
-      { 'البند المالي': '=== صافي الأرباح التشغيلية النهائية ===', 'القيمة (ج.م)': metrics.netProfit }
-    ];
-    exportToExcel(data, `قائمة_الدخل_المالية_${new Date().toISOString().split('T')[0]}`);
+    const isCashFlowMode = metrics.netCashFlow !== undefined;
+    const unitCode = metrics.displayCurrency || 'EGP';
+    const unitLabel = unitCode === 'USD' ? 'USD ($)' : 'ج.م';
+    const valCol = `القيمة (${unitLabel})`;
+    const netLabel = isCashFlowMode
+      ? '=== صافي الحركة النقدية للفترة (ليست ربحاً) ==='
+      : '=== صافي الأرباح التشغيلية النهائية (قد يكون سالباً) ===';
+    const netValue = isCashFlowMode ? (metrics.netCashFlow ?? 0) : metrics.netProfit;
+    const usdFlow = metrics.cashFlowByCurrency?.USD;
+    const data: Array<Record<string, string | number>> = isCashFlowMode
+      ? [
+          { 'البند المالي': `إجمالي الوارد / التدفق الداخل (${unitLabel})`, [valCol]: metrics.totalRevenue },
+          { 'البند المالي': `إجمالي الصادر / التدفق الخارج (${unitLabel})`, [valCol]: -Math.abs(metrics.totalCosts) },
+          { 'البند المالي': netLabel, [valCol]: netValue },
+          ...(unitCode !== 'USD' && usdFlow && (usdFlow.inflow !== 0 || usdFlow.outflow !== 0)
+            ? [{ 'البند المالي': 'صافي حركة الدولار (USD منفصل بدون دمج)', [valCol]: `${usdFlow.net} USD` }]
+            : []),
+          ...(metrics.hasIncompleteData
+            ? [{ 'البند المالي': `تنبيه: ${metrics.incompleteRecordsNote || 'البيانات غير مكتملة'}`, [valCol]: 0 }]
+            : [])
+        ]
+      : [
+          { 'البند المالي': 'مبيعات / إيرادات قسم الزبائن والشحن', [valCol]: metrics.customerRevenue || 0 },
+          { 'البند المالي': 'التحصيل النقدي الفعلي لقسم الزبائن (للمعلومية)', [valCol]: metrics.customerCashCollected ?? 0 },
+          { 'البند المالي': 'مبيعات / إيرادات قسم التجار والموزعين', [valCol]: metrics.dealerRevenue || 0 },
+          { 'البند المالي': 'التحصيل النقدي الفعلي لقسم التجار (للمعلومية)', [valCol]: metrics.dealerCashCollected ?? 0 },
+          { 'البند المالي': 'إيرادات قسم الوساطة ومخزن الحسابات', [valCol]: metrics.middlemanRevenue || 0 },
+          { 'البند المالي': 'إيرادات قسم الاشتراكات الرقمية', [valCol]: metrics.subscriptionsRevenue || 0 },
+          { 'البند المالي': '--- إجمالي الإيرادات / المبيعات المجمعة ---', [valCol]: metrics.totalRevenue },
+          { 'البند المالي': 'تكاليف البضاعة والخدمات المباشرة (COGS)', [valCol]: -directCOGS },
+          { 'البند المالي': 'مخصصات مقتطعة مسبقاً داخل صافي ربح التذاكر: كاش باك (للمعلومية)', [valCol]: metrics.totalCashbackPaid || 0 },
+          { 'البند المالي': 'مخصصات مقتطعة مسبقاً داخل صافي ربح التذاكر: إحالات الفترة (للمعلومية)', [valCol]: metrics.totalReferralCommissionPaid || 0 },
+          { 'البند المالي': 'مخصصات مقتطعة مسبقاً داخل صافي ربح التذاكر: تشغيل التذاكر (للمعلومية)', [valCol]: metrics.ticketOperatingAllocations || 0 },
+          { 'البند المالي': 'عمولات الوسطاء الخارجيين المقتطعة من الصفقات (للمعلومية)', [valCol]: metrics.totalExternalCommissionPaid || 0 },
+          { 'البند المالي': 'الخصومات التجارية الممنوحة (كوبونات فقط)', [valCol]: metrics.totalDiscounts || 0 },
+          { 'البند المالي': 'المستردات (مستبعدة مسبقاً من مبيعات الفترة - للمعلومية)', [valCol]: metrics.totalRefunds || 0 },
+          { 'البند المالي': '--- مجمل الربح بعد مخصصات التذاكر (Gross Profit) ---', [valCol]: metrics.grossProfit },
+          { 'البند المالي': 'المصروفات التشغيلية والإدارية العامة للفترة', [valCol]: -operatingDeductions },
+          { 'البند المالي': netLabel, [valCol]: netValue },
+          ...(metrics.hasIncompleteData
+            ? [{ 'البند المالي': `تنبيه: ${metrics.incompleteRecordsNote || 'البيانات غير مكتملة'}`, [valCol]: 0 }]
+            : [])
+        ];
+    exportToExcel(data, `قائمة_الدخل_المالية_${unitCode}_${new Date().toISOString().split('T')[0]}`);
   };
 
   return (
@@ -202,33 +223,44 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({
           </div>
 
           <div className="space-y-4 text-xs">
+            {metrics.hasIncompleteData && (
+              <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                <span>{metrics.incompleteRecordsNote}</span>
+              </div>
+            )}
+
             {/* Section 1: Revenues */}
             <div className="space-y-2">
               <div className="flex items-center justify-between flex-wrap gap-2 font-bold text-zinc-400 text-xs pb-1 border-b border-gray-100 dark:border-[#27272A]/40">
                 <span className="flex items-center gap-1.5 text-zinc-900 dark:text-zinc-100 font-black">
                   <TrendingUp className="w-4 h-4 text-blue-500 shrink-0" />
-                  1. الإيرادات التشغيلية المجمعة (Revenues)
+                  1. المبيعات والإيرادات التشغيلية المجمعة
                 </span>
-                <span className="text-blue-500 font-black text-sm">
-                  +{formatCurrency(metrics.totalRevenue, 'EGP')}
+                <span dir="ltr" className="text-blue-500 font-black text-sm inline-block tabular-nums">
+                  {formatNativeCurrency(metrics.totalRevenue, 'EGP')}
                 </span>
               </div>
               <div className="pr-2 sm:pr-4 space-y-1.5 text-zinc-700 dark:text-zinc-300">
                 <div className="flex justify-between gap-2">
-                  <span>• إيرادات مبيعات وتذاكر شحن الزبائن:</span>
-                  <strong className="font-mono shrink-0">{formatCurrency(metrics.customerRevenue || 0, 'EGP')}</strong>
+                  <span>• مبيعات تذاكر شحن الزبائن (تحصيل نقدي: {formatNativeCurrency(metrics.customerCashCollected ?? 0, 'EGP')}):</span>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.customerRevenue || 0, 'EGP')}</strong>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span>• إيرادات مبيعات الجملة والتجار:</span>
-                  <strong className="font-mono shrink-0">{formatCurrency(metrics.dealerRevenue || 0, 'EGP')}</strong>
+                  <span>• مبيعات الجملة والتجار (تحصيل نقدي: {formatNativeCurrency(metrics.dealerCashCollected ?? 0, 'EGP')}):</span>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.dealerRevenue || 0, 'EGP')}</strong>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span>• إيرادات صفقات الوساطة ومبيعات الحسابات:</span>
-                  <strong className="font-mono shrink-0">{formatCurrency(metrics.middlemanRevenue || 0, 'EGP')}</strong>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.middlemanRevenue || 0, 'EGP')}</strong>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span>• إيرادات مبيعات وتجديد الاشتراكات الرقمية:</span>
-                  <strong className="font-mono shrink-0">{formatCurrency(metrics.subscriptionsRevenue || 0, 'EGP')}</strong>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.subscriptionsRevenue || 0, 'EGP')}</strong>
+                </div>
+                <div className="flex justify-between gap-2 text-zinc-500">
+                  <span>• الخصومات التجارية الممنوحة (كوبونات فقط):</span>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.totalDiscounts || 0, 'EGP')}</strong>
                 </div>
               </div>
             </div>
@@ -240,81 +272,100 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({
                   <TrendingDown className="w-4 h-4 text-amber-500 shrink-0" />
                   2. تكلفة المنتجات والبضاعة المباعة (COGS)
                 </span>
-                <span className="text-amber-500 font-black text-sm">
-                  -{formatCurrency(directCOGS, 'EGP')}
+                <span dir="ltr" className="text-amber-500 font-black text-sm inline-block tabular-nums">
+                  {formatNativeCurrency(-directCOGS, 'EGP')}
                 </span>
               </div>
               <div className="pr-2 sm:pr-4 space-y-1.5 text-zinc-700 dark:text-zinc-300">
                 <div className="flex justify-between gap-2">
                   <span>• تكلفة بضاعة الشحن المباشر للزبائن:</span>
-                  <strong className="font-mono shrink-0">{formatCurrency(metrics.customerCost || 0, 'EGP')}</strong>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.customerCost || 0, 'EGP')}</strong>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span>• تكلفة مشتريات وتوريدات التجار:</span>
-                  <strong className="font-mono shrink-0">{formatCurrency(metrics.dealerCost || 0, 'EGP')}</strong>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.dealerCost || 0, 'EGP')}</strong>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span>• تكلفة أصول الحسابات المباعة:</span>
-                  <strong className="font-mono shrink-0">{formatCurrency(metrics.middlemanCost || 0, 'EGP')}</strong>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.middlemanCost || 0, 'EGP')}</strong>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span>• تكلفة الاشتراكات الرقمية:</span>
-                  <strong className="font-mono shrink-0">{formatCurrency(metrics.subscriptionsCost || 0, 'EGP')}</strong>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.subscriptionsCost || 0, 'EGP')}</strong>
                 </div>
               </div>
             </div>
 
             {/* Gross Profit Callout */}
-            <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 flex justify-between flex-wrap gap-2 items-center text-xs font-black">
-              <span className="text-blue-400">إجمالي مجمل الربح (Gross Profit):</span>
-              <span className="text-blue-400 text-base">{formatCurrency(metrics.grossProfit, 'EGP')}</span>
+            <div className={`p-3 rounded-xl border flex justify-between flex-wrap gap-2 items-center text-xs font-black ${metrics.grossProfit < 0 ? 'bg-rose-500/10 border-rose-500/30' : 'bg-blue-500/10 border-blue-500/20'}`}>
+              <span className={metrics.grossProfit < 0 ? 'text-rose-400' : 'text-blue-400'}>
+                إجمالي ربح العمليات بعد مخصصات التذاكر (Gross Profit):
+              </span>
+              <span dir="ltr" className={`text-base inline-block tabular-nums ${metrics.grossProfit < 0 ? 'text-rose-500' : 'text-blue-400'}`}>
+                {formatNativeCurrency(metrics.grossProfit, 'EGP')}
+              </span>
             </div>
 
-            {/* Section 3: Operating Expenses & Marketing Deductions */}
+            {/* Section 3: Operating Expenses & Informational Pre-Deducted Allocations */}
             <div className="space-y-2 pt-2 border-t border-gray-100 dark:border-[#27272A]/40">
               <div className="flex items-center justify-between flex-wrap gap-2 font-bold text-zinc-400 text-xs pb-1 border-b border-gray-100 dark:border-[#27272A]/40">
                 <span className="flex items-center gap-1.5 text-zinc-900 dark:text-zinc-100 font-black">
                   <Receipt className="w-4 h-4 text-rose-500 shrink-0" />
-                  3. المصروفات التشغيلية والعمولات والخصومات
+                  3. المصروفات التشغيلية العامة للفترة
                 </span>
-                <span className="text-rose-500 font-black text-sm">
-                  -{formatCurrency(operatingDeductions, 'EGP')}
+                <span dir="ltr" className="text-rose-500 font-black text-sm inline-block tabular-nums">
+                  {formatNativeCurrency(-operatingDeductions, 'EGP')}
                 </span>
               </div>
               <div className="pr-2 sm:pr-4 space-y-1.5 text-zinc-700 dark:text-zinc-300">
                 <div className="flex justify-between gap-2">
-                  <span>• المصروفات التشغيلية والإدارية (إيجار، مرافق، سيرفرات، صيانة):</span>
-                  <strong className="font-mono text-rose-400 shrink-0">-{formatCurrency(metrics.monthlyExpenses, 'EGP')}</strong>
+                  <span>• المصروفات التشغيلية والإدارية المسجلة:</span>
+                  <strong dir="ltr" className="font-mono text-rose-400 shrink-0 inline-block tabular-nums">{formatNativeCurrency(-(metrics.monthlyExpenses || 0), 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span>• مكافآت الكاش باك الممنوحة للعملاء:</span>
-                  <strong className="font-mono text-amber-400 shrink-0">-{formatCurrency(metrics.totalCashbackPaid || 0, 'EGP')}</strong>
+                <div className="flex justify-between gap-2 text-zinc-400">
+                  <span>• مكافآت الكاش باك (مقتطعة مسبقاً داخل صافي ربح التذاكر — لا تُخصم مرتين):</span>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.totalCashbackPaid || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span>• عمولات شركاء برنامج الإحالة:</span>
-                  <strong className="font-mono text-purple-400 shrink-0">-{formatCurrency(metrics.totalReferralCommissionPaid || 0, 'EGP')}</strong>
+                <div className="flex justify-between gap-2 text-zinc-400">
+                  <span>• عمولات إحالات الفترة (مقتطعة مسبقاً — لا تُخصم مرتين):</span>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.totalReferralCommissionPaid || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span>• عمولات الوسطاء الخارجيين:</span>
-                  <strong className="font-mono text-purple-400 shrink-0">-{formatCurrency(metrics.totalExternalCommissionPaid || 0, 'EGP')}</strong>
+                <div className="flex justify-between gap-2 text-zinc-400">
+                  <span>• مخصص تشغيل التذاكر (مقتطع مسبقاً — لا يُخصم مرتين):</span>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.ticketOperatingAllocations || 0, 'EGP')}</strong>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span>• إجمالي المبالغ المستردة (Refunds):</span>
-                  <strong className="font-mono text-rose-400 shrink-0">-{formatCurrency(metrics.totalRefunds || 0, 'EGP')}</strong>
+                <div className="flex justify-between gap-2 text-zinc-400">
+                  <span>• عمولات الوسطاء الخارجيين (مقتطعة من الصفقات — لا تُخصم مرتين):</span>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.totalExternalCommissionPaid || 0, 'EGP')}</strong>
+                </div>
+                <div className="flex justify-between gap-2 text-zinc-400">
+                  <span>• المستردات (مستبعدة مسبقاً من مبيعات الفترة):</span>
+                  <strong dir="ltr" className="font-mono shrink-0 inline-block tabular-nums">{formatNativeCurrency(metrics.totalRefunds || 0, 'EGP')}</strong>
                 </div>
               </div>
             </div>
 
             {/* Net Profit Callout Banner */}
-            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/20 via-teal-500/10 to-transparent border-2 border-emerald-500/40 flex justify-between flex-wrap gap-2 items-center text-sm font-black">
+            <div className={`p-4 rounded-xl border-2 flex justify-between flex-wrap gap-2 items-center text-sm font-black ${
+              metrics.netProfit < 0
+                ? 'bg-gradient-to-r from-rose-500/20 via-red-500/10 to-transparent border-rose-500/40'
+                : 'bg-gradient-to-r from-emerald-500/20 via-teal-500/10 to-transparent border-emerald-500/40'
+            }`}>
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                <CheckCircle2 className={`w-5 h-5 shrink-0 ${metrics.netProfit < 0 ? 'text-rose-500' : 'text-emerald-500'}`} />
                 <span className="text-zinc-900 dark:text-zinc-100">
-                  صافي الربح النهائي الخالص (Net Operating Profit):
+                  {metrics.netCashFlow !== undefined
+                    ? 'صافي الحركة النقدية للفترة (ليست ربحاً):'
+                    : 'صافي الربح التشغيلي النهائي:'}
                 </span>
               </div>
-              <span className="text-emerald-500 text-xl tracking-tight">
-                {formatCurrency(metrics.netProfit, 'EGP')}
+              <span
+                dir="ltr"
+                className={`text-xl tracking-tight inline-block tabular-nums ${
+                  (metrics.netCashFlow ?? metrics.netProfit) < 0 ? 'text-rose-500' : 'text-emerald-500'
+                }`}
+              >
+                {formatNativeCurrency(metrics.netCashFlow ?? metrics.netProfit, 'EGP')}
               </span>
             </div>
           </div>
@@ -338,30 +389,36 @@ export const FinanceReports: React.FC<FinanceReportsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs">
             <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A]">
-              <span className="text-[10px] text-zinc-400 block font-bold">السيولة النقدية بالخزنة:</span>
-              <strong className="text-base font-black text-amber-500 block mt-1">
-                {formatCurrency(metrics.vaultBalance, 'EGP')}
+              <span className="text-[10px] text-zinc-400 block font-bold">رصيد الخزينة الرئيسية بالجنيه:</span>
+              <strong dir="ltr" className="text-base font-black text-amber-500 block mt-1 tabular-nums">
+                {formatNativeCurrency(metrics.mainVaultBalanceEGP ?? metrics.vaultBalance, 'EGP')}
               </strong>
+              <span className="text-[10px] text-zinc-500 block mt-1">
+                الشامل (الرئيسية + الخزن + الاستقبال): {formatNativeCurrency(metrics.combinedLiquidityEGP ?? metrics.vaultBalance, 'EGP')}
+              </span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A]">
-              <span className="text-[10px] text-zinc-400 block font-bold">أرصدة المحافظ والبنوك:</span>
-              <strong className="text-base font-black text-cyan-500 block mt-1">
-                {formatCurrency(metrics.totalWalletsBalance || 0, 'EGP')}
+              <span className="text-[10px] text-zinc-400 block font-bold">أرصدة الخزن المنفصلة ومحافظ الاستقبال:</span>
+              <strong dir="ltr" className="text-base font-black text-cyan-500 block mt-1 tabular-nums">
+                {formatNativeCurrency(metrics.totalWalletsBalance || 0, 'EGP')}
               </strong>
+              <span className="text-[10px] text-zinc-500 block mt-1">
+                خزن: {formatNativeCurrency(metrics.treasuriesBalanceEGP || 0, 'EGP')} • استقبال: {formatNativeCurrency(metrics.operatingWalletsBalanceEGP || 0, 'EGP')}
+              </span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A]">
               <span className="text-[10px] text-zinc-400 block font-bold">أموال ومستحقات لنا (المدينون):</span>
-              <strong className="text-base font-black text-emerald-500 block mt-1">
-                {formatCurrency(metrics.totalDebtsReceivable, 'EGP')}
+              <strong dir="ltr" className="text-base font-black text-emerald-500 block mt-1 tabular-nums">
+                {formatNativeCurrency(metrics.totalDebtsReceivable, 'EGP')}
               </strong>
             </div>
 
             <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-[#18181B] border border-gray-200 dark:border-[#27272A]">
               <span className="text-[10px] text-zinc-400 block font-bold">ديون والتزامات علينا (الدائنون):</span>
-              <strong className="text-base font-black text-rose-500 block mt-1">
-                {formatCurrency(metrics.totalDebtsPayable, 'EGP')}
+              <strong dir="ltr" className="text-base font-black text-rose-500 block mt-1 tabular-nums">
+                {formatNativeCurrency(metrics.totalDebtsPayable, 'EGP')}
               </strong>
             </div>
           </div>

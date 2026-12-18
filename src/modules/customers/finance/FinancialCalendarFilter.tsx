@@ -4,6 +4,7 @@ import { Button } from '../../../components/common/Button';
 import { Badge } from '../../../components/common/Badge';
 import { Input } from '../../../components/common/Input';
 import { formatCurrency } from '../../../utils/formatters';
+import { getCairoPresetDateRange } from '../../../utils/cairoTime';
 import {
   Calendar,
   CalendarDays,
@@ -76,71 +77,8 @@ interface FinancialCalendarFilterProps {
   isApplied: boolean;
 }
 
-// Helpers for date calculations
-const toDateInputString = (date: Date): string => {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
-
 export const getPresetDateRange = (preset: CalendarPreset): { from: string; to: string } => {
-  const today = new Date();
-  const from = new Date();
-  const to = new Date();
-
-  switch (preset) {
-    case 'today':
-      return { from: toDateInputString(today), to: toDateInputString(today) };
-    case 'yesterday': {
-      from.setDate(today.getDate() - 1);
-      to.setDate(today.getDate() - 1);
-      return { from: toDateInputString(from), to: toDateInputString(to) };
-    }
-    case 'last_7_days': {
-      from.setDate(today.getDate() - 6);
-      return { from: toDateInputString(from), to: toDateInputString(today) };
-    }
-    case 'last_30_days': {
-      from.setDate(today.getDate() - 29);
-      return { from: toDateInputString(from), to: toDateInputString(today) };
-    }
-    case 'this_week': {
-      // In Arab region, week starts on Saturday (day 6)
-      const day = today.getDay(); // 0: Sun, 6: Sat
-      const diff = (day + 1) % 7;
-      from.setDate(today.getDate() - diff);
-      return { from: toDateInputString(from), to: toDateInputString(today) };
-    }
-    case 'last_week': {
-      const day = today.getDay();
-      const diff = (day + 1) % 7;
-      to.setDate(today.getDate() - diff - 1);
-      from.setDate(to.getDate() - 6);
-      return { from: toDateInputString(from), to: toDateInputString(to) };
-    }
-    case 'this_month': {
-      from.setDate(1);
-      return { from: toDateInputString(from), to: toDateInputString(today) };
-    }
-    case 'last_month': {
-      from.setMonth(today.getMonth() - 1, 1);
-      const lastDay = new Date(today.getFullYear(), today.getMonth(), 0);
-      return { from: toDateInputString(from), to: toDateInputString(lastDay) };
-    }
-    case 'this_quarter': {
-      const quarterStartMonth = Math.floor(today.getMonth() / 3) * 3;
-      from.setMonth(quarterStartMonth, 1);
-      return { from: toDateInputString(from), to: toDateInputString(today) };
-    }
-    case 'this_year': {
-      from.setMonth(0, 1);
-      return { from: toDateInputString(from), to: toDateInputString(today) };
-    }
-    case 'custom':
-    default:
-      return { from: '', to: '' };
-  }
+  return getCairoPresetDateRange(preset);
 };
 
 export const FinancialCalendarFilter: React.FC<FinancialCalendarFilterProps> = ({
@@ -526,12 +464,12 @@ export const FinancialCalendarFilter: React.FC<FinancialCalendarFilterProps> = (
               <Scale className="w-3 h-3" />
               صافي حركة الفترة
             </span>
-            <strong className="text-xs sm:text-[13px] font-bold font-mono truncate">
+            <strong dir="ltr" className="text-xs sm:text-[13px] font-bold font-mono inline-block tabular-nums truncate">
               {formatCurrency(metrics.netEGP, 'EGP')}
             </strong>
             {metrics.netUSD !== 0 && (
-              <span className="text-[10px] font-mono mt-0.5 block">
-                {metrics.netUSD > 0 ? '+' : ''}${metrics.netUSD.toFixed(2)}
+              <span dir="ltr" className="text-[10px] font-mono mt-0.5 inline-block tabular-nums">
+                {metrics.netUSD > 0 ? '+' : '-'}${Math.abs(metrics.netUSD).toFixed(2)}
               </span>
             )}
           </div>

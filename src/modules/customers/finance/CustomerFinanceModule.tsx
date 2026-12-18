@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Card } from '../../../components/common/Card';
 import { Badge } from '../../../components/common/Badge';
 import { Button } from '../../../components/common/Button';
@@ -7,7 +7,10 @@ import { db } from '../../../database/db';
 import { useAuth } from '../../../context/AuthContext';
 import { useNotifications } from '../../../context/NotificationContext';
 import { eventBus, SYSTEM_EVENTS } from '../../../services/eventBus';
-import { formatCurrency } from '../../../utils/formatters';
+import { formatNativeCurrency } from '../../../utils/formatters';
+import { getCairoMonthKey, getCairoTodayKey } from '../../../utils/cairoTime';
+import { LiveAuditStatusBanner } from '../../../components/finance/LiveAuditStatusBanner';
+import { formatAuditDiscrepancyTotals, type FinancialAuditReport } from '../../../services/financial/financialAuditEngine';
 
 // 5 Main Subcomponents
 import { CustomerFinanceVaultsTab } from './CustomerFinanceVaultsTab';
@@ -50,11 +53,25 @@ export const CustomerFinanceModule: React.FC = () => {
   const [isWipeFinanceConfirmOpen, setIsWipeFinanceConfirmOpen] = useState(false);
   const [isWipingFinance, setIsWipingFinance] = useState(false);
 
+  const [liveAudit, setLiveAudit] = useState<FinancialAuditReport>(() =>
+    db.runLiveFinancialAudit({ trigger: 'open_finance' })
+  );
+  const didMountAuditRef = useRef(false);
+
   const handleRefresh = useCallback(() => {
     setRefreshTrigger(prev => prev + 1);
   }, []);
 
-  // Reactive subscription to all system events
+  // Recompute audit ONLY on actual data mutations (> 0), never on mount double-call or AUDIT_UPDATED
+  useEffect(() => {
+    if (!didMountAuditRef.current) {
+      didMountAuditRef.current = true;
+      return;
+    }
+    setLiveAudit(db.runLiveFinancialAudit({ trigger: 'open_finance' }));
+  }, [refreshTrigger]);
+
+  // Reactive subscription to data mutation events + consume AUDIT_UPDATED without triggering another audit cycle
   useEffect(() => {
     const unsubVault = eventBus.subscribe(SYSTEM_EVENTS.VAULT_UPDATED, handleRefresh);
     const unsubExpense = eventBus.subscribe(SYSTEM_EVENTS.EXPENSE_ADDED, handleRefresh);
@@ -64,6 +81,11 @@ export const CustomerFinanceModule: React.FC = () => {
     const unsubWallet = eventBus.subscribe(SYSTEM_EVENTS.WALLET_MUTATED, handleRefresh);
     const unsubTicket = eventBus.subscribe(SYSTEM_EVENTS.TICKET_UPDATED, handleRefresh);
     const unsubCust = eventBus.subscribe(SYSTEM_EVENTS.CUSTOMER_UPDATED, handleRefresh);
+    const unsubAudit = eventBus.subscribe(SYSTEM_EVENTS.AUDIT_UPDATED, (incoming?: FinancialAuditReport) => {
+      if (incoming && !incoming.periodStart && !incoming.periodEnd) {
+        setLiveAudit(incoming);
+      }
+    });
 
     const onStoreWalletsUpdated = () => handleRefresh();
     const onStorage = () => handleRefresh();
@@ -80,14 +102,16 @@ export const CustomerFinanceModule: React.FC = () => {
       unsubWallet();
       unsubTicket();
       unsubCust();
+      unsubAudit();
       window.removeEventListener('store_wallets_updated', onStoreWalletsUpdated);
       window.removeEventListener('storage', onStorage);
     };
   }, [handleRefresh]);
 
-  // Data fetching for 15 live KPIs
+  // Data fetching for 15 live KPIs (strictly Africa/Cairo month & today)
   const summary = useMemo(() => db.getMainVaultSummary(), [refreshTrigger]);
   const wallets = useMemo(() => db.getStoreWallets(), [refreshTrigger]);
+  const treasuries = useMemo(() => db.getFinancialTreasuries(), [refreshTrigger]);
   const customers = useMemo(() => db.getCustomers(), [refreshTrigger]);
   const employees = useMemo(() => db.getEmployees(true), [refreshTrigger]);
   const attendance = useMemo(() => db.getAttendance(), [refreshTrigger]);
@@ -95,14 +119,21 @@ export const CustomerFinanceModule: React.FC = () => {
   const expenses = useMemo(() => db.getExpenses(false), [refreshTrigger]);
   const debts = useMemo(() => db.getDebts(false), [refreshTrigger]);
 
-  const today = new Date().toISOString().split('T')[0];
-  const currentMonth = new Date().toISOString().substring(0, 7);
+  const today = getCairoTodayKey();
+  const currentMonth = getCairoMonthKey();
 
   // 1. Total Vaults & Wallets
   const totalVaultsCount = 1 + wallets.filter(w => w.status !== 'disabled').length;
 
-  // 2. Cash EGP & 3. Cash USD
-  const totalCashEGP = summary.balanceEGP;
+  // 2. Main Vault vs Combined Liquidity Scope Separation
+  const mainVaultCashEGP = summary.balanceEGP;
+  const treasuriesCashEGP = Math.round(treasuries.reduce((sum, t) => sum + Number(t.balance || 0), 0) * 100) / 100;
+  const operatingWalletsCashEGP = Math.round(
+    wallets
+      .filter(w => !w.isSystemWallet && w.type === 'operating' && (w.currency || 'EGP') === 'EGP')
+      .reduce((sum, w) => sum + Number(w.balance || 0), 0) * 100
+  ) / 100;
+  const combinedCashEGP = Math.round((mainVaultCashEGP + treasuriesCashEGP + operatingWalletsCashEGP) * 100) / 100;
   const totalCashUSD = summary.balanceUSD;
 
   // 4. Profits Wallet (w_profits)
@@ -133,10 +164,12 @@ export const CustomerFinanceModule: React.FC = () => {
       .reduce((sum, d) => sum + d.remainingAmount, 0) + customerShortages
   ) * 100) / 100;
 
-  // 9. Total Expenses this month
-  const totalMonthlyExpenses = expenses
-    .filter(e => e.date.startsWith(currentMonth) && (e.currency || 'EGP') === 'EGP')
-    .reduce((sum, e) => sum + e.amount, 0);
+  // 9. Total Expenses this Cairo month (operating expenses table only, distinct from vault cash-outs)
+  const totalMonthlyExpenses = Math.round(
+    expenses
+      .filter(e => !e.isArchived && (e.date || e.createdAt || '').startsWith(currentMonth) && (e.currency || 'EGP') === 'EGP')
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0) * 100
+  ) / 100;
 
   // 10. Total Salaries
   const totalSalaries = employees.reduce((sum, e) => sum + e.baseSalary, 0);
@@ -179,7 +212,22 @@ export const CustomerFinanceModule: React.FC = () => {
               <h1 className="text-xl sm:text-2xl font-black text-zinc-900 dark:text-white tracking-tight">
                 المالية (قسم الزبائن)
               </h1>
-              <Badge variant="success" size="sm">النظام المحاسبي الدقيق 100%</Badge>
+              <Badge
+                variant={
+                  liveAudit.status === 'discrepancy'
+                    ? 'danger'
+                    : liveAudit.status === 'unverifiable'
+                    ? 'warning'
+                    : 'success'
+                }
+                size="sm"
+              >
+                {liveAudit.status === 'discrepancy'
+                  ? `تنبيه: ${liveAudit.discrepancyCount} فروق مالية`
+                  : liveAudit.status === 'unverifiable'
+                  ? 'تعذر التحقق لبعض الفترات'
+                  : `مطابق (${liveAudit.checksExecuted.length} فحوصات)`}
+              </Badge>
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               الإدارة المالية المركزية، الخزينة الرئيسية، شؤون الموظفين، المصروفات والديون مع سجل تدقيق لحظي (Audit Log)
@@ -209,10 +257,28 @@ export const CustomerFinanceModule: React.FC = () => {
             <TrendingUp className="w-4 h-4 text-emerald-500 shrink-0" />
             المؤشرات المالية الحيوية (15 مؤشر مباشر ولحظي)
           </h3>
-          <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
-            ● بيانات محاسبية مطابقة 100%
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-bold">
+            توقيت القاهرة ({currentMonth}) • فحص الرقابة حي أدناه
           </span>
         </div>
+
+        <LiveAuditStatusBanner
+          report={liveAudit}
+          compact
+          canRunManualAudit={['admin', 'owner'].includes(String(user?.role || ''))}
+          onRunManualAudit={() => {
+            const rep = db.runLiveFinancialAudit({ trigger: 'manual' });
+            setLiveAudit(rep);
+            const totals = formatAuditDiscrepancyTotals(rep);
+            showToast(
+              rep.status === 'matched' ? 'success' : 'warning',
+              'اكتمل الفحص المالي اليدوي',
+              rep.status === 'matched'
+                ? 'لم يتم رصد أي فروق مالية'
+                : `تم رصد ${rep.discrepancyCount} فروق بقيمة مطلقة ${totals.inlineText}`
+            );
+          }}
+        />
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
           {/* 1. Total Vaults */}
@@ -223,83 +289,90 @@ export const CustomerFinanceModule: React.FC = () => {
             </span>
           </Card>
 
-          {/* 2. Total Cash EGP */}
+          {/* 2. Main Vault Balance EGP vs Combined Liquidity */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
-            <span className="text-[10px] text-zinc-500 font-bold block">2. إجمالي النقدية بالجنيه</span>
-            <span className="text-base font-black text-emerald-600 dark:text-emerald-400 block mt-0.5 font-mono">
-              {formatCurrency(totalCashEGP)}
+            <span className="text-[10px] text-zinc-500 font-bold block">2. رصيد الخزنة الرئيسية (جنيه)</span>
+            <span dir="ltr" className="text-base font-black text-emerald-600 dark:text-emerald-400 inline-block mt-0.5 font-mono tabular-nums">
+              {formatNativeCurrency(mainVaultCashEGP, 'EGP')}
+            </span>
+            <span className="text-[10px] text-zinc-400 block mt-0.5">
+              الشامل (الرئيسية + الخزن + الاستقبال):{' '}
+              <strong dir="ltr" className="inline-block font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
+                {formatNativeCurrency(combinedCashEGP, 'EGP')}
+              </strong>
             </span>
           </Card>
 
           {/* 3. Total Cash USD */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
-            <span className="text-[10px] text-zinc-500 font-bold block">3. إجمالي النقدية بالدولار</span>
-            <span className="text-base font-black text-blue-600 dark:text-blue-400 block mt-0.5 font-mono">
-              ${totalCashUSD.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+            <span className="text-[10px] text-zinc-500 font-bold block">3. رصيد الخزنة الرئيسية (دولار)</span>
+            <span dir="ltr" className="text-base font-black text-blue-600 dark:text-blue-400 inline-block mt-0.5 font-mono tabular-nums">
+              {formatNativeCurrency(totalCashUSD, 'USD')}
             </span>
           </Card>
 
           {/* 4. Total Profits */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
-            <span className="text-[10px] text-zinc-500 font-bold block">4. إجمالي الأرباح</span>
-            <span className="text-base font-black text-emerald-600 dark:text-emerald-400 block mt-0.5 font-mono">
-              {formatCurrency(totalProfits)}
+            <span className="text-[10px] text-zinc-500 font-bold block">4. صافي الأرباح الدفترية</span>
+            <span dir="ltr" className={`text-base font-black inline-block mt-0.5 font-mono tabular-nums ${totalProfits < 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
+              {formatNativeCurrency(totalProfits, 'EGP')}
             </span>
           </Card>
 
           {/* 5. Total Cashback */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
-            <span className="text-[10px] text-zinc-500 font-bold block">5. إجمالي الكاش باك</span>
-            <span className="text-base font-black text-fuchsia-600 dark:text-fuchsia-400 block mt-0.5 font-mono">
-              {formatCurrency(totalCashbackBalance)}
+            <span className="text-[10px] text-zinc-500 font-bold block">5. حقوق الكاش باك للعملاء</span>
+            <span dir="ltr" className="text-base font-black text-fuchsia-600 dark:text-fuchsia-400 inline-block mt-0.5 font-mono tabular-nums">
+              {formatNativeCurrency(totalCashbackBalance, 'EGP')}
             </span>
           </Card>
 
           {/* 6. Total Referrals */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
-            <span className="text-[10px] text-zinc-500 font-bold block">6. إجمالي الإحالات</span>
-            <span className="text-base font-black text-purple-600 dark:text-purple-400 block mt-0.5 font-mono">
-              {formatCurrency(totalReferrals)}
+            <span className="text-[10px] text-zinc-500 font-bold block">6. حقوق الإحالات للعملاء</span>
+            <span dir="ltr" className="text-base font-black text-purple-600 dark:text-purple-400 inline-block mt-0.5 font-mono tabular-nums">
+              {formatNativeCurrency(totalReferrals, 'EGP')}
             </span>
           </Card>
 
           {/* 7. Total Debts Payable */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
             <span className="text-[10px] text-zinc-500 font-bold block">7. إجمالي الديون علينا</span>
-            <span className="text-base font-black text-rose-600 dark:text-rose-400 block mt-0.5 font-mono">
-              {formatCurrency(totalDebtsPayable)}
+            <span dir="ltr" className="text-base font-black text-rose-600 dark:text-rose-400 inline-block mt-0.5 font-mono tabular-nums">
+              {formatNativeCurrency(totalDebtsPayable, 'EGP')}
             </span>
           </Card>
 
           {/* 8. Total Debts Receivable */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
             <span className="text-[10px] text-zinc-500 font-bold block">8. إجمالي الديون لنا</span>
-            <span className="text-base font-black text-teal-600 dark:text-teal-400 block mt-0.5 font-mono">
-              {formatCurrency(totalDebtsReceivable)}
+            <span dir="ltr" className="text-base font-black text-teal-600 dark:text-teal-400 inline-block mt-0.5 font-mono tabular-nums">
+              {formatNativeCurrency(totalDebtsReceivable, 'EGP')}
             </span>
           </Card>
 
-          {/* 9. Total Expenses */}
+          {/* 9. Total Expenses this month */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
-            <span className="text-[10px] text-zinc-500 font-bold block">9. إجمالي المصروفات</span>
-            <span className="text-base font-black text-rose-600 dark:text-rose-400 block mt-0.5 font-mono">
-              {formatCurrency(totalMonthlyExpenses)}
+            <span className="text-[10px] text-zinc-500 font-bold block">9. مصروفات الشهر (المصروفات)</span>
+            <span dir="ltr" className="text-base font-black text-rose-600 dark:text-rose-400 inline-block mt-0.5 font-mono tabular-nums">
+              {formatNativeCurrency(totalMonthlyExpenses, 'EGP')}
             </span>
+            <span className="text-[9px] text-zinc-400 block">منفصل عن النقد الخارج بالخزنة</span>
           </Card>
 
           {/* 10. Total Salaries */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
             <span className="text-[10px] text-zinc-500 font-bold block">10. إجمالي الرواتب</span>
-            <span className="text-base font-black text-indigo-600 dark:text-indigo-400 block mt-0.5 font-mono">
-              {formatCurrency(totalSalaries)}
+            <span dir="ltr" className="text-base font-black text-indigo-600 dark:text-indigo-400 inline-block mt-0.5 font-mono tabular-nums">
+              {formatNativeCurrency(totalSalaries, 'EGP')}
             </span>
           </Card>
 
           {/* 11. Total Advances */}
           <Card className="p-3 bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80">
             <span className="text-[10px] text-zinc-500 font-bold block">11. إجمالي السلف</span>
-            <span className="text-base font-black text-amber-600 dark:text-amber-400 block mt-0.5 font-mono">
-              {formatCurrency(totalAdvances)}
+            <span dir="ltr" className="text-base font-black text-amber-600 dark:text-amber-400 inline-block mt-0.5 font-mono tabular-nums">
+              {formatNativeCurrency(totalAdvances, 'EGP')}
             </span>
           </Card>
 

@@ -4,7 +4,10 @@ import { calculateTicketFinancials } from '../services/financial/financialEngine
 import { exportCloudBackup, normalizeBackup, runCloudMaintenance } from '../services/maintenanceService';
 import { remainingTicketProfits } from '../services/profitFunding';
 import { ticketContribution as ticketContributionForShift, contributionTransactions, isActualWalletMovement, isEligibleTicket, money, retainedTicketRatio, unifiedWalletDelta } from '../services/systemWalletProjection';
-import { getDaysInMonth, calculateDailyRate, isStoreWalletTxPositive } from '../utils/formatters';
+import { getDaysInMonth, calculateDailyRate, isStoreWalletTxPositive, getDocumentedExchangeRate, getDocumentedExchangeRateInfo } from '../utils/formatters';
+import { getCairoPresetDateRange, isIsoInCairoRange } from '../utils/cairoTime';
+import { buildUnifiedTreasuryCards, type UnifiedTreasuryCardData } from '../services/financial/treasurySummary';
+import { runIndependentFinancialAudit, type FinancialAuditReport, type RunIndependentAuditOptions } from '../services/financial/financialAuditEngine';
 import { supabaseStorage } from './supabaseStorage';
 import {
   initialCustomers,
@@ -321,6 +324,17 @@ class LocalDatabase {
   private inFlightRefunds = new Set<string>();
   private inFlightFrauds = new Set<string>();
   private inFlightTransfers = new Set<string>();
+  private lastFinancialAudit: FinancialAuditReport | null = null;
+  private liveAuditSuppressDepth = 0;
+
+  private triggerSaveAudit(): void {
+    if (this.liveAuditSuppressDepth > 0) return;
+    try {
+      this.runLiveFinancialAudit({ trigger: 'save', publish: true });
+    } catch {
+      // Read-only audit must never abort a persisted transaction
+    }
+  }
 
   private getItem<T>(key: string, defaultValue: T): T {
     try {
@@ -2413,6 +2427,7 @@ class LocalDatabase {
       window.dispatchEvent(new CustomEvent('unified_wallets_updated'));
     }
 
+    this.triggerSaveAudit();
     return { success: true, adjustments, updatedTicket };
   }
 
@@ -4435,6 +4450,50 @@ class LocalDatabase {
     return this.getMainVaultSummary().balanceEGP;
   }
 
+  private safeTxUSDDelta(tx: SafeTransaction): number | null {
+    if (tx.type === 'exchange') {
+      const usdAmt =
+        typeof tx.usdAmount === 'number' && Number.isFinite(tx.usdAmount)
+          ? Math.abs(tx.usdAmount)
+          : typeof tx.usdExchangeRate === 'number' && tx.usdExchangeRate > 0 && Number.isFinite(tx.amount)
+          ? Math.abs(tx.amount) / tx.usdExchangeRate
+          : null;
+      if (usdAmt === null) return null;
+      return tx.exchangeType === 'buy_usd' ? usdAmt : -usdAmt;
+    }
+    if ((tx.currency || 'EGP').toUpperCase() !== 'USD') return 0;
+    const rawUsd =
+      typeof tx.usdAmount === 'number' && Number.isFinite(tx.usdAmount)
+        ? Math.abs(tx.usdAmount)
+        : typeof tx.usdExchangeRate === 'number' && tx.usdExchangeRate > 0 && Number.isFinite(tx.amount)
+        ? Math.abs(tx.amount) / tx.usdExchangeRate
+        : Number.isFinite(Number(tx.amount))
+        ? Math.abs(Number(tx.amount))
+        : null;
+    if (rawUsd === null) return null;
+    if (tx.type === 'cash_in') return rawUsd;
+    if (tx.type === 'cash_out') return -rawUsd;
+    if (tx.type === 'settlement') return Number(tx.amount || 0) >= 0 ? rawUsd : -rawUsd;
+    return 0;
+  }
+
+  private safeTxEGPDelta(tx: SafeTransaction): number {
+    if (tx.type === 'exchange') {
+      const egpAmt =
+        typeof tx.egpAmount === 'number' && Number.isFinite(tx.egpAmount)
+          ? Math.abs(tx.egpAmount)
+          : typeof tx.usdAmount === 'number' && typeof tx.usdExchangeRate === 'number' && tx.usdExchangeRate > 0
+          ? Math.abs(tx.usdAmount * tx.usdExchangeRate)
+          : Math.abs(Number(tx.amount || 0));
+      return tx.exchangeType === 'sell_usd' ? egpAmt : -egpAmt;
+    }
+    if ((tx.currency || 'EGP').toUpperCase() === 'USD') return 0;
+    if (tx.type === 'cash_in') return Math.abs(Number(tx.amount || 0));
+    if (tx.type === 'cash_out') return -Math.abs(Number(tx.amount || 0));
+    if (tx.type === 'settlement') return Number(tx.amount || 0);
+    return 0;
+  }
+
   public getMainVaultSummary() {
     const txs = this.getSafeTransactions();
     let balanceEGP = this.getSettings().vaultInitialBalance || 0;
@@ -4449,8 +4508,8 @@ class LocalDatabase {
     const chronological = [...txs].reverse();
     for (const tx of chronological) {
       if (tx.type === 'exchange') {
-        const uAmt = tx.usdAmount || (tx.usdExchangeRate ? tx.amount / tx.usdExchangeRate : 0);
-        const egpAmt = tx.egpAmount || tx.amount;
+        const uAmt = Math.abs(this.safeTxUSDDelta(tx) ?? 0);
+        const egpAmt = Math.abs(this.safeTxEGPDelta(tx));
         const uRate = tx.usdExchangeRate || (uAmt > 0 ? egpAmt / uAmt : 50);
 
         if (tx.exchangeType === 'buy_usd') {
@@ -4459,42 +4518,36 @@ class LocalDatabase {
           totalUsdPurchased += uAmt;
           totalUsdCostEGP += egpAmt;
         } else if (tx.exchangeType === 'sell_usd') {
-          balanceUSD = Math.max(0, balanceUSD - uAmt);
+          balanceUSD -= uAmt;
           balanceEGP += egpAmt;
           const currentAvg = totalUsdPurchased > 0 ? totalUsdCostEGP / totalUsdPurchased : uRate;
           totalUsdPurchased = Math.max(0, totalUsdPurchased - uAmt);
           totalUsdCostEGP = Math.max(0, totalUsdCostEGP - (uAmt * currentAvg));
         }
       } else if (tx.currency === 'USD') {
-        const uAmt = tx.usdAmount ?? (tx.usdExchangeRate ? tx.amount / tx.usdExchangeRate : tx.amount);
-        const uRate = tx.usdExchangeRate || 50;
+        const uDelta = this.safeTxUSDDelta(tx) ?? 0;
+        const uAmt = Math.abs(uDelta);
+        const uRate = tx.usdExchangeRate || 0;
         const isInternalUSD = tx.category === 'capital' || tx.category === 'shift_distribution' || tx.category === 'treasury_transfer' || tx.category === 'shift_settlement' || tx.category === 'wallet_transfer' || tx.category === 'currency_exchange';
-        if (tx.type === 'cash_in') {
-          balanceUSD += uAmt;
+        balanceUSD += uDelta;
+        if (uDelta > 0) {
           totalUsdPurchased += uAmt;
-          totalUsdCostEGP += uAmt * uRate;
-          if (!isInternalUSD) {
-            totalRevenueEGP += uAmt * uRate;
+          if (uRate > 0) {
+            totalUsdCostEGP += uAmt * uRate;
+            if (!isInternalUSD) totalRevenueEGP += uAmt * uRate;
           }
-        } else if (tx.type === 'cash_out') {
-          balanceUSD = Math.max(0, balanceUSD - uAmt);
-          if (!isInternalUSD) {
-            totalExpensesEGP += uAmt * uRate;
-          }
+        } else if (uDelta < 0) {
+          if (uRate > 0 && !isInternalUSD) totalExpensesEGP += uAmt * uRate;
         }
       } else {
         // EGP
         const isInternalEGP = tx.category === 'capital' || tx.category === 'shift_distribution' || tx.category === 'treasury_transfer' || tx.category === 'shift_settlement' || tx.category === 'wallet_transfer' || tx.category === 'currency_exchange';
-        if (tx.type === 'cash_in' || (tx.type === 'settlement' && tx.amount >= 0)) {
-          balanceEGP += tx.amount;
-          if (!isInternalEGP) {
-            totalRevenueEGP += tx.amount;
-          }
-        } else if (tx.type === 'cash_out' || (tx.type === 'settlement' && tx.amount < 0)) {
-          balanceEGP -= Math.abs(tx.amount);
-          if (!isInternalEGP) {
-            totalExpensesEGP += Math.abs(tx.amount);
-          }
+        const egpDelta = this.safeTxEGPDelta(tx);
+        balanceEGP += egpDelta;
+        if (egpDelta > 0) {
+          if (!isInternalEGP) totalRevenueEGP += egpDelta;
+        } else if (egpDelta < 0) {
+          if (!isInternalEGP) totalExpensesEGP += Math.abs(egpDelta);
         }
       }
     }
@@ -4616,6 +4669,7 @@ class LocalDatabase {
     }
 
     eventBus.publish(SYSTEM_EVENTS.VAULT_UPDATED, newTx);
+    this.triggerSaveAudit();
     return newTx;
   }
 
@@ -4751,6 +4805,7 @@ class LocalDatabase {
     }
 
     eventBus.publish(SYSTEM_EVENTS.VAULT_UPDATED, newTx);
+    this.triggerSaveAudit();
     return newTx;
   }
 
@@ -4763,6 +4818,7 @@ class LocalDatabase {
     const list = this.getDailyClosures();
     list.unshift(report);
     this.setItem(STORAGE_KEYS.DAILY_CLOSURES, list);
+    this.triggerSaveAudit();
     if (user) {
       try {
         this.addAuditLog(
@@ -4801,22 +4857,27 @@ class LocalDatabase {
     this.setItem(STORAGE_KEYS.EXPENSES, all);
 
     if (expense.paidFromVault) {
-      this.addSafeTransaction(
-        'cash_out',
-        expense.amount,
-        'expense',
-        `دفع مصروف: ${expense.title} (${expense.paymentMethod || 'نقدية'})`,
-        performedBy,
-        newExpense.id,
-        {
-          currency: expense.currency || 'EGP',
-          usdAmount: expense.currency === 'USD' ? expense.amount : undefined,
-          usdExchangeRate: expense.usdExchangeRate,
-          notes: expense.notes,
-          vaultId: expense.vaultId || 'main_vault',
-          user
-        }
-      );
+      this.liveAuditSuppressDepth += 1;
+      try {
+        this.addSafeTransaction(
+          'cash_out',
+          expense.amount,
+          'expense',
+          `دفع مصروف: ${expense.title} (${expense.paymentMethod || 'نقدية'})`,
+          performedBy,
+          newExpense.id,
+          {
+            currency: expense.currency || 'EGP',
+            usdAmount: expense.currency === 'USD' ? expense.amount : undefined,
+            usdExchangeRate: expense.usdExchangeRate,
+            notes: expense.notes,
+            vaultId: expense.vaultId || 'main_vault',
+            user
+          }
+        );
+      } finally {
+        this.liveAuditSuppressDepth -= 1;
+      }
     }
 
     const userObj = user || { id: 'usr_' + performedBy, name: performedBy, role: 'staff', department: 'المالية' };
@@ -4833,6 +4894,7 @@ class LocalDatabase {
     } catch (e) {}
 
     eventBus.publish(SYSTEM_EVENTS.EXPENSE_ADDED, newExpense);
+    this.triggerSaveAudit();
     return newExpense;
   }
 
@@ -8205,58 +8267,21 @@ class LocalDatabase {
     this.setItem(STORAGE_KEYS.MERCHANT_FILES, filtered);
   }
 
-  // Universal Date Filter Matcher
+  // Universal Date Filter Matcher (strictly Africa/Cairo timezone)
   public isDateMatchingFilter(
     dateStr?: string,
     preset: UnifiedFinanceDatePreset = 'all',
     customStart?: string,
     customEnd?: string
   ): boolean {
-    if (!dateStr || preset === 'all') return true;
-    const itemTime = new Date(dateStr).getTime();
-    if (isNaN(itemTime)) return true;
-
-    const now = new Date();
-    if (preset === 'today') {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime();
-      return itemTime >= start && itemTime <= end;
-    }
-    if (preset === 'yesterday') {
-      const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      const start = new Date(yest.getFullYear(), yest.getMonth(), yest.getDate()).getTime();
-      const end = new Date(yest.getFullYear(), yest.getMonth(), yest.getDate(), 23, 59, 59, 999).getTime();
-      return itemTime >= start && itemTime <= end;
-    }
-    if (preset === 'this_week') {
-      const day = now.getDay();
-      const dayDiff = (day + 1) % 7; // Starts on Saturday
-      const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayDiff);
-      const start = new Date(startOfWeek.getFullYear(), startOfWeek.getMonth(), startOfWeek.getDate()).getTime();
-      return itemTime >= start;
-    }
-    if (preset === 'this_month') {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-      return itemTime >= start;
-    }
-    if (preset === 'this_year') {
-      const start = new Date(now.getFullYear(), 0, 1).getTime();
-      return itemTime >= start;
-    }
+    if (preset === 'all') return true;
     if (preset === 'custom') {
-      if (customStart && customEnd) {
-        const start = new Date(customStart).setHours(0, 0, 0, 0);
-        const end = new Date(customEnd).setHours(23, 59, 59, 999);
-        return itemTime >= start && itemTime <= end;
-      } else if (customStart) {
-        const start = new Date(customStart).setHours(0, 0, 0, 0);
-        return itemTime >= start;
-      } else if (customEnd) {
-        const end = new Date(customEnd).setHours(23, 59, 59, 999);
-        return itemTime <= end;
-      }
+      if (!customStart && !customEnd) return true;
+      return isIsoInCairoRange(dateStr, customStart || undefined, customEnd || undefined);
     }
-    return true;
+    const range = getCairoPresetDateRange(preset);
+    if (!range.from && !range.to) return true;
+    return isIsoInCairoRange(dateStr, range.from || undefined, range.to || undefined);
   }
 
   // =============================================================
@@ -8267,6 +8292,7 @@ class LocalDatabase {
     const customStart = filter?.customStartDate;
     const customEnd = filter?.customEndDate;
     const dept = filter?.department || 'all';
+    const currencyFilter = filter?.currency && filter.currency !== 'all' ? filter.currency : undefined;
     const game = filter?.gameName && filter.gameName !== 'all' ? filter.gameName : undefined;
     const plan = filter?.planId && filter.planId !== 'all' ? filter.planId : undefined;
     const person = (filter?.personQuery || '').trim().toLowerCase();
@@ -8281,10 +8307,11 @@ class LocalDatabase {
     const deals = this.getMiddlemanDeals(true);
     const accounts = this.getMiddlemanAccounts();
     const subscriptions = this.getSubscriptions();
-    const subPayments = this.getSubscriptionPayments();
     const safeTxs = this.getSafeTransactions();
     const storeWallets = this.getStoreWallets();
     const storeWalletTxs = this.getStoreWalletTransactions();
+    const unifiedLedger = this.getItem<UnifiedWalletTransaction[]>(STORAGE_KEYS.CASHBACK, initialUnifiedWalletTransactions);
+    const dealerUnifiedLedger = this.getItem<UnifiedWalletTransaction[]>(STORAGE_KEYS.DEALER_TRANSACTIONS, []);
 
     const matchesPerson = (name?: string, phone?: string, id?: string, code?: string) => {
       if (!person) return true;
@@ -8301,11 +8328,48 @@ class LocalDatabase {
       return empId === employee || (empName && empName.toLowerCase().includes(employee.toLowerCase()));
     };
 
+    const matchesCurrency = (cur?: string) => {
+      if (!currencyFilter) return true;
+      return (cur || 'EGP').toUpperCase() === currencyFilter;
+    };
+
+    const computeTicketSaleValue = (t: CustomerTicket) => {
+      if (t.totalProductsAmount !== undefined && t.totalProductsAmount !== null && Number.isFinite(Number(t.totalProductsAmount))) {
+        return money(Math.max(0, Number(t.totalProductsAmount) - Number(t.couponDiscountAmount || 0)));
+      }
+      if (t.requiredAmount !== undefined && t.requiredAmount !== null && Number.isFinite(Number(t.requiredAmount))) {
+        return money(
+          Math.max(
+            0,
+            Number(t.requiredAmount) +
+              Number(t.cashbackUsed || 0) +
+              Number(t.referralBalanceUsed || 0) +
+              Number(t.accountBalanceUsed || 0)
+          )
+        );
+      }
+      return money(Number(t.receivedAmount ?? 0));
+    };
+
+    const computeTicketCashCollected = (t: CustomerTicket) => {
+      if (t.receivedAmount !== undefined && t.receivedAmount !== null && Number.isFinite(Number(t.receivedAmount))) {
+        return money(Number(t.receivedAmount));
+      }
+      return 0;
+    };
+
+    let missingCostCount = 0;
+    let missingProfitCount = 0;
+    let customerIncompleteCount = 0;
+    let dealerIncompleteCount = 0;
+    let subsIncompleteCount = 0;
+
     // 1. CUSTOMERS & DIRECT TOP-UP TICKETS
     const filteredTickets = tickets.filter(t => {
+      if (!matchesCurrency('EGP')) return false;
       if (!this.isDateMatchingFilter(t.createdAt, preset, customStart, customEnd)) return false;
       if (game && t.gameName !== game) return false;
-      if (!matchesPerson(t.customerName, t.customerPhone, t.customerId)) return false;
+      if (!matchesPerson(t.customerName, t.customerPhone, t.customerId, t.ticketNumber)) return false;
       if (!matchesEmployee(t.assignedTo, t.assignedTo)) return false;
       if (txType === 'refund' && t.status !== 'refunded') return false;
       if (txType === 'sale' && t.status !== 'completed') return false;
@@ -8316,35 +8380,81 @@ class LocalDatabase {
     const refundedTickets = filteredTickets.filter(t => t.status === 'refunded');
 
     let customerRevenue = 0;
+    let customerCashCollected = 0;
     let customerProfit = 0;
     let customerCost = 0;
     let customerTxCount = 0;
+    let customerFixedOps = 0;
 
     if (dept === 'all' || dept === 'customers') {
       completedTickets.forEach(t => {
-        const amt = t.receivedAmount || t.requiredAmount || t.totalProductsAmount || 0;
-        customerRevenue += amt;
-        const p = t.netProfit !== undefined ? t.netProfit : Math.round(amt * 0.18);
-        const c = t.costPrice !== undefined ? t.costPrice : Math.max(0, amt - p);
-        customerProfit += p;
-        customerCost += c;
+        customerRevenue = money(customerRevenue + computeTicketSaleValue(t));
+        customerCashCollected = money(customerCashCollected + computeTicketCashCollected(t));
+        const rawCost = t.totalCostAmount !== undefined && t.totalCostAmount !== null
+          ? t.totalCostAmount
+          : t.costPrice;
+        const rawProfit = t.netProfit !== undefined && t.netProfit !== null
+          ? t.netProfit
+          : t.totalProfitMargin;
+        const hasCost = typeof rawCost === 'number' && Number.isFinite(rawCost);
+        const hasProfit = typeof rawProfit === 'number' && Number.isFinite(rawProfit);
+        if (hasCost) {
+          customerCost = money(customerCost + rawCost);
+        } else {
+          missingCostCount += 1;
+        }
+        if (hasProfit) {
+          customerProfit = money(customerProfit + rawProfit);
+        } else {
+          missingProfitCount += 1;
+        }
+        if (!hasCost || !hasProfit) customerIncompleteCount += 1;
+        customerFixedOps = money(customerFixedOps + Number(t.fixedCostAmount ?? t.pricingSnapshot?.fixedCostEGP ?? 0));
       });
       customerTxCount = completedTickets.length;
     }
 
     const customerRefunds = (dept === 'all' || dept === 'customers')
-      ? refundedTickets.reduce((acc, t) => acc + (t.refundDetails?.amount || t.receivedAmount || t.requiredAmount || 0), 0)
+      ? money(refundedTickets.reduce((acc, t) => acc + Number(t.refundDetails?.amount ?? t.receivedAmount ?? t.requiredAmount ?? 0), 0))
       : 0;
+    // Commercial discounts ONLY (credit redemptions are tracked separately, not discounts)
     const customerDiscounts = (dept === 'all' || dept === 'customers')
-      ? completedTickets.reduce((acc, t) => acc + (t.couponDiscountAmount || 0) + (t.cashbackUsed || 0) + (t.referralBalanceUsed || 0) + (t.accountBalanceUsed || 0), 0)
+      ? money(completedTickets.reduce((acc, t) => acc + Number(t.couponDiscountAmount || 0), 0))
+      : 0;
+    const customerBalanceRedemptions = (dept === 'all' || dept === 'customers')
+      ? money(completedTickets.reduce((acc, t) => acc + Number(t.cashbackUsed || 0) + Number(t.referralBalanceUsed || 0) + Number(t.accountBalanceUsed || 0), 0))
       : 0;
     const customerCashback = (dept === 'all' || dept === 'customers')
-      ? completedTickets.reduce((acc, t) => acc + (t.cashbackEarned || 0), 0)
+      ? money(completedTickets.reduce((acc, t) => acc + Number(t.cashbackEarned || 0), 0))
       : 0;
+
+    // Period & department-scoped customer referrals (NO lifetime getReferrals() leak)
+    let customerReferrals = 0;
+    if (dept === 'all' || dept === 'customers') {
+      const completedIds = new Set(completedTickets.map(t => t.id));
+      const completedNums = new Set(completedTickets.map(t => t.ticketNumber).filter(Boolean));
+      const allCustomerTicketIds = new Set(tickets.map(t => t.id));
+      const allCustomerTicketNums = new Set(tickets.map(t => t.ticketNumber).filter(Boolean));
+      customerReferrals = money(completedTickets.reduce((acc, t) => acc + Number(t.referralCommissionEarned || 0), 0));
+      for (const tx of unifiedLedger) {
+        if (tx.fraudExcluded || tx.walletType !== 'referral' || !['commission', 'earned'].includes(tx.type)) continue;
+        if (!matchesCurrency('EGP')) continue;
+        if (!this.isDateMatchingFilter(tx.createdAt, preset, customStart, customEnd)) continue;
+        // Skip ticket-linked entries already covered by tickets collection
+        if (tx.ticketId && (completedIds.has(tx.ticketId) || allCustomerTicketIds.has(tx.ticketId))) continue;
+        if (!tx.ticketId && tx.orderNumber && (completedNums.has(tx.orderNumber) || allCustomerTicketNums.has(tx.orderNumber))) continue;
+        if (person) {
+          const cust = customers.find(c => c.id === tx.customerId);
+          if (!matchesPerson(cust?.name, cust?.phone, tx.customerId, cust?.code)) continue;
+        }
+        customerReferrals = money(customerReferrals + Math.abs(Number(tx.amount || 0)));
+      }
+    }
 
     // 2. DEALERS & WHOLESALE MERCHANTS (Dealer Tickets & Invoices)
     const dealerTickets = this.getDealerTickets();
     const filteredDealerTickets = dealerTickets.filter(t => {
+      if (!matchesCurrency('EGP')) return false;
       if (!this.isDateMatchingFilter(t.createdAt, preset, customStart, customEnd)) return false;
       if (game && t.gameName !== game) return false;
       if (!matchesPerson(t.customerName, t.customerPhone, t.customerId, t.ticketNumber)) return false;
@@ -8359,6 +8469,7 @@ class LocalDatabase {
 
     const merchantInvoices = this.getItem<MerchantInvoice[]>(STORAGE_KEYS.MERCHANT_INVOICES, initialMerchantInvoicesSeed).filter(inv => {
       if (inv.isArchived) return false;
+      if (!matchesCurrency('EGP')) return false;
       if (!this.isDateMatchingFilter(inv.createdAt || inv.issueDate, preset, customStart, customEnd)) return false;
       if (!matchesPerson(inv.merchantName, undefined, inv.merchantId, inv.invoiceNumber)) return false;
       if (!matchesEmployee(undefined, inv.createdBy)) return false;
@@ -8371,52 +8482,103 @@ class LocalDatabase {
     const dealerPurchaseInvoices = merchantInvoices.filter(i => i.type === 'purchase');
 
     let dealerRevenue = 0;
+    let dealerCashCollected = 0;
     let dealerCost = 0;
     let dealerProfit = 0;
     let dealerTxCount = 0;
+    let dealerFixedOps = 0;
 
     if (dept === 'all' || dept === 'dealers') {
       completedDealerTickets.forEach(t => {
-        const amt = t.receivedAmount || t.requiredAmount || t.totalProductsAmount || 0;
-        dealerRevenue += amt;
-        const p = t.netProfit !== undefined ? t.netProfit : Math.round(amt * 0.15);
-        const c = t.costPrice !== undefined ? t.costPrice : Math.max(0, amt - p);
-        dealerProfit += p;
-        dealerCost += c;
+        dealerRevenue = money(dealerRevenue + computeTicketSaleValue(t));
+        dealerCashCollected = money(dealerCashCollected + computeTicketCashCollected(t));
+        const rawCost = t.totalCostAmount !== undefined && t.totalCostAmount !== null
+          ? t.totalCostAmount
+          : t.costPrice;
+        const rawProfit = t.netProfit !== undefined && t.netProfit !== null
+          ? t.netProfit
+          : t.totalProfitMargin;
+        const hasCost = typeof rawCost === 'number' && Number.isFinite(rawCost);
+        const hasProfit = typeof rawProfit === 'number' && Number.isFinite(rawProfit);
+        if (hasCost) {
+          dealerCost = money(dealerCost + rawCost);
+        } else {
+          missingCostCount += 1;
+        }
+        if (hasProfit) {
+          dealerProfit = money(dealerProfit + rawProfit);
+        } else {
+          missingProfitCount += 1;
+        }
+        if (!hasCost || !hasProfit) dealerIncompleteCount += 1;
+        dealerFixedOps = money(dealerFixedOps + Number(t.fixedCostAmount ?? t.pricingSnapshot?.fixedCostEGP ?? 0));
       });
       dealerTxCount += completedDealerTickets.length;
 
       if (dealerSaleInvoices.length > 0 || dealerPurchaseInvoices.length > 0) {
-        const invRev = dealerSaleInvoices.reduce((acc, i) => acc + i.totalAmount, 0);
-        const explicitPurchases = dealerPurchaseInvoices.reduce((acc, i) => acc + i.totalAmount, 0);
-        const invProfit = Math.round(invRev * 0.15);
-        const invCost = explicitPurchases > 0 ? explicitPurchases : Math.max(0, invRev - invProfit);
-        dealerRevenue += invRev;
-        dealerProfit += invProfit;
-        dealerCost += invCost;
+        const invRev = money(dealerSaleInvoices.reduce((acc, i) => acc + Number(i.totalAmount || 0), 0));
+        const invPaid = money(dealerSaleInvoices.reduce((acc, i) => acc + Number(i.paidAmount ?? 0), 0));
+        const explicitPurchases = money(dealerPurchaseInvoices.reduce((acc, i) => acc + Number(i.totalAmount || 0), 0));
+        dealerRevenue = money(dealerRevenue + invRev);
+        dealerCashCollected = money(dealerCashCollected + invPaid);
+
+        if (explicitPurchases > 0) {
+          dealerCost = money(dealerCost + explicitPurchases);
+        }
+        for (const inv of dealerSaleInvoices) {
+          const rawInvCost = (inv as any).costAmount;
+          const rawInvProfit = (inv as any).netProfit;
+          const hasInvCost = typeof rawInvCost === 'number' && Number.isFinite(rawInvCost);
+          const hasInvProfit = typeof rawInvProfit === 'number' && Number.isFinite(rawInvProfit);
+          if (hasInvCost && explicitPurchases === 0) {
+            dealerCost = money(dealerCost + rawInvCost);
+          } else if (!hasInvCost && explicitPurchases === 0) {
+            missingCostCount += 1;
+          }
+          if (hasInvProfit) {
+            dealerProfit = money(dealerProfit + rawInvProfit);
+          } else {
+            missingProfitCount += 1;
+          }
+          if ((!hasInvCost && explicitPurchases === 0) || !hasInvProfit) {
+            dealerIncompleteCount += 1;
+          }
+        }
         dealerTxCount += dealerSaleInvoices.length;
-      } else if (completedDealerTickets.length === 0 && preset === 'all' && !game && !person && !employee) {
-        const merchRev = merchants.reduce((acc, m) => acc + (m.totalSales || 0), 0);
-        const merchProfit = Math.round(merchRev * 0.15);
-        dealerRevenue += merchRev;
-        dealerProfit += merchProfit;
-        dealerCost += Math.max(0, merchRev - merchProfit);
-        dealerTxCount += merchants.length;
       }
     }
 
     const dealerRefunds = (dept === 'all' || dept === 'dealers')
-      ? refundedDealerTickets.reduce((acc, t) => acc + (t.refundDetails?.amount || t.receivedAmount || t.requiredAmount || 0), 0)
+      ? money(refundedDealerTickets.reduce((acc, t) => acc + Number(t.refundDetails?.amount ?? t.receivedAmount ?? t.requiredAmount ?? 0), 0))
       : 0;
     const dealerDiscounts = (dept === 'all' || dept === 'dealers')
-      ? completedDealerTickets.reduce((acc, t) => acc + (t.couponDiscountAmount || 0) + (t.cashbackUsed || 0) + (t.referralBalanceUsed || 0) + (t.accountBalanceUsed || 0), 0)
+      ? money(completedDealerTickets.reduce((acc, t) => acc + Number(t.couponDiscountAmount || 0), 0) +
+        dealerSaleInvoices.reduce((acc, i) => acc + Number(i.discountAmount || 0), 0))
+      : 0;
+    const dealerBalanceRedemptions = (dept === 'all' || dept === 'dealers')
+      ? money(completedDealerTickets.reduce((acc, t) => acc + Number(t.cashbackUsed || 0) + Number(t.referralBalanceUsed || 0) + Number(t.accountBalanceUsed || 0), 0))
       : 0;
     const dealerCashback = (dept === 'all' || dept === 'dealers')
-      ? completedDealerTickets.reduce((acc, t) => acc + (t.cashbackEarned || 0), 0)
+      ? money(completedDealerTickets.reduce((acc, t) => acc + Number(t.cashbackEarned || 0), 0))
       : 0;
+
+    let dealerReferrals = 0;
+    if (dept === 'all' || dept === 'dealers') {
+      const completedDIds = new Set(completedDealerTickets.map(t => t.id));
+      const allDIds = new Set(dealerTickets.map(t => t.id));
+      dealerReferrals = money(completedDealerTickets.reduce((acc, t) => acc + Number(t.referralCommissionEarned || 0), 0));
+      for (const tx of dealerUnifiedLedger) {
+        if (tx.fraudExcluded || tx.walletType !== 'referral' || !['commission', 'earned'].includes(tx.type)) continue;
+        if (!matchesCurrency('EGP')) continue;
+        if (!this.isDateMatchingFilter(tx.createdAt, preset, customStart, customEnd)) continue;
+        if (tx.ticketId && (completedDIds.has(tx.ticketId) || allDIds.has(tx.ticketId))) continue;
+        dealerReferrals = money(dealerReferrals + Math.abs(Number(tx.amount || 0)));
+      }
+    }
 
     // 3. MIDDLEMAN & ESCROW DEALS + ACCOUNTS STORE
     const filteredDeals = deals.filter(d => {
+      if (!matchesCurrency((d.currency as string) || 'EGP')) return false;
       if (!this.isDateMatchingFilter(d.createdAt, preset, customStart, customEnd)) return false;
       if (game && d.gameName !== game) return false;
       if (!matchesPerson(`${d.sellerName} ${d.buyerName} ${d.title}`, `${d.sellerPhone} ${d.buyerPhone}`, d.id, d.dealNumber)) return false;
@@ -8425,14 +8587,14 @@ class LocalDatabase {
     });
 
     const completedDeals = filteredDeals.filter(d => d.status === 'completed');
-    const dealsVolume = completedDeals.reduce((acc, d) => acc + (d.dealAmountEGP || d.dealAmount || 0), 0);
-    const dealsCommission = completedDeals.reduce((acc, d) => acc + (d.netCompanyProfitEGP || d.companyCommissionAmountEGP || 0), 0);
-    const dealsExternalCommission = completedDeals.reduce(
-      (acc, d) => acc + (d.hasExternalMiddleman && d.externalMiddlemanCommissionAmountEGP ? d.externalMiddlemanCommissionAmountEGP : 0),
+    const dealsCommission = money(completedDeals.reduce((acc, d) => acc + Number(d.netCompanyProfitEGP ?? d.companyCommissionAmountEGP ?? 0), 0));
+    const dealsExternalCommission = money(completedDeals.reduce(
+      (acc, d) => acc + (d.hasExternalMiddleman && d.externalMiddlemanCommissionAmountEGP ? Number(d.externalMiddlemanCommissionAmountEGP) : 0),
       0
-    );
+    ));
 
     const filteredAccounts = accounts.filter(a => {
+      if (!matchesCurrency('EGP')) return false;
       const soldDate = a.saleRecord?.soldAt || a.lastSoldAt || a.updatedAt || a.createdAt;
       if (!this.isDateMatchingFilter(soldDate, preset, customStart, customEnd)) return false;
       if (game && a.gameName !== game) return false;
@@ -8442,15 +8604,16 @@ class LocalDatabase {
     });
 
     const soldAccounts = filteredAccounts.filter(a => a.status === 'sold' || (a.soldQuantity && a.soldQuantity > 0));
-    const accountsSalesRevenue = soldAccounts.reduce(
-      (acc, a) => acc + (a.saleRecord?.salePriceEGP || a.actualSalePriceEGP || a.expectedSellingPriceEGP || 0) * (a.soldQuantity || 1),
+    const accountsSalesRevenue = money(soldAccounts.reduce(
+      (acc, a) => acc + Number(a.saleRecord?.salePriceEGP || a.actualSalePriceEGP || a.expectedSellingPriceEGP || 0) * (a.soldQuantity || 1),
       0
-    );
-    const accountsCost = soldAccounts.reduce(
-      (acc, a) => acc + (a.saleRecord?.purchaseCostEGP || a.purchaseCostEGP || 0) * (a.soldQuantity || 1),
+    ));
+    const accountsCost = money(soldAccounts.reduce(
+      (acc, a) => acc + Number(a.saleRecord?.purchaseCostEGP || a.purchaseCostEGP || 0) * (a.soldQuantity || 1),
       0
-    );
-    const accountsProfit = Math.max(0, accountsSalesRevenue - accountsCost);
+    ));
+    // Preserve losses (no Math.max(0, ...) clamping)
+    const accountsProfit = money(accountsSalesRevenue - accountsCost);
 
     let middlemanRevenue = 0;
     let middlemanProfit = 0;
@@ -8458,14 +8621,15 @@ class LocalDatabase {
     let middlemanTxCount = 0;
 
     if (dept === 'all' || dept === 'middleman') {
-      middlemanRevenue = dealsCommission + accountsSalesRevenue;
-      middlemanProfit = dealsCommission + accountsProfit;
+      middlemanRevenue = money(dealsCommission + accountsSalesRevenue);
+      middlemanProfit = money(dealsCommission + accountsProfit);
       middlemanCost = accountsCost;
       middlemanTxCount = completedDeals.length + soldAccounts.length;
     }
 
     // 4. SUBSCRIPTIONS MODULE
     const filteredSubs = subscriptions.filter(s => {
+      if (!matchesCurrency((s.currency as string) || 'EGP')) return false;
       if (!this.isDateMatchingFilter(s.createdAt, preset, customStart, customEnd)) return false;
       if (plan && s.planId !== plan && s.planName !== plan) return false;
       if (!matchesPerson(s.customerName, s.customerPhone, s.customerId, s.subscriptionNumber)) return false;
@@ -8484,108 +8648,236 @@ class LocalDatabase {
 
     if (dept === 'all' || dept === 'subscriptions') {
       activeOrPaidSubs.forEach(s => {
-        const rev = s.finalPrice || 0;
-        const p = s.netProfit !== undefined ? s.netProfit : (s.costPrice !== undefined ? Math.max(0, rev - s.costPrice) : Math.round(rev * 0.25));
-        const c = s.costPrice !== undefined ? s.costPrice : Math.max(0, rev - p);
-        subsRevenue += rev;
-        subsProfit += p;
-        subsCost += c;
+        const rev = Number(s.finalPrice || 0);
+        const hasCost = s.costPrice !== undefined && s.costPrice !== null && Number.isFinite(Number(s.costPrice));
+        const hasExplicitProfit = s.netProfit !== undefined && s.netProfit !== null && Number.isFinite(Number(s.netProfit));
+        const computedProfit = hasExplicitProfit
+          ? Number(s.netProfit)
+          : hasCost
+          ? money(rev - Number(s.costPrice))
+          : null;
+
+        subsRevenue = money(subsRevenue + rev);
+        if (hasCost) {
+          subsCost = money(subsCost + Number(s.costPrice));
+        } else {
+          missingCostCount += 1;
+        }
+        if (computedProfit !== null) {
+          subsProfit = money(subsProfit + computedProfit);
+        } else {
+          missingProfitCount += 1;
+        }
+        if (!hasCost || computedProfit === null) {
+          subsIncompleteCount += 1;
+        }
       });
       subsTxCount = activeOrPaidSubs.length;
-      subsRefunds = refundedSubs.reduce((acc, s) => acc + (s.finalPrice || 0), 0);
+      subsRefunds = money(refundedSubs.reduce((acc, s) => acc + Number(s.finalPrice || 0), 0));
     }
 
     // 5. EXPENSES & DEBTS (TREASURY)
     const filteredExpenses = expenses.filter(e => {
       if (e.isArchived) return false;
+      if (!matchesCurrency(e.currency || 'EGP')) return false;
       if (!this.isDateMatchingFilter(e.date || e.createdAt, preset, customStart, customEnd)) return false;
       if (!matchesEmployee(undefined, e.approvedBy)) return false;
       if (person && !e.title.toLowerCase().includes(person)) return false;
       return true;
     });
-    const monthlyExpenses = (dept === 'all' || dept === 'treasury') ? filteredExpenses.reduce((acc, e) => acc + e.amount, 0) : 0;
+    const monthlyExpenses = (dept === 'all' || dept === 'treasury')
+      ? money(filteredExpenses.reduce((acc, e) => acc + Number(e.amount || 0), 0))
+      : 0;
 
-    const totalCashbackPaid = (dept === 'all' || dept === 'customers' || dept === 'dealers') ? (customerCashback + dealerCashback) : 0;
+    const totalCashbackPaid = (dept === 'all' || dept === 'customers' || dept === 'dealers')
+      ? money(
+          (dept === 'dealers' ? 0 : customerCashback) +
+          (dept === 'customers' ? 0 : dealerCashback)
+        )
+      : 0;
     const totalReferralCommissionPaid = (dept === 'all' || dept === 'customers' || dept === 'dealers')
-      ? this.getReferrals().reduce((acc, r) => acc + (r.totalCommissionFromReferral || 0), 0)
+      ? money(
+          (dept === 'dealers' ? 0 : customerReferrals) +
+          (dept === 'customers' ? 0 : dealerReferrals)
+        )
       : 0;
     const totalExternalCommissionPaid = (dept === 'all' || dept === 'middleman') ? dealsExternalCommission : 0;
-    const totalRefunds = customerRefunds + dealerRefunds + subsRefunds;
-    const totalDiscounts = customerDiscounts + dealerDiscounts;
+    const ticketOperatingAllocations = money(
+      (dept === 'all' || dept === 'customers' ? customerFixedOps : 0) +
+      (dept === 'all' || dept === 'dealers' ? dealerFixedOps : 0)
+    );
+    const totalRefunds = money(customerRefunds + dealerRefunds + subsRefunds);
+    const totalDiscounts = money(
+      (dept === 'all' || dept === 'customers' ? customerDiscounts : 0) +
+      (dept === 'all' || dept === 'dealers' ? dealerDiscounts : 0)
+    );
 
-    // Vault & Total Debts
+    // Vault & Liquidity Scope Separation
     const vaultBalance = this.getVaultBalance();
-    const totalWalletsBalance = storeWallets.filter(w => !w.isSystemWallet && ['operating','treasury'].includes(w.type) && w.currency==='EGP').reduce((acc, w) => acc + (w.balance || 0), 0);
-    const totalDebtsReceivable =
-      debts.filter(d => d.debtType === 'receivable' && !d.isArchived).reduce((acc, d) => acc + d.remainingAmount, 0) +
-      merchants.filter(m => m.balance > 0).reduce((acc, m) => acc + m.balance, 0);
-    const totalDebtsPayable =
-      debts.filter(d => d.debtType === 'payable' && !d.isArchived).reduce((acc, d) => acc + d.remainingAmount, 0) +
-      merchants.filter(m => m.balance < 0).reduce((acc, m) => acc + Math.abs(m.balance), 0);
+    const mainVaultBalanceEGP = vaultBalance;
+    const treasuriesBalanceEGP = money(
+      storeWallets
+        .filter(w => !w.isSystemWallet && w.type === 'treasury' && (w.currency || 'EGP') === 'EGP')
+        .reduce((acc, w) => acc + Number(w.balance || 0), 0)
+    );
+    const operatingWalletsBalanceEGP = money(
+      storeWallets
+        .filter(w => !w.isSystemWallet && w.type === 'operating' && (w.currency || 'EGP') === 'EGP')
+        .reduce((acc, w) => acc + Number(w.balance || 0), 0)
+    );
+    const totalWalletsBalance = money(treasuriesBalanceEGP + operatingWalletsBalanceEGP);
+    const combinedLiquidityEGP = money(mainVaultBalanceEGP + totalWalletsBalance);
+
+    const totalDebtsReceivable = money(
+      debts.filter(d => d.debtType === 'receivable' && !d.isArchived).reduce((acc, d) => acc + Number(d.remainingAmount || 0), 0) +
+      merchants.filter(m => m.balance > 0).reduce((acc, m) => acc + Number(m.balance || 0), 0)
+    );
+    const totalDebtsPayable = money(
+      debts.filter(d => d.debtType === 'payable' && !d.isArchived).reduce((acc, d) => acc + Number(d.remainingAmount || 0), 0) +
+      merchants.filter(m => m.balance < 0).reduce((acc, m) => acc + Math.abs(Number(m.balance || 0)), 0)
+    );
 
     // Wallets & Bonds Liquidity
     const filteredWalletTxs = storeWalletTxs.filter(tx => {
+      if (tx.auditOnly) return false;
+      if (!matchesCurrency(tx.currency || 'EGP')) return false;
       if (!this.isDateMatchingFilter(tx.createdAt, preset, customStart, customEnd)) return false;
       if (person && !matchesPerson(tx.walletName, tx.senderPhoneNumber || tx.receivingPhoneNumber, tx.id, tx.referenceNumber)) return false;
       if (!matchesEmployee(tx.performedBy?.id, tx.performedBy?.name)) return false;
       return true;
     });
     const depositBonds = this.getDepositBondsFIFO().filter(b => {
+      if (!matchesCurrency('EGP')) return false;
       const bDate = b.date || b.createdAt;
       if (!this.isDateMatchingFilter(bDate, preset, customStart, customEnd)) return false;
       if (person && !matchesPerson(b.walletName, undefined, b.id, b.bondNumber)) return false;
       return true;
     });
 
-    const walletsDepositsVolume = filteredWalletTxs
-      .filter(tx => tx.type === 'deposit' || tx.type === 'transfer_in')
-      .reduce((acc, tx) => acc + (tx.amount || 0), 0) +
-      depositBonds.reduce((acc, b) => acc + (b.totalCostEGP || 0), 0);
+    const walletsDepositsVolume = money(
+      filteredWalletTxs
+        .filter(tx => tx.type === 'deposit' || tx.type === 'transfer_in')
+        .reduce((acc, tx) => acc + Number(tx.amount || 0), 0) +
+      depositBonds.reduce((acc, b) => acc + Number(b.totalCostEGP || 0), 0)
+    );
 
-    const walletsWithdrawalsVolume = filteredWalletTxs
-      .filter(tx => tx.type === 'withdrawal' || tx.type === 'transfer_out')
-      .reduce((acc, tx) => acc + (tx.amount || 0), 0);
+    const walletsWithdrawalsVolume = money(
+      filteredWalletTxs
+        .filter(tx => tx.type === 'withdrawal' || tx.type === 'transfer_out')
+        .reduce((acc, tx) => acc + Number(tx.amount || 0), 0)
+    );
 
     const bondBondNumbers = new Set(depositBonds.map(b => b.bondNumber).filter(Boolean));
     const uniqueWalletTxs = filteredWalletTxs.filter(tx => !(tx.type === 'bond_deposit' && tx.referenceNumber && bondBondNumbers.has(tx.referenceNumber)));
     const walletsTxCount = uniqueWalletTxs.length + depositBonds.length;
 
-    // Safe Vault Movements
-    const vaultCashIn = safeTxs
-      .filter(t => (t.type === 'cash_in' || (t.type === 'settlement' && t.amount >= 0)) && this.isDateMatchingFilter(t.createdAt, preset, customStart, customEnd))
-      .reduce((acc, t) => acc + t.amount, 0);
-    const vaultCashOut = safeTxs
-      .filter(t => (t.type === 'cash_out' || (t.type === 'settlement' && t.amount < 0)) && this.isDateMatchingFilter(t.createdAt, preset, customStart, customEnd))
-      .reduce((acc, t) => acc + Math.abs(t.amount), 0);
+    // Safe Vault Movements (filtered consistently by Cairo period & canonical currency units — NEVER merges raw USD + EGP!)
+    const dateMatchedSafeTxs = safeTxs.filter(t => {
+      if (!this.isDateMatchingFilter(t.createdAt, preset, customStart, customEnd)) return false;
+      if (person && !matchesPerson(t.description, undefined, t.id, t.referenceId)) return false;
+      if (!matchesEmployee(undefined, t.performedBy)) return false;
+      return true;
+    });
 
-    // Wallet Transfers Volume (Count transfer_out only to avoid 2x doubling of internal transfers)
-    const totalTransfersVolume = storeWalletTxs
-      .filter(tx => tx.type === 'transfer_out' && this.isDateMatchingFilter(tx.createdAt, preset, customStart, customEnd))
-      .reduce((acc, tx) => acc + (tx.amount || 0), 0);
+    const filteredSafeTxs = dateMatchedSafeTxs.filter(t => {
+      if (!currencyFilter) return true;
+      if (t.type === 'exchange') return currencyFilter === 'USD' || currencyFilter === 'EGP';
+      return (t.currency || 'EGP').toUpperCase() === currencyFilter;
+    });
 
-    // Unified Totals (Single Source of Truth - grossProfit already accounts only for completed sales net of refunds)
-    let totalRevenue = customerRevenue + dealerRevenue + middlemanRevenue + subsRevenue;
-    let grossProfit = customerProfit + dealerProfit + middlemanProfit + subsProfit;
-    let totalCosts = (customerCost + dealerCost + middlemanCost + subsCost) + monthlyExpenses + totalCashbackPaid + totalReferralCommissionPaid + totalExternalCommissionPaid;
-    let netProfit = Math.max(0, grossProfit - monthlyExpenses - totalCashbackPaid - totalReferralCommissionPaid - totalExternalCommissionPaid);
+    let safeEgpIn = 0;
+    let safeEgpOut = 0;
+    let safeUsdIn = 0;
+    let safeUsdOut = 0;
+    let missingUsdAmountCount = 0;
+    let missingUsdConversionRateCount = 0;
+
+    for (const t of filteredSafeTxs) {
+      const egpDelta = this.safeTxEGPDelta(t);
+      if (egpDelta > 0) safeEgpIn = money(safeEgpIn + egpDelta);
+      else if (egpDelta < 0) safeEgpOut = money(safeEgpOut + Math.abs(egpDelta));
+
+      const usdDelta = this.safeTxUSDDelta(t);
+      if (usdDelta === null) {
+        missingUsdAmountCount += 1;
+      } else if (usdDelta > 0) {
+        safeUsdIn = money(safeUsdIn + usdDelta);
+      } else if (usdDelta < 0) {
+        safeUsdOut = money(safeUsdOut + Math.abs(usdDelta));
+      }
+
+      if ((t.currency || 'EGP').toUpperCase() === 'USD' && (!t.usdExchangeRate || t.usdExchangeRate <= 0) && (!t.egpAmount || t.egpAmount <= 0)) {
+        missingUsdConversionRateCount += 1;
+      }
+    }
+
+    const displayCurrency: 'EGP' | 'USD' = currencyFilter === 'USD' ? 'USD' : 'EGP';
+    const vaultCashIn = displayCurrency === 'USD' ? safeUsdIn : safeEgpIn;
+    const vaultCashOut = displayCurrency === 'USD' ? safeUsdOut : safeEgpOut;
+    const hasMixedTreasuryCurrencies = !currencyFilter && (safeEgpIn > 0 || safeEgpOut > 0) && (safeUsdIn > 0 || safeUsdOut > 0);
+    const hasUnconvertibleTreasuryUsd = dept === 'treasury' && !currencyFilter && (safeUsdIn > 0 || safeUsdOut > 0) && missingUsdConversionRateCount > 0;
+    const cashFlowByCurrency = {
+      EGP: { inflow: safeEgpIn, outflow: safeEgpOut, net: money(safeEgpIn - safeEgpOut) },
+      USD: { inflow: safeUsdIn, outflow: safeUsdOut, net: money(safeUsdIn - safeUsdOut) }
+    };
+
+    const totalTransfersVolume = money(
+      filteredWalletTxs
+        .filter(tx => tx.type === 'transfer_out')
+        .reduce((acc, tx) => acc + Number(tx.amount || 0), 0)
+    );
+
+    // Unified Totals — NO double deduction of ticket allocations, NO loss zeroing!
+    let totalRevenue = money(customerRevenue + dealerRevenue + middlemanRevenue + subsRevenue);
+    let totalCashCollected = money(customerCashCollected + dealerCashCollected + middlemanRevenue + subsRevenue);
+    let grossProfit = money(customerProfit + dealerProfit + middlemanProfit + subsProfit);
+    let totalCosts = money(customerCost + dealerCost + middlemanCost + subsCost + monthlyExpenses);
+    let netProfit = money(grossProfit - monthlyExpenses);
+    let netCashFlow: number | undefined;
     let totalOperationsCount = customerTxCount + dealerTxCount + middlemanTxCount + subsTxCount;
 
-    // Handle department specific filter overrides
+    // Cash-flow-only department filters must NEVER call cash flow "profit"
     if (dept === 'wallets') {
       totalRevenue = walletsDepositsVolume;
+      totalCashCollected = walletsDepositsVolume;
       totalCosts = walletsWithdrawalsVolume;
-      grossProfit = Math.max(0, walletsDepositsVolume - walletsWithdrawalsVolume);
-      netProfit = grossProfit;
+      netCashFlow = money(walletsDepositsVolume - walletsWithdrawalsVolume);
+      grossProfit = 0;
+      netProfit = 0;
       totalOperationsCount = walletsTxCount;
     } else if (dept === 'treasury') {
       totalRevenue = vaultCashIn;
-      totalCosts = vaultCashOut + monthlyExpenses;
-      grossProfit = Math.max(0, vaultCashIn - vaultCashOut);
-      netProfit = Math.max(0, grossProfit - monthlyExpenses);
-      totalOperationsCount = safeTxs.length;
+      totalCashCollected = vaultCashIn;
+      totalCosts = vaultCashOut;
+      netCashFlow = money(vaultCashIn - vaultCashOut);
+      grossProfit = 0;
+      netProfit = 0;
+      totalOperationsCount = filteredSafeTxs.length;
     }
 
-    // Departmental Financial Breakdown
+    const incompleteMetrics: Array<'cost' | 'profit' | 'revenue'> = [];
+    if (missingCostCount > 0) incompleteMetrics.push('cost');
+    if (missingProfitCount > 0) incompleteMetrics.push('profit');
+    const hasIncompleteData =
+      incompleteMetrics.length > 0 ||
+      hasMixedTreasuryCurrencies ||
+      hasUnconvertibleTreasuryUsd ||
+      (dept === 'treasury' && missingUsdAmountCount > 0);
+    const noteParts: string[] = [];
+    if (incompleteMetrics.length > 0) {
+      noteParts.push(
+        `المؤشر غير مكتمل: ${missingCostCount} عملية بدون تكلفة موثقة و${missingProfitCount} عملية بدون صافي ربح موثق (بدون تقدير تلقائي).`
+      );
+    }
+    if (hasMixedTreasuryCurrencies || hasUnconvertibleTreasuryUsd || (dept === 'treasury' && missingUsdAmountCount > 0)) {
+      noteParts.push('توجد حركات بالخزنة بعملات مختلفة أو بدون سعر تحويل؛ تُفصل حركات الدولار (USD) دون جمع خام مع الجنيه (EGP) ودون افتراض سعر صرف.');
+    }
+    const incompleteRecordsNote = noteParts.length > 0 ? noteParts.join(' ') : undefined;
+
+    const walletsCashFlow = money(walletsDepositsVolume - walletsWithdrawalsVolume);
+    const treasuryCashFlow = money(vaultCashIn - vaultCashOut);
+    const profitDenom = Math.abs(grossProfit);
+
     const departmentBreakdowns: DepartmentFinancialBreakdown[] = [
       {
         departmentId: 'customers',
@@ -8593,9 +8885,11 @@ class LocalDatabase {
         revenue: customerRevenue,
         cost: customerCost,
         netProfit: customerProfit,
+        cashCollected: customerCashCollected,
+        incompleteCount: customerIncompleteCount,
         transactionsCount: customerTxCount,
         percentageOfTotalRevenue: totalRevenue > 0 ? Math.round((customerRevenue / totalRevenue) * 100) : 0,
-        percentageOfTotalProfit: grossProfit > 0 ? Math.round((customerProfit / grossProfit) * 100) : 0,
+        percentageOfTotalProfit: profitDenom > 0 ? Math.round((customerProfit / profitDenom) * 100) : 0,
         color: 'from-orange-500 to-amber-600',
         badge: 'bg-orange-500/15 text-orange-400 border border-orange-500/30'
       },
@@ -8605,9 +8899,11 @@ class LocalDatabase {
         revenue: dealerRevenue,
         cost: dealerCost,
         netProfit: dealerProfit,
+        cashCollected: dealerCashCollected,
+        incompleteCount: dealerIncompleteCount,
         transactionsCount: dealerTxCount,
         percentageOfTotalRevenue: totalRevenue > 0 ? Math.round((dealerRevenue / totalRevenue) * 100) : 0,
-        percentageOfTotalProfit: grossProfit > 0 ? Math.round((dealerProfit / grossProfit) * 100) : 0,
+        percentageOfTotalProfit: profitDenom > 0 ? Math.round((dealerProfit / profitDenom) * 100) : 0,
         color: 'from-amber-500 to-yellow-600',
         badge: 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
       },
@@ -8617,9 +8913,11 @@ class LocalDatabase {
         revenue: middlemanRevenue,
         cost: middlemanCost,
         netProfit: middlemanProfit,
+        cashCollected: middlemanRevenue,
+        incompleteCount: 0,
         transactionsCount: middlemanTxCount,
         percentageOfTotalRevenue: totalRevenue > 0 ? Math.round((middlemanRevenue / totalRevenue) * 100) : 0,
-        percentageOfTotalProfit: grossProfit > 0 ? Math.round((middlemanProfit / grossProfit) * 100) : 0,
+        percentageOfTotalProfit: profitDenom > 0 ? Math.round((middlemanProfit / profitDenom) * 100) : 0,
         color: 'from-purple-600 to-indigo-600',
         badge: 'bg-purple-500/15 text-purple-400 border border-purple-500/30'
       },
@@ -8629,33 +8927,39 @@ class LocalDatabase {
         revenue: subsRevenue,
         cost: subsCost,
         netProfit: subsProfit,
+        cashCollected: subsRevenue,
+        incompleteCount: subsIncompleteCount,
         transactionsCount: subsTxCount,
         percentageOfTotalRevenue: totalRevenue > 0 ? Math.round((subsRevenue / totalRevenue) * 100) : 0,
-        percentageOfTotalProfit: grossProfit > 0 ? Math.round((subsProfit / grossProfit) * 100) : 0,
+        percentageOfTotalProfit: profitDenom > 0 ? Math.round((subsProfit / profitDenom) * 100) : 0,
         color: 'from-pink-500 to-rose-600',
         badge: 'bg-pink-500/15 text-pink-400 border border-pink-500/30'
       },
       {
         departmentId: 'wallets',
-        departmentName: 'المحافظ وحسابات البنوك',
+        departmentName: 'المحافظ وحسابات البنوك (تدفق نقدي)',
         revenue: walletsDepositsVolume,
         cost: walletsWithdrawalsVolume,
-        netProfit: Math.max(0, walletsDepositsVolume - walletsWithdrawalsVolume),
+        netProfit: 0,
+        netCashFlow: walletsCashFlow,
+        isCashFlowOnly: true,
         transactionsCount: walletsTxCount,
         percentageOfTotalRevenue: totalRevenue > 0 ? Math.round((walletsDepositsVolume / totalRevenue) * 100) : 0,
-        percentageOfTotalProfit: grossProfit > 0 ? Math.round((Math.max(0, walletsDepositsVolume - walletsWithdrawalsVolume) / grossProfit) * 100) : 0,
+        percentageOfTotalProfit: 0,
         color: 'from-cyan-500 to-blue-600',
         badge: 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
       },
       {
         departmentId: 'treasury',
-        departmentName: 'الخزينة النقدية والسيولة',
+        departmentName: 'الخزينة النقدية (حركة نقدية)',
         revenue: vaultCashIn,
-        cost: vaultCashOut + monthlyExpenses,
-        netProfit: Math.max(0, vaultCashIn - vaultCashOut),
-        transactionsCount: safeTxs.length,
+        cost: vaultCashOut,
+        netProfit: 0,
+        netCashFlow: treasuryCashFlow,
+        isCashFlowOnly: true,
+        transactionsCount: filteredSafeTxs.length,
         percentageOfTotalRevenue: totalRevenue > 0 ? Math.round((vaultCashIn / totalRevenue) * 100) : 0,
-        percentageOfTotalProfit: grossProfit > 0 ? Math.round((Math.max(0, vaultCashIn - vaultCashOut) / grossProfit) * 100) : 0,
+        percentageOfTotalProfit: 0,
         color: 'from-emerald-600 to-teal-700',
         badge: 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
       }
@@ -8663,20 +8967,37 @@ class LocalDatabase {
 
     return {
       totalRevenue,
+      totalCashCollected,
       totalCosts,
       grossProfit,
       netProfit,
+      netCashFlow,
+      displayCurrency,
+      cashFlowByCurrency,
       vaultBalance,
+      mainVaultBalanceEGP,
+      treasuriesBalanceEGP,
+      operatingWalletsBalanceEGP,
+      combinedLiquidityEGP,
       totalWalletsBalance,
       totalDebtsReceivable,
       totalDebtsPayable,
       totalCashbackPaid,
       totalReferralCommissionPaid,
       totalExternalCommissionPaid,
+      ticketOperatingAllocations,
       totalDiscounts,
+      customerBalanceRedemptions,
+      dealerBalanceRedemptions,
       totalRefunds,
       totalTransfersVolume,
       monthlyExpenses,
+
+      hasIncompleteData,
+      incompleteMetrics,
+      missingCostCount,
+      missingProfitCount,
+      incompleteRecordsNote,
 
       totalOperationsCount,
       completedOrdersCount: totalOperationsCount,
@@ -8718,15 +9039,17 @@ class LocalDatabase {
       totalAccountsProfit: accountsProfit,
 
       customerRevenue,
+      customerCashCollected,
       customerCost,
       customerProfit,
       customerTxCount,
       customerCashback,
-      customerReferrals: totalReferralCommissionPaid,
+      customerReferrals,
       customerRefunds,
       customerDiscounts,
 
       dealerRevenue,
+      dealerCashCollected,
       dealerCost,
       dealerProfit,
       dealerTxCount,
@@ -8743,7 +9066,7 @@ class LocalDatabase {
       subscriptionsProfit: subsProfit,
       subscriptionsTxCount: subsTxCount,
       subscriptionsRefunds: subsRefunds,
-      subscriptionsDiscounts: activeOrPaidSubs.reduce((acc, s) => acc + (s.discountAmount || 0), 0),
+      subscriptionsDiscounts: money(activeOrPaidSubs.reduce((acc, s) => acc + Number(s.discountAmount || 0), 0)),
 
       departmentBreakdowns
     };
@@ -8757,6 +9080,7 @@ class LocalDatabase {
     const customStart = filter?.customStartDate;
     const customEnd = filter?.customEndDate;
     const dept = filter?.department || 'all';
+    const currencyFilter = filter?.currency && filter.currency !== 'all' ? filter.currency : undefined;
     const game = filter?.gameName && filter.gameName !== 'all' ? filter.gameName : undefined;
     const plan = filter?.planId && filter.planId !== 'all' ? filter.planId : undefined;
     const search = (filter?.searchQuery || filter?.personQuery || '').trim().toLowerCase();
@@ -8768,6 +9092,11 @@ class LocalDatabase {
     const maxAmount = filter?.maxAmount !== undefined && filter.maxAmount !== ('' as any) ? Number(filter.maxAmount) : undefined;
 
     const unifiedList: UnifiedFinancialTransaction[] = [];
+
+    const matchesCurrency = (cur?: string) => {
+      if (!currencyFilter) return true;
+      return (cur || 'EGP').toUpperCase() === currencyFilter;
+    };
 
     // Helper: text search matcher
     const matchesSearch = (...fields: (string | number | undefined | null)[]) => {
@@ -8800,10 +9129,36 @@ class LocalDatabase {
       return wId === targetWalletId || (wName && wName.toLowerCase().includes(targetWalletId.toLowerCase()));
     };
 
+    const ticketSaleValue = (t: CustomerTicket) => {
+      if (t.totalProductsAmount !== undefined && t.totalProductsAmount !== null && Number.isFinite(Number(t.totalProductsAmount))) {
+        return money(Math.max(0, Number(t.totalProductsAmount) - Number(t.couponDiscountAmount || 0)));
+      }
+      if (t.requiredAmount !== undefined && t.requiredAmount !== null && Number.isFinite(Number(t.requiredAmount))) {
+        return money(
+          Math.max(
+            0,
+            Number(t.requiredAmount) +
+              Number(t.cashbackUsed || 0) +
+              Number(t.referralBalanceUsed || 0) +
+              Number(t.accountBalanceUsed || 0)
+          )
+        );
+      }
+      return money(Number(t.receivedAmount ?? 0));
+    };
+
+    const ticketCashCollected = (t: CustomerTicket) => {
+      if (t.receivedAmount !== undefined && t.receivedAmount !== null && Number.isFinite(Number(t.receivedAmount))) {
+        return money(Number(t.receivedAmount));
+      }
+      return 0;
+    };
+
     // 1. Tickets (Customers & Direct Top-ups)
     if (dept === 'all' || dept === 'customers') {
       const tickets = this.getTickets();
       tickets.forEach(t => {
+        if (!matchesCurrency('EGP')) return;
         if (!this.isDateMatchingFilter(t.createdAt, preset, customStart, customEnd)) return;
         if (game && t.gameName !== game) return;
         if (!matchesSearch(t.customerName, t.customerPhone, t.customerId, t.ticketNumber, t.notes, t.gameName)) return;
@@ -8814,15 +9169,22 @@ class LocalDatabase {
         if (txType === 'sale' && t.status !== 'completed') return;
         if (txType !== 'all' && txType !== 'sale' && txType !== 'refund') return;
 
-        const amount = t.receivedAmount || t.requiredAmount || t.totalProductsAmount || 0;
-        if (!matchesAmount(amount)) return;
+        const saleAmt = ticketSaleValue(t);
+        const cashAmt = ticketCashCollected(t);
+        const displayAmount = t.status === 'fraud' ? 0 : isRefund ? Number(t.refundDetails?.amount ?? cashAmt) : saleAmt;
+        if (!matchesAmount(displayAmount)) return;
         if (!matchesWallet(t.paymentWalletId, t.paymentWallet)) return;
 
         const currentStatus = t.status === 'fraud' ? 'fraud' : isRefund ? 'refunded' : t.status === 'completed' ? 'completed' : t.status === 'canceled' ? 'canceled' : 'pending';
         if (!matchesStatus(currentStatus)) return;
 
-        const profit = t.netProfit !== undefined ? t.netProfit : Math.round(amount * 0.18);
-        const cost = t.costPrice !== undefined ? t.costPrice : Math.max(0, amount - profit);
+        const rawCost = t.totalCostAmount !== undefined && t.totalCostAmount !== null ? t.totalCostAmount : t.costPrice;
+        const rawProfit = t.netProfit !== undefined && t.netProfit !== null ? t.netProfit : t.totalProfitMargin;
+        const hasCost = typeof rawCost === 'number' && Number.isFinite(rawCost);
+        const hasProfit = typeof rawProfit === 'number' && Number.isFinite(rawProfit);
+        const missingFields: string[] = [];
+        if (!hasCost) missingFields.push('cost');
+        if (!hasProfit) missingFields.push('profit');
 
         unifiedList.push({
           id: `tx_tkt_${t.id}`,
@@ -8832,9 +9194,17 @@ class LocalDatabase {
           type: isRefund ? 'refund' : 'sale',
           typeLabelArabic: t.status === 'fraud' ? 'احتيال — تحصيل غير حقيقي' : isRefund ? 'استرداد تذكرة' : 'بيع وشحن فوري',
           category: isRefund ? 'refund' : 'sales',
-          amount: t.status === 'fraud' ? 0 : isRefund ? (t.refundDetails?.amount || amount) : amount,
-          costAmount: cost,
-          netProfit: t.status === 'fraud' ? -Number(t.totalCostAmount || cost) : isRefund ? -profit : profit,
+          amount: displayAmount,
+          cashCollected: t.status === 'fraud' || isRefund ? 0 : cashAmt,
+          costAmount: hasCost ? rawCost : undefined,
+          netProfit:
+            t.status === 'fraud'
+              ? -(hasCost ? Number(rawCost) : 0)
+              : isRefund
+              ? (hasProfit ? -rawProfit : undefined)
+              : (hasProfit ? rawProfit : undefined),
+          isMetricIncomplete: missingFields.length > 0,
+          missingFields: missingFields.length > 0 ? missingFields : undefined,
           currency: 'EGP',
           referenceId: t.id,
           referenceNumber: t.ticketNumber,
@@ -8857,6 +9227,7 @@ class LocalDatabase {
     if (dept === 'all' || dept === 'dealers') {
       const dealerTickets = this.getDealerTickets();
       dealerTickets.forEach(t => {
+        if (!matchesCurrency('EGP')) return;
         if (!this.isDateMatchingFilter(t.createdAt, preset, customStart, customEnd)) return;
         if (game && t.gameName !== game) return;
         if (!matchesSearch(t.customerName, t.customerPhone, t.customerId, t.ticketNumber, t.notes, t.gameName)) return;
@@ -8867,15 +9238,22 @@ class LocalDatabase {
         if (txType === 'sale' && t.status !== 'completed') return;
         if (txType !== 'all' && txType !== 'sale' && txType !== 'refund') return;
 
-        const amount = t.receivedAmount || t.requiredAmount || t.totalProductsAmount || 0;
-        if (!matchesAmount(amount)) return;
+        const saleAmt = ticketSaleValue(t);
+        const cashAmt = ticketCashCollected(t);
+        const displayAmount = t.status === 'fraud' ? 0 : isRefund ? Number(t.refundDetails?.amount ?? cashAmt) : saleAmt;
+        if (!matchesAmount(displayAmount)) return;
         if (!matchesWallet(t.paymentWalletId, t.paymentWallet)) return;
 
         const currentStatus = t.status === 'fraud' ? 'fraud' : isRefund ? 'refunded' : t.status === 'completed' ? 'completed' : t.status === 'canceled' ? 'canceled' : 'pending';
         if (!matchesStatus(currentStatus)) return;
 
-        const profit = t.netProfit !== undefined ? t.netProfit : Math.round(amount * 0.15);
-        const cost = t.costPrice !== undefined ? t.costPrice : Math.max(0, amount - profit);
+        const rawCost = t.totalCostAmount !== undefined && t.totalCostAmount !== null ? t.totalCostAmount : t.costPrice;
+        const rawProfit = t.netProfit !== undefined && t.netProfit !== null ? t.netProfit : t.totalProfitMargin;
+        const hasCost = typeof rawCost === 'number' && Number.isFinite(rawCost);
+        const hasProfit = typeof rawProfit === 'number' && Number.isFinite(rawProfit);
+        const missingFields: string[] = [];
+        if (!hasCost) missingFields.push('cost');
+        if (!hasProfit) missingFields.push('profit');
 
         unifiedList.push({
           id: `tx_dlr_tkt_${t.id}`,
@@ -8885,9 +9263,17 @@ class LocalDatabase {
           type: isRefund ? 'refund' : 'sale',
           typeLabelArabic: t.status === 'fraud' ? 'احتيال — تحصيل تاجر غير حقيقي' : isRefund ? 'استرداد تذكرة تاجر' : 'مبيعات جملة تاجر',
           category: isRefund ? 'refund' : 'sales',
-          amount: t.status === 'fraud' ? 0 : isRefund ? (t.refundDetails?.amount || amount) : amount,
-          costAmount: cost,
-          netProfit: t.status === 'fraud' ? -Number(t.totalCostAmount || cost) : isRefund ? -profit : profit,
+          amount: displayAmount,
+          cashCollected: t.status === 'fraud' || isRefund ? 0 : cashAmt,
+          costAmount: hasCost ? rawCost : undefined,
+          netProfit:
+            t.status === 'fraud'
+              ? -(hasCost ? Number(rawCost) : 0)
+              : isRefund
+              ? (hasProfit ? -rawProfit : undefined)
+              : (hasProfit ? rawProfit : undefined),
+          isMetricIncomplete: missingFields.length > 0,
+          missingFields: missingFields.length > 0 ? missingFields : undefined,
           currency: 'EGP',
           referenceId: t.id,
           referenceNumber: t.ticketNumber,
@@ -8908,6 +9294,7 @@ class LocalDatabase {
       const merchantInvoices = this.getItem<MerchantInvoice[]>(STORAGE_KEYS.MERCHANT_INVOICES, initialMerchantInvoicesSeed);
       merchantInvoices.forEach(inv => {
         if (inv.isArchived) return;
+        if (!matchesCurrency('EGP')) return;
         const invDate = inv.createdAt || inv.issueDate;
         if (!this.isDateMatchingFilter(invDate, preset, customStart, customEnd)) return;
         if (!matchesSearch(inv.merchantName, inv.merchantId, inv.invoiceNumber, inv.notes)) return;
@@ -8919,6 +9306,14 @@ class LocalDatabase {
         if (!matchesStatus('completed')) return;
 
         const isSale = inv.type === 'sale';
+        const rawInvCost = (inv as any).costAmount;
+        const rawInvProfit = (inv as any).netProfit;
+        const hasInvCost = isSale ? typeof rawInvCost === 'number' && Number.isFinite(rawInvCost) : true;
+        const hasInvProfit = isSale ? typeof rawInvProfit === 'number' && Number.isFinite(rawInvProfit) : true;
+        const missingFields: string[] = [];
+        if (isSale && !hasInvCost) missingFields.push('cost');
+        if (isSale && !hasInvProfit) missingFields.push('profit');
+
         unifiedList.push({
           id: `tx_inv_${inv.id}`,
           createdAt: invDate,
@@ -8928,8 +9323,11 @@ class LocalDatabase {
           typeLabelArabic: isSale ? 'مبيعات جملة تاجر' : 'مشتريات بضاعة مورد',
           category: isSale ? 'sales' : 'merchant_settlement',
           amount: inv.totalAmount,
-          costAmount: isSale ? Math.round(inv.totalAmount * 0.85) : inv.totalAmount,
-          netProfit: isSale ? Math.round(inv.totalAmount * 0.15) : 0,
+          cashCollected: inv.paidAmount ?? 0,
+          costAmount: isSale ? (hasInvCost ? rawInvCost : undefined) : inv.totalAmount,
+          netProfit: isSale ? (hasInvProfit ? rawInvProfit : undefined) : 0,
+          isMetricIncomplete: missingFields.length > 0,
+          missingFields: missingFields.length > 0 ? missingFields : undefined,
           currency: 'EGP',
           referenceId: inv.id,
           referenceNumber: inv.invoiceNumber,
@@ -8948,6 +9346,7 @@ class LocalDatabase {
     if (dept === 'all' || dept === 'middleman') {
       const deals = this.getMiddlemanDeals(true);
       deals.forEach(d => {
+        if (!matchesCurrency((d.currency as string) || 'EGP')) return;
         if (!this.isDateMatchingFilter(d.createdAt, preset, customStart, customEnd)) return;
         if (game && d.gameName !== game) return;
         if (!matchesSearch(d.sellerName, d.buyerName, d.sellerPhone, d.buyerPhone, d.id, d.dealNumber, d.title)) return;
@@ -8985,6 +9384,7 @@ class LocalDatabase {
 
       const accounts = this.getMiddlemanAccounts();
       accounts.forEach(a => {
+        if (!matchesCurrency('EGP')) return;
         if (a.status !== 'sold' && (!a.soldQuantity || a.soldQuantity <= 0)) return;
         const soldDate = a.saleRecord?.soldAt || a.lastSoldAt || a.updatedAt || a.createdAt;
         if (!this.isDateMatchingFilter(soldDate, preset, customStart, customEnd)) return;
@@ -8994,7 +9394,9 @@ class LocalDatabase {
 
         const salePrice = (a.saleRecord?.salePriceEGP || a.actualSalePriceEGP || a.expectedSellingPriceEGP || 0) * (a.soldQuantity || 1);
         const costPrice = (a.saleRecord?.purchaseCostEGP || a.purchaseCostEGP || 0) * (a.soldQuantity || 1);
-        const profit = a.netRealizedProfitEGP || Math.max(0, salePrice - costPrice);
+        const profit = a.netRealizedProfitEGP !== undefined && a.netRealizedProfitEGP !== null
+          ? a.netRealizedProfitEGP
+          : money(salePrice - costPrice);
 
         if (!matchesAmount(salePrice)) return;
         if (!matchesStatus('completed')) return;
@@ -9028,6 +9430,7 @@ class LocalDatabase {
     if (dept === 'all' || dept === 'subscriptions') {
       const subs = this.getSubscriptions();
       subs.forEach(s => {
+        if (!matchesCurrency((s.currency as string) || 'EGP')) return;
         if (!this.isDateMatchingFilter(s.createdAt, preset, customStart, customEnd)) return;
         if (plan && s.planId !== plan && s.planName !== plan) return;
         if (!matchesSearch(s.customerName, s.customerPhone, s.customerId, s.subscriptionNumber, s.planName, s.notes)) return;
@@ -9041,6 +9444,13 @@ class LocalDatabase {
         const currentStatus = isRefund ? 'refunded' : 'completed';
         if (!matchesStatus(currentStatus)) return;
 
+        const hasCost = s.costPrice !== undefined && s.costPrice !== null && Number.isFinite(Number(s.costPrice));
+        const hasProfit = s.netProfit !== undefined && s.netProfit !== null && Number.isFinite(Number(s.netProfit));
+        const derivedProfit = hasProfit ? s.netProfit : hasCost ? money(Number(s.finalPrice || 0) - Number(s.costPrice)) : undefined;
+        const missingFields: string[] = [];
+        if (!hasCost) missingFields.push('cost');
+        if (derivedProfit === undefined) missingFields.push('profit');
+
         unifiedList.push({
           id: `tx_sub_${s.id}`,
           createdAt: s.createdAt,
@@ -9050,8 +9460,10 @@ class LocalDatabase {
           typeLabelArabic: isRefund ? 'استرداد اشتراك' : s.renewalCount && s.renewalCount > 0 ? 'تجديد اشتراك' : 'بيع اشتراك جديد',
           category: isRefund ? 'subscription_refund' : s.renewalCount && s.renewalCount > 0 ? 'subscription_renewal' : 'subscription_sale',
           amount: s.finalPrice,
-          costAmount: s.costPrice,
-          netProfit: isRefund ? -(s.netProfit || 0) : s.netProfit,
+          costAmount: hasCost ? s.costPrice : undefined,
+          netProfit: isRefund ? (derivedProfit !== undefined ? -derivedProfit : undefined) : derivedProfit,
+          isMetricIncomplete: missingFields.length > 0,
+          missingFields: missingFields.length > 0 ? missingFields : undefined,
           currency: (s.currency as any) || 'EGP',
           referenceId: s.id,
           referenceNumber: s.subscriptionNumber,
@@ -9072,6 +9484,7 @@ class LocalDatabase {
       const expenses = this.getExpenses(false);
       expenses.forEach(e => {
         if (e.isArchived) return;
+        if (!matchesCurrency(e.currency || 'EGP')) return;
         const expDate = e.date || e.createdAt;
         if (!this.isDateMatchingFilter(expDate, preset, customStart, customEnd)) return;
         if (!matchesEmployee(undefined, e.approvedBy)) return;
@@ -9091,7 +9504,7 @@ class LocalDatabase {
           amount: e.amount,
           costAmount: e.amount,
           netProfit: -e.amount,
-          currency: 'EGP',
+          currency: (e.currency as any) || 'EGP',
           referenceId: e.id,
           referenceNumber: e.receiptNumber,
           partyName: e.approvedBy,
@@ -9105,13 +9518,13 @@ class LocalDatabase {
 
       const safeTxs = this.getSafeTransactions();
       safeTxs.forEach(st => {
+        if (!matchesCurrency(st.currency || 'EGP')) return;
         if (!this.isDateMatchingFilter(st.createdAt, preset, customStart, customEnd)) return;
         if (!matchesEmployee(undefined, st.performedBy)) return;
         if (!matchesSearch(st.description, st.performedBy, st.referenceId, st.category)) return;
         if (!matchesAmount(st.amount)) return;
         if (!matchesStatus('completed')) return;
 
-        // Skip duplicated sales already counted
         if (st.category === 'sales' || st.category === 'account_sale' || st.category === 'middleman_commission' || st.category === 'subscription_sale') {
           return;
         }
@@ -9128,7 +9541,7 @@ class LocalDatabase {
           typeLabelArabic: st.type === 'cash_in' ? 'إيداع بالخزنة' : st.type === 'transfer' ? 'تحويل خزنة' : 'سحب من الخزنة',
           category: st.category,
           amount: st.amount,
-          currency: 'EGP',
+          currency: (st.currency as any) || 'EGP',
           referenceId: st.referenceId || st.id,
           performedBy: { name: st.performedBy },
           balanceAfter: st.balanceAfter,
@@ -9145,17 +9558,17 @@ class LocalDatabase {
       const bondNumbers = new Set(bonds.map(b => b.bondNumber).filter(Boolean));
 
       storeWalletTxs.forEach(wtx => {
+        if (wtx.auditOnly) return;
+        if (!matchesCurrency(wtx.currency || 'EGP')) return;
         if (!this.isDateMatchingFilter(wtx.createdAt, preset, customStart, customEnd)) return;
         if (!matchesSearch(wtx.walletName, wtx.customerName, wtx.description, wtx.referenceNumber, wtx.notes, wtx.sourceName)) return;
         if (!matchesWallet(wtx.walletId, wtx.walletName) && !matchesWallet(wtx.relatedWalletId, wtx.relatedWalletName)) return;
         if (!matchesAmount(wtx.amount)) return;
 
-        // When viewing all departments together, prevent duplicate entries for ticket sales and refunds already listed in customer/dealer sections
         if (dept === 'all' && (wtx.sourceType === 'ticket' || wtx.sourceType === 'refund' || wtx.sourceTicketId)) {
           return;
         }
 
-        // Avoid doubling FIFO bond deposits already rendered in Deposit Bonds section
         if (wtx.type === 'bond_deposit' && wtx.referenceNumber && bondNumbers.has(wtx.referenceNumber)) {
           return;
         }
@@ -9226,6 +9639,7 @@ class LocalDatabase {
 
       // Deposit Bonds (FIFO Official Vouchers)
       bonds.forEach(b => {
+        if (!matchesCurrency('EGP')) return;
         const bDate = b.date || b.createdAt;
         if (!this.isDateMatchingFilter(bDate, preset, customStart, customEnd)) return;
         if (!matchesSearch(b.walletName, b.bondNumber)) return;
@@ -9313,6 +9727,22 @@ class LocalDatabase {
       rateHistory: [newHistoryEntry, ...history]
     };
     this.setItem(STORAGE_KEYS.EXCHANGE_RATE, updated);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(
+          'nzm_jkr_daily_exchange_rate',
+          JSON.stringify({
+            rateUSD_EGP: updated.rateUSD_EGP,
+            updatedAt: updated.updatedAt,
+            updatedBy: updated.updatedBy,
+            source: newHistoryEntry.notes || updated.updatedBy,
+            rateHistory: updated.rateHistory
+          })
+        );
+      }
+    } catch {
+      // ignore localStorage mirror errors in restricted environments
+    }
     return updated;
   }
 
@@ -10404,6 +10834,7 @@ class LocalDatabase {
     if(this.getShiftDeficits().some(d=>d.status==='pending_review'))return {success:false,message:'يجب معالجة العجوزات قبل التصفية'};
     const keys=[STORAGE_KEYS.STORE_WALLETS,STORAGE_KEYS.STORE_WALLET_TRANSACTIONS,STORAGE_KEYS.SAFE_TRANSACTIONS,STORAGE_KEYS.TICKETS,STORAGE_KEYS.SETTLEMENTS,STORAGE_KEYS.AUDIT_LOGS];
     const snapshots=keys.map(k=>structuredClone(this.getItem<unknown>(k,[])));
+    this.liveAuditSuppressDepth += 1;
     try{
       const reference='DIST-'+request.id;
       const saved=this.getItem<StoreWallet[]>(STORAGE_KEYS.STORE_WALLETS,[]);
@@ -10426,7 +10857,7 @@ class LocalDatabase {
       this.saveSettlement(record);
       this.logAction({...user,department:'المالية'},'settlement_close','تصفير الاستقبال وتوزيع نقد الوردية على خزن منفصلة',record.id,record.shiftNumber,JSON.stringify(plan.destinations));
       return {success:true,message:'تم تصفير محافظ الاستقبال وتوزيع النقد على الخزن دون تكرار',settlement:record};
-    }catch(e){keys.forEach((k,i)=>this.setItem(k,snapshots[i]));return {success:false,message:(e as Error).message};}
+    }catch(e){keys.forEach((k,i)=>this.setItem(k,snapshots[i]));return {success:false,message:(e as Error).message};}finally{this.liveAuditSuppressDepth-=1;this.triggerSaveAudit();}
   }
 
   public transferTreasuryFunds(sourceId:string,amount:number,reference:string,user:{id:string;name:string;role:string},notes=''):{success:boolean;message:string} {
@@ -10447,13 +10878,75 @@ class LocalDatabase {
       for(const t of [...tickets].sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||''))||String(a.id||'').localeCompare(String(b.id||'')))){const take=money(Math.min(unpaid,remaining.get(t.id)||0));if(take>0){allocations[t.id]=take;unpaid=money(unpaid-take);}}
     }
     const keys=[STORAGE_KEYS.STORE_WALLETS,STORAGE_KEYS.STORE_WALLET_TRANSACTIONS,STORAGE_KEYS.SAFE_TRANSACTIONS,STORAGE_KEYS.AUDIT_LOGS];const snapshots=keys.map(k=>structuredClone(this.getItem<unknown>(k,[])));
+    this.liveAuditSuppressDepth += 1;
     try{
       if(!this.withdrawStoreWalletFunds(source.id,amount,'تحويل من '+source.name+' إلى الرئيسية',reference+':'+source.id,user,notes,'transfer'))throw new Error('فشل خصم النقد');
       if(source.treasuryKind==='profits')this.addStoreWalletTransaction({walletId:'w_profits',walletName:'محفظة الأرباح',type:'withdrawal',amount,currency:'EGP',balanceBefore:this.getStoreWallets().find(w=>w.id==='w_profits')!.balance,balanceAfter:money((this.getStoreWallets().find(w=>w.id==='w_profits')?.balance||0)-amount),sourceType:'manual_withdrawal',sourceName:'profit_transfer',referenceNumber:reference,targetWalletId:'vault_main',cashSourceAllocations:{[source.id]:amount},profitTicketAllocations:allocations,description:'تحويل نقد الربح من خزنته المنفصلة للرئيسية',performedBy:user});
       this.addSafeTransaction('cash_in',amount,'treasury_transfer','تحويل من '+source.name+' إلى الرئيسية',user.name,reference,{currency:'EGP',operationNumber:reference,notes});
       this.logAction({...user,department:'المالية'},'vault_transaction','تحويل بين الخزن',source.id,reference,`${amount} من ${source.name} للرئيسية`);
       return {success:true,message:'تم التحويل بين الخزن دون زيادة إجمالي النقد'};
-    }catch(e){keys.forEach((k,i)=>this.setItem(k,snapshots[i]));return {success:false,message:(e as Error).message};}
+    }catch(e){keys.forEach((k,i)=>this.setItem(k,snapshots[i]));return {success:false,message:(e as Error).message};}finally{this.liveAuditSuppressDepth-=1;this.triggerSaveAudit();}
+  }
+
+  public getUnifiedTreasurySummaries(): UnifiedTreasuryCardData[] {
+    const wallets = this.getStoreWallets();
+    return buildUnifiedTreasuryCards({
+      treasuries: this.getFinancialTreasuries(),
+      systemWallets: wallets.filter(w => w.isSystemWallet),
+      tickets: this.getTickets(),
+      customers: this.getCustomers(true),
+      storeWalletTransactions: this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.STORE_WALLET_TRANSACTIONS, []),
+      settlements: this.getSettlements()
+    });
+  }
+
+  public getLastFinancialAudit(): FinancialAuditReport | null {
+    return this.lastFinancialAudit;
+  }
+
+  public runLiveFinancialAudit(options: RunIndependentAuditOptions = {}): FinancialAuditReport {
+    const wallets = this.getStoreWallets();
+    const dealerWallets = structuredClone(this.getItem<StoreWallet[]>(STORAGE_KEYS.DEALER_WALLETS, []));
+    // Read RAW stored profiles directly (without getCustomers(true)/getDealers(true) ledger overwrite)
+    // so profile-vs-ledger discrepancies are exposed accurately and audit stays 100% read-only.
+    const rawCustomers = structuredClone(this.getItem<Customer[]>(STORAGE_KEYS.CUSTOMERS, initialCustomers));
+    const rawDealers = structuredClone(this.getItem<Dealer[]>(STORAGE_KEYS.DEALERS, initialDealers));
+    const documentedRateInfo = getDocumentedExchangeRateInfo();
+    // Seed defaults are not evidence of a recorded opening balance.
+    const opening = this.getItem<Partial<SystemSettings>>(STORAGE_KEYS.SETTINGS, {})?.vaultInitialBalance;
+    const report = runIndependentFinancialAudit(
+      {
+        tickets: structuredClone(this.getItem<CustomerTicket[]>(STORAGE_KEYS.TICKETS, [])),
+        dealerTickets: structuredClone(this.getItem<CustomerTicket[]>(STORAGE_KEYS.DEALER_TICKETS, [])),
+        customers: rawCustomers,
+        dealers: rawDealers,
+        wallets,
+        dealerWallets,
+        storeWalletTransactions: structuredClone(this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.STORE_WALLET_TRANSACTIONS, [])),
+        dealerWalletTransactions: structuredClone(this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.DEALER_WALLET_TRANSACTIONS, [])),
+        safeTransactions: structuredClone(this.getItem<SafeTransaction[]>(STORAGE_KEYS.SAFE_TRANSACTIONS, [])),
+        unifiedLedger: structuredClone(this.getItem<UnifiedWalletTransaction[]>(STORAGE_KEYS.CASHBACK, initialUnifiedWalletTransactions)),
+        dealerUnifiedLedger: structuredClone(this.getItem<UnifiedWalletTransaction[]>(STORAGE_KEYS.DEALER_TRANSACTIONS, [])),
+        balanceWithdrawals: structuredClone([
+          ...this.getItem<BalanceWithdrawal[]>(STORAGE_KEYS.BALANCE_WITHDRAWALS, []),
+          ...this.getItem<BalanceWithdrawal[]>(STORAGE_KEYS.DEALER_BALANCE_WITHDRAWALS, [])
+        ]),
+        expenses: structuredClone(this.getItem<Expense[]>(STORAGE_KEYS.EXPENSES, [])),
+        settlements: structuredClone(this.getItem<ShiftSettlement[]>(STORAGE_KEYS.SETTLEMENTS, [])),
+        dailyClosures: structuredClone(this.getItem<DailyClosureReport[]>(STORAGE_KEYS.DAILY_CLOSURES, [])),
+        vaultInitialBalance: typeof opening === 'number' && Number.isFinite(opening) ? opening : null,
+        documentedUsdRate: documentedRateInfo?.rate ?? null,
+        documentedUsdRateSource: documentedRateInfo?.source ?? null,
+        documentedUsdRateUpdatedAt: documentedRateInfo?.updatedAt ?? null
+      },
+      options
+    );
+    this.lastFinancialAudit = report;
+    // Publish ONLY when explicitly requested (mutations / manual user check), NEVER from render/useMemo reads
+    if (options.publish === true) {
+      eventBus.publish(SYSTEM_EVENTS.AUDIT_UPDATED, report);
+    }
+    return report;
   }
 
   public getShiftProfitPlan(ticketIds: string[], destinationId = 'vault_main') {
@@ -14168,6 +14661,7 @@ class LocalDatabase {
     } else {
       this.saveTicket(ticket);
     }
+    this.triggerSaveAudit();
     return { success: true, message: 'تم إكمال التذكرة، تسليم المنتج، خصم الأمانة ومحفظة البضاعة وتحديث الأرصدة بنجاح' };
   }
 
@@ -16999,6 +17493,7 @@ class LocalDatabase {
       eventBus.publish(SYSTEM_EVENTS.VAULT_UPDATED, {});
       eventBus.publish(SYSTEM_EVENTS.WALLET_WITHDRAW, savedWithdrawal);
       eventBus.publish(SYSTEM_EVENTS.WALLET_MUTATED, {});
+      this.triggerSaveAudit();
 
       return { success: true, message: 'تم تسجيل السحب من الخزنة المخصصة بنجاح', withdrawal: savedWithdrawal };
     } catch (e) {
@@ -17418,6 +17913,7 @@ class LocalDatabase {
 
       eventBus.publish(SYSTEM_EVENTS.VAULT_UPDATED, {});
       eventBus.publish(SYSTEM_EVENTS.WALLET_MUTATED, {});
+      this.triggerSaveAudit();
       return { success: true, message: 'تم إلغاء تذكرة السحب واسترجاع الأرصدة بنجاح' };
     } catch (e) {
       keys.forEach((k, i) => this.setItem(k, snapshots[i]));

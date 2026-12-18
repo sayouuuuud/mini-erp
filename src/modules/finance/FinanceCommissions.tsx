@@ -220,14 +220,14 @@ export const FinanceCommissions: React.FC = () => {
         {/* Referral Commissions */}
         <Card className="p-4 bg-gradient-to-br from-purple-500/15 via-indigo-500/5 to-transparent border-purple-500/30">
           <div className="flex items-center justify-between text-zinc-400 mb-1">
-            <span className="text-xs font-bold">عمولات نظام الإحالة المصروفة:</span>
+            <span className="text-xs font-bold">إجمالي عمولات الإحالة (تراكمي تاريخي):</span>
             <Share2 className="w-5 h-5 text-purple-500" />
           </div>
-          <div className="text-2xl font-black text-purple-400 mt-1">
+          <div dir="ltr" className="text-2xl font-black text-purple-400 mt-1 inline-block tabular-nums">
             {formatCurrency(totalReferralsPaid, 'EGP')}
           </div>
           <span className="text-[10px] text-zinc-400 mt-1 block">
-            إجمالي الشركاء: {referrals.length} إحالة مسجلة
+            تراكمي كل الفترات: {referrals.length} إحالة مسجلة (الفترات المحددة تُحسب من حركات الفترة فقط)
           </span>
         </Card>
 

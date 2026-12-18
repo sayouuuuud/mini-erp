@@ -34,7 +34,10 @@ import {
   Search,
 } from 'lucide-react';
 import { eventBus, SYSTEM_EVENTS } from '../../services/eventBus';
+import { LiveAuditStatusBanner } from '../../components/finance/LiveAuditStatusBanner';
+import type { FinancialAuditReport } from '../../services/financial/financialAuditEngine';
 import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters';
+import { toCairoDateKey } from '../../utils/cairoTime';
 import { ReportEngine } from '../../services/reporting/reportEngine';
 import { ReportConfig } from '../../services/reporting/reportTypes';
 import { CustomerTicket } from '../../types/customer.types';
@@ -186,10 +189,10 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
       });
     }
 
-    // 3. Calendar filters (Today, Yesterday, Custom)
+    // 3. Calendar filters (Today, Yesterday, Custom — Cairo timezone date keys)
     return baseList.filter(t => {
       if (t.status !== 'completed') return false;
-      const tDate = t.createdAt ? t.createdAt.split('T')[0] : '';
+      const tDate = toCairoDateKey(t.createdAt) || '';
       if (!tDate) return false;
 
       if (datePreset === 'today') return tDate === todayStr;
@@ -215,9 +218,17 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
     yesterdayStr
   ]);
 
-  // Financial KPIs for the Filtered Shift
+  // Financial KPIs for the Filtered Shift (strictly using recorded receivedAmount, never falling back to requiredAmount)
   const totalShiftRevenue = useMemo(() => {
-    return money(shiftTickets.reduce((sum, t) => sum + Number(t.receivedAmount ?? t.requiredAmount ?? 0) * retainedTicketRatio(t), 0));
+    return money(
+      shiftTickets.reduce((sum, t) => {
+        const rec =
+          t.receivedAmount !== undefined && t.receivedAmount !== null && Number.isFinite(Number(t.receivedAmount))
+            ? Number(t.receivedAmount)
+            : 0;
+        return sum + rec * retainedTicketRatio(t);
+      }, 0)
+    );
   }, [shiftTickets]);
 
   const totalShiftCost = useMemo(() => {
@@ -255,7 +266,11 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
       );
 
       const totalReceivedInShift = walletTickets.reduce(
-        (sum, t) => sum + (t.receivedAmount || t.requiredAmount || 0),
+        (sum, t) =>
+          sum +
+          (t.receivedAmount !== undefined && t.receivedAmount !== null && Number.isFinite(Number(t.receivedAmount))
+            ? Number(t.receivedAmount)
+            : 0),
         0
       );
 
@@ -800,6 +815,15 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
     } catch (error) { return {plan: null, error: (error as Error).message}; }
   }, [shiftTickets, wallets, settlements]);
 
+  const preCloseAudit = useMemo<FinancialAuditReport | null>(() => {
+    if (!isOpen) return null;
+    try {
+      return db.runLiveFinancialAudit({ trigger: 'pre_shift_close' });
+    } catch {
+      return null;
+    }
+  }, [isOpen, shiftTickets, wallets, settlements]);
+
   const handleConfirmFinalSettlement = async () => {
     if (settlementLock.current) return;
     if (!isOwner || selectedDeptFilter !== 'customers' || datePreset !== 'active_shift') {
@@ -815,18 +839,24 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
       // Flush earlier actions before taking the final plan. All following writes
       // are synchronous, and the adapter commits tickets, cash and close together.
       await db.flushFinancialChanges();
+      const preCheck = db.runLiveFinancialAudit({ trigger: 'pre_shift_close' });
       const result = db.closeDistributedShift({id: settlementRequestId.current, ticketIds: shiftTickets.map(t=>t.id),
         expectedPlan: shiftPreview.plan.signature,
         notes: settlementFinalNotes.trim(), startTime: activeShiftStartTime || undefined,
         walletsSnapshot: walletBreakdown}, {id:user.id, name:user.fullName || 'المالك', role:user.role});
       if (!result.success) throw new Error(result.message);
       await db.flushFinancialChanges();
+      const postCheck = db.runLiveFinancialAudit({ trigger: 'post_shift_close' });
       const settlement = result.settlement!;
       window.dispatchEvent(new CustomEvent('shift_settled',{detail:settlement}));
       eventBus.publish(SYSTEM_EVENTS.WALLET_MUTATED,{});
       eventBus.publish(SYSTEM_EVENTS.VAULT_UPDATED,{});
       eventBus.publish('SHIFT_SETTLED',settlement);
-      showToast('success','تم إغلاق الوردية',`تم تصفير الاستقبال وتوزيع ${formatCurrency(settlement.totalTransferredEGP||0)}؛ الرئيسية استلمت تكلفة البضاعة فقط ${formatCurrency(settlement.distribution?.goods||0)}.`);
+      if (postCheck.status === 'discrepancy' && postCheck.discrepancyCount > preCheck.discrepancyCount) {
+        showToast('warning','تنبيه رقابي بعد التصفية',`تم إغلاق الوردية لكن رُصد ${postCheck.discrepancyCount} فروق مالية تحتاج مراجعة في شاشة الرقابة.`);
+      } else {
+        showToast('success','تم إغلاق الوردية',`تم تصفير الاستقبال وتوزيع ${formatCurrency(settlement.totalTransferredEGP||0)}؛ الرئيسية استلمت تكلفة البضاعة فقط ${formatCurrency(settlement.distribution?.goods||0)}.`);
+      }
       settlementRequestId.current = 'settle_' + crypto.randomUUID();
       reloadData(); setDatePreset('active_shift'); setSettlementStep(1); onClose();
     } catch(error) {
@@ -852,6 +882,7 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
     };
 
     const payload = {
+      tickets: shiftTickets,
       revenue: totalShiftRevenue,
       cost: totalShiftCost,
       profit: totalShiftProfit,
@@ -2821,6 +2852,17 @@ export const ShiftSettlementModal: React.FC<ShiftSettlementModalProps> = ({
                           <p>توزيع النقد على جميع الخزن وإغلاق الوردية عملية واحدة؛ لا يظهر النجاح قبل تأكيد الحفظ.</p>
                           {shiftPreview.error && <p role="alert" className="text-rose-500">{shiftPreview.error}</p>}
                         </div>
+
+                        <LiveAuditStatusBanner
+                          report={preCloseAudit}
+                          compact
+                          title="فحص الرقابة قبل تصفية الوردية"
+                          canRunManualAudit={isOwner}
+                          onRunManualAudit={() => {
+                            db.runLiveFinancialAudit({ trigger: 'pre_shift_close' });
+                            reloadData();
+                          }}
+                        />
                       </div>
 
                       <div>

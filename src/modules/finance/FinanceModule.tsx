@@ -35,6 +35,8 @@ import {
   Building
 } from 'lucide-react';
 import { ReportGeneratorModal } from '../../components/reporting/ReportGeneratorModal';
+import { LiveAuditStatusBanner } from '../../components/finance/LiveAuditStatusBanner';
+import { formatAuditDiscrepancyTotals, type FinancialAuditReport } from '../../services/financial/financialAuditEngine';
 import { ReportTemplateType } from '../../services/reporting/reportTypes';
 import { DepositVoucherModal } from './DepositVoucherModal';
 import { useLayoutOrder } from '../../context/LayoutOrderContext';
@@ -153,6 +155,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
   const [isDepositVoucherOpen, setIsDepositVoucherOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [reportTemplateType, setReportTemplateType] = useState<ReportTemplateType>('dashboard');
+  const [liveAudit, setLiveAudit] = useState<FinancialAuditReport | null>(null);
 
   // Load and refresh all finance data
   const loadAllFinanceData = useCallback(() => {
@@ -164,6 +167,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
     setSettlements(db.getShiftSettlements());
     setAttendance(db.getAttendanceRecords());
     setSalaries(db.getSalarySlips());
+    setLiveAudit(db.runLiveFinancialAudit({ trigger: 'open_finance' }));
   }, [filter]);
 
   useEffect(() => {
@@ -176,6 +180,11 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
     const unsubDebt = eventBus.subscribe(SYSTEM_EVENTS.DEBT_UPDATED, loadAllFinanceData);
     const unsubCustomer = eventBus.subscribe(SYSTEM_EVENTS.CUSTOMER_CREATED, loadAllFinanceData);
     const unsubWallet = eventBus.subscribe(SYSTEM_EVENTS.WALLET_MUTATED, loadAllFinanceData);
+    const unsubAudit = eventBus.subscribe(SYSTEM_EVENTS.AUDIT_UPDATED, (rep?: FinancialAuditReport) => {
+      if (rep && !rep.periodStart && !rep.periodEnd) {
+        setLiveAudit(rep);
+      }
+    });
 
     return () => {
       unsubTx();
@@ -184,6 +193,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
       unsubDebt();
       unsubCustomer();
       unsubWallet();
+      unsubAudit();
     };
   }, [loadAllFinanceData]);
 
@@ -413,6 +423,24 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
           })}
         </div>
       </Card>
+
+      {/* Live Financial Audit Banner */}
+      <LiveAuditStatusBanner
+        report={liveAudit}
+        canRunManualAudit={['admin', 'owner'].includes(String(user?.role || ''))}
+        onRunManualAudit={() => {
+          const rep = db.runLiveFinancialAudit({ trigger: 'manual' });
+          setLiveAudit(rep);
+          const totals = formatAuditDiscrepancyTotals(rep);
+          showToast(
+            rep.status === 'matched' ? 'success' : 'warning',
+            'اكتمل الفحص المالي اليدوي',
+            rep.status === 'matched'
+              ? 'لم يتم رصد أي فروق مالية'
+              : `تم رصد ${rep.discrepancyCount} فروق (${totals.inlineText})`
+          );
+        }}
+      />
 
       {/* Tab 1: Financial Overview & Unified Ledger */}
       {activeTab === 'overview' && (

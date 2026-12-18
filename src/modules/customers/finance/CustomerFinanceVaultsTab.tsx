@@ -11,7 +11,8 @@ import { useNotifications } from '../../../context/NotificationContext';
 import { eventBus, SYSTEM_EVENTS } from '../../../services/eventBus';
 import { SafeTransaction, SafeCategory, DailyClosureReport } from '../../../types/finance.types';
 import { StoreWallet } from '../../../types/topup.types';
-import { formatCurrency, formatDateTime, isStoreWalletTxPositive } from '../../../utils/formatters';
+import { formatCurrency, formatDateTime, formatNativeCurrency, getDocumentedExchangeRate, isStoreWalletTxPositive } from '../../../utils/formatters';
+import { getCairoTodayKey, isIsoInCairoRange } from '../../../utils/cairoTime';
 import { exportToExcel } from '../../../utils/excelExport';
 import { DailySettlementModal } from './DailySettlementModal';
 import { WalletProfileModal } from '../../tickets/WalletProfileModal';
@@ -218,8 +219,12 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
       return;
     }
     const isUSD = editingTx.currency === 'USD';
-    const rate = editingTx.usdExchangeRate || 50;
-    const finalAmount = isUSD ? numAmt * rate : numAmt;
+    const rate = isUSD ? (editingTx.usdExchangeRate || getDocumentedExchangeRate()) : 1;
+    if (isUSD && (!rate || rate <= 0)) {
+      showToast('error', 'سعر صرف غير موثق', 'يرجى توثيق سعر صرف الدولار قبل تعديل حركة بالدولار');
+      return;
+    }
+    const finalAmount = isUSD ? numAmt * rate! : numAmt;
     const finalUsdAmount = isUSD ? numAmt : undefined;
 
     db.updateSafeTransaction(editingTx.id, {
@@ -282,15 +287,28 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
     showToast('success', 'تم تطبيق الفلتر', 'تم تحديث كافة المؤشرات وحركات الخزينة والمحافظ للفترة المحددة.');
   };
 
-  // Filtered Ledger Transactions based on Calendar & Advanced Filters
+  // Filtered Ledger Transactions based on Calendar & Advanced Filters (structured type/category + Cairo timezone)
   const filteredTransactions = useMemo(() => {
     return safeTransactions.filter(tx => {
-      // Type
+      // Type (by structured type/category, NEVER parsing free-text descriptions)
       if (calendarFilter.txType !== 'all') {
         if (calendarFilter.txType === 'cash_in' && tx.type !== 'cash_in') return false;
         if (calendarFilter.txType === 'cash_out' && tx.type !== 'cash_out') return false;
-        if (calendarFilter.txType === 'transfer' && tx.type !== 'transfer' && tx.category !== 'wallet_transfer') return false;
-        if (calendarFilter.txType === 'shift_settlement' && tx.category !== 'shift_settlement' && !tx.description?.includes('تصفية وردية')) return false;
+        if (
+          calendarFilter.txType === 'transfer' &&
+          tx.type !== 'transfer' &&
+          tx.category !== 'wallet_transfer' &&
+          tx.category !== 'treasury_transfer'
+        ) {
+          return false;
+        }
+        if (
+          calendarFilter.txType === 'shift_settlement' &&
+          tx.category !== 'shift_settlement' &&
+          tx.category !== 'shift_distribution'
+        ) {
+          return false;
+        }
         if (calendarFilter.txType === 'expense' && tx.category !== 'expense') return false;
         if (calendarFilter.txType === 'profit' && tx.category !== 'sales') return false;
       }
@@ -300,11 +318,11 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
         return false;
       }
 
-      // Date Range
-      if (calendarFilter.dateFrom && tx.createdAt < calendarFilter.dateFrom + 'T00:00:00') {
-        return false;
-      }
-      if (calendarFilter.dateTo && tx.createdAt > calendarFilter.dateTo + 'T23:59:59') {
+      // Cairo Date Range
+      if (
+        (calendarFilter.dateFrom || calendarFilter.dateTo) &&
+        !isIsoInCairoRange(tx.createdAt, calendarFilter.dateFrom || undefined, calendarFilter.dateTo || undefined)
+      ) {
         return false;
       }
 
@@ -337,7 +355,7 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
     });
   }, [safeTransactions, calendarFilter]);
 
-  // Dynamic Period Metrics Calculation
+  // Dynamic Period Metrics Calculation (Cairo timezone + structured categories + separate expenses vs cash-out)
   const periodMetrics = useMemo<FinancialPeriodMetrics>(() => {
     let totalInflowsEGP = 0;
     let totalInflowsUSD = 0;
@@ -348,23 +366,25 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
     let totalProfitsEGP = 0;
     let totalExpensesEGP = 0;
 
-    const from = calendarFilter.dateFrom ? calendarFilter.dateFrom + 'T00:00:00' : '';
-    const to = calendarFilter.dateTo ? calendarFilter.dateTo + 'T23:59:59' : '';
+    const from = calendarFilter.dateFrom || undefined;
+    const to = calendarFilter.dateTo || undefined;
+    const curFilter = calendarFilter.currency || 'all';
 
     for (const tx of safeTransactions) {
-      if (from && tx.createdAt < from) continue;
-      if (to && tx.createdAt > to) continue;
+      if ((from || to) && !isIsoInCairoRange(tx.createdAt, from, to)) continue;
+      const txCurrency = (tx.currency || 'EGP') as 'EGP' | 'USD';
+      if (curFilter !== 'all' && txCurrency !== curFilter) continue;
 
-      const isUSD = tx.currency === 'USD';
+      const isUSD = txCurrency === 'USD';
       const uAmt = tx.usdAmount || (isUSD ? tx.amount : 0);
       const egpAmt = isUSD ? 0 : tx.amount;
 
       const isTransfer =
         tx.type === 'transfer' ||
         tx.category === 'wallet_transfer' ||
+        tx.category === 'treasury_transfer' ||
         tx.category === 'shift_settlement' ||
-        tx.description?.includes('تحويل') ||
-        tx.description?.includes('تصفية');
+        tx.category === 'shift_distribution';
 
       if (isTransfer) {
         if (isUSD) totalTransfersUSD += uAmt;
@@ -379,14 +399,27 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
         else totalOutflowsEGP += Math.abs(egpAmt);
       }
 
-      if (tx.category === 'expense' || (tx.type === 'cash_out' && !isTransfer)) {
-        totalExpensesEGP += egpAmt;
+      // Only actual operating expense entries count as expenses (NEVER fold non-expense cash-outs!)
+      if (!isUSD && tx.category === 'expense') {
+        totalExpensesEGP += Math.abs(egpAmt);
       }
     }
 
-    totalProfitsEGP = db.getSystemWalletViewTransactions('w_profits')
-      .filter(tx => tx.sourceType !== 'loss_settlement' && (!from || tx.createdAt >= from) && (!to || tx.createdAt <= to))
-      .reduce((sum, tx) => sum + (isStoreWalletTxPositive(tx) ? Math.abs(tx.amount) : -Math.abs(tx.amount)), 0);
+    if (curFilter === 'all' || curFilter === 'EGP') {
+      totalProfitsEGP = db
+        .getSystemWalletViewTransactions('w_profits')
+        .filter(
+          tx =>
+            tx.sourceType !== 'loss_settlement' &&
+            !tx.auditOnly &&
+            isIsoInCairoRange(tx.createdAt, from, to)
+        )
+        .reduce(
+          (sum, tx) =>
+            sum + (isStoreWalletTxPositive(tx) ? Math.abs(tx.amount) : -Math.abs(tx.amount)),
+          0
+        );
+    }
 
     const netEGP = totalInflowsEGP - totalOutflowsEGP;
     const netUSD = totalInflowsUSD - totalOutflowsUSD;
@@ -404,7 +437,7 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
       netUSD: Math.round(netUSD * 100) / 100,
       transactionCount: filteredTransactions.length
     };
-  }, [safeTransactions, allWallets, refreshTrigger, calendarFilter.dateFrom, calendarFilter.dateTo, filteredTransactions.length]);
+  }, [safeTransactions, allWallets, refreshTrigger, calendarFilter.dateFrom, calendarFilter.dateTo, calendarFilter.currency, filteredTransactions.length]);
 
   // Handle Add Transaction submit
   const handleAddTransactionSubmit = (e: React.FormEvent) => {
@@ -533,7 +566,7 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
                 <h2 className="text-xl font-black text-zinc-900 dark:text-white">
                   الخزنة الرئيسية (Main System Safe)
                 </h2>
-                <Badge variant="success" size="sm">الخزنة المركزية 100%</Badge>
+                <Badge variant="success" size="sm">الخزنة الرئيسية</Badge>
               </div>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 تحديث تلقائي لحظي لكافة الإيرادات، مبيعات التذاكر، والمصروفات، مع تسوية وإغلاق كل 24 ساعة
@@ -606,17 +639,27 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
           </div>
         )}
 
-        <FinancialTreasuries revision={refreshTrigger} onChanged={handleRefresh}/>
+        <FinancialTreasuries
+          revision={refreshTrigger}
+          onChanged={handleRefresh}
+          onOpenSystemWalletProfile={sysWalletId => {
+            const found = systemWallets.find(sw => sw.id === sysWalletId);
+            if (found) {
+              setSelectedWalletForProfile(found);
+              setIsWalletProfileOpen(true);
+            }
+          }}
+        />
 
         {/* 9 Required Main Vault Metrics Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-4">
           {/* 1. EGP Balance */}
           <div className="p-3.5 rounded-xl bg-white/70 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800">
-            <span className="text-[11px] font-bold text-zinc-500 block">إجمالي النقد الفعلي بالجنيه</span>
-            <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 block mt-1">
-              {formatCurrency(summary.balanceEGP)}
+            <span className="text-[11px] font-bold text-zinc-500 block">رصيد الخزنة الرئيسية (جنيه)</span>
+            <span dir="ltr" className="text-lg font-black text-emerald-600 dark:text-emerald-400 inline-block mt-1 tabular-nums">
+              {formatNativeCurrency(summary.balanceEGP, 'EGP')}
             </span>
-            <span className="text-[10px] text-zinc-400 block mt-0.5">النقدية الحالية بالجنيه</span>
+            <span className="text-[10px] text-zinc-400 block mt-0.5">نقد الخزنة الرئيسية وحدها</span>
           </div>
 
           {/* 2. USD Balance */}
@@ -711,183 +754,7 @@ export const CustomerFinanceVaultsTab: React.FC = () => {
         isApplied={isFilterActive}
       />
 
-      {/* ============================================================= */}
-      {/* 2️⃣ [ محافظ النظام المنقولة من قسم التذاكر ] SYSTEM WALLETS */}
-      {/* ============================================================= */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-purple-500" />
-            <h3 className="text-base font-black text-zinc-900 dark:text-white">
-              محافظ النظام التراكمية (نُقلت من قسم التذاكر)
-            </h3>
-            <Badge variant="info" size="sm">{systemWallets.length} محافظ رسمية</Badge>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                try {
-                  db.recalculateSystemWallets();
-                  handleRefresh();
-                  showToast('success', 'تمت المزامنة الفورية', 'تمت إعادة مطابقة محافظ النظام التراكمية مع حركة التذاكر الحالية بنجاح.');
-                } catch (e) {
-                  console.error(e);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/20 transition-all cursor-pointer shadow-sm active:scale-95"
-              title="إعادة احتساب ومزامنة فورية للمحافظ التراكمية مع التذاكر النشطة"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>مزامنة المحافظ</span>
-            </button>
-            <span className="text-xs text-zinc-500 hidden sm:inline">
-              نتائج التذاكر والالتزامات للمراجعة؛ النقد الفعلي في الخزن أعلاه
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-          {systemWallets.map(w => {
-            const isProfits = w.id === 'w_profits' || w.systemType === 'profits' || w.type === 'profits';
-            const isCashback = w.id === 'w_cashback' || w.systemType === 'cashback';
-            const isTrust = w.id === 'w_trust' || w.systemType === 'trust';
-            const isReferrals = w.id === 'w_referrals' || w.systemType === 'referrals';
-            const isExpenses = w.id === 'w_operating_expenses' || w.systemType === 'operating_expenses';
-
-            const displayBalance = w.balance;
-
-            // Calculate period-specific activity when date filter is active
-            const hasDateFilter = Boolean(calendarFilter.dateFrom || calendarFilter.dateTo);
-            let periodIn = 0;
-            let periodOut = 0;
-            if (hasDateFilter) {
-              const from = calendarFilter.dateFrom ? calendarFilter.dateFrom + 'T00:00:00' : '';
-              const to = calendarFilter.dateTo ? calendarFilter.dateTo + 'T23:59:59' : '';
-              for (const tx of db.getSystemWalletViewTransactions(w.id)) {
-                if (tx.sourceType === 'loss_settlement') continue;
-                if (from && tx.createdAt < from) continue;
-                if (to && tx.createdAt > to) continue;
-                if (isStoreWalletTxPositive(tx)) periodIn += Math.abs(tx.amount);
-                else periodOut += Math.abs(tx.amount);
-              }
-            }
-
-            return (
-              <div
-                key={w.id}
-                onClick={() => {
-                  setSelectedWalletForProfile(w);
-                  setIsWalletProfileOpen(true);
-                }}
-                className={`p-4 rounded-2xl border shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer group flex flex-col justify-between h-full relative overflow-hidden backdrop-blur-sm ${
-                  isProfits
-                    ? 'bg-gradient-to-b from-emerald-500/10 via-emerald-500/5 to-transparent border-emerald-500/30 hover:border-emerald-500/60'
-                    : isCashback
-                    ? 'bg-gradient-to-b from-fuchsia-500/10 via-fuchsia-500/5 to-transparent border-fuchsia-500/30 hover:border-fuchsia-500/60'
-                    : isTrust
-                    ? 'bg-gradient-to-b from-amber-500/10 via-amber-500/5 to-transparent border-amber-500/30 hover:border-amber-500/60'
-                    : isExpenses
-                    ? 'bg-gradient-to-b from-rose-500/10 via-rose-500/5 to-transparent border-rose-500/30 hover:border-rose-500/60'
-                    : 'bg-gradient-to-b from-purple-500/10 via-purple-500/5 to-transparent border-purple-500/30 hover:border-purple-500/60'
-                }`}
-              >
-                {/* Header */}
-                <div className="flex items-start justify-between gap-2 pb-3 border-b border-zinc-100 dark:border-zinc-800">
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center font-black shrink-0 shadow-xs ${
-                        isProfits
-                          ? 'bg-emerald-500/15 text-emerald-500'
-                          : isCashback
-                          ? 'bg-fuchsia-500/15 text-fuchsia-500'
-                          : isTrust
-                          ? 'bg-amber-500/15 text-amber-500'
-                          : isExpenses
-                          ? 'bg-rose-500/15 text-rose-500'
-                          : 'bg-purple-500/15 text-purple-500'
-                      }`}
-                    >
-                      {isProfits ? (
-                        <TrendingUp className="w-5 h-5" />
-                      ) : isCashback ? (
-                        <Gift className="w-5 h-5" />
-                      ) : isTrust ? (
-                        <Coins className="w-5 h-5" />
-                      ) : isExpenses ? (
-                        <Cpu className="w-5 h-5" />
-                      ) : (
-                        <Share2 className="w-5 h-5" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <h4 className="font-bold text-sm text-zinc-900 dark:text-zinc-100 truncate">
-                        {w.name}
-                      </h4>
-                      <p className="text-[11px] text-zinc-500 truncate">
-                        {isProfits
-                          ? 'أرباح العمليات والتذاكر'
-                          : isCashback
-                          ? 'كاش باك العملاء المتاح'
-                          : isTrust
-                          ? 'ديون وأمانات المتجر'
-                          : isExpenses
-                          ? 'مصاريف التشغيل والسيرفرات'
-                          : 'عمولات شركاء النجاح'}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="default" size="sm">نظام</Badge>
-                </div>
-
-                {/* Balance */}
-                <div className="py-3">
-                  <span className="text-[11px] text-zinc-500 block">الرصيد التراكمي</span>
-                  <span
-                    className={`text-2xl font-black block mt-1 tracking-tight ${
-                      isProfits
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : isCashback
-                        ? 'text-fuchsia-600 dark:text-fuchsia-400'
-                        : isTrust
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : isExpenses
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : 'text-purple-600 dark:text-purple-400'
-                    }`}
-                  >
-                    {formatCurrency(displayBalance)}
-                  </span>
-
-                  {/* Period Specific Movement Badge */}
-                  {hasDateFilter && (
-                    <div className="mt-2.5 p-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-[10px] font-mono space-y-1">
-                      <div className="flex items-center justify-between text-zinc-400">
-                        <span>حركة الفترة:</span>
-                        <span className={periodIn - periodOut >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                          {periodIn - periodOut >= 0 ? '+' : ''}{formatCurrency(periodIn - periodOut)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[9.5px]">
-                        <span className="text-emerald-500">وارد: +{formatCurrency(periodIn)}</span>
-                        <span className="text-rose-400">صادر: -{formatCurrency(periodOut)}</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Footer details */}
-                <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-500">
-                  <span>إجمالي الإيداعات: {formatCurrency(w.totalReceived || 0)}</span>
-                  <span className="text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white transition-colors">
-                    عرض السجل ➔
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      {/* Unified System Wallets are integrated inside FinancialTreasuries cards above */}
 
       {/* ============================================================= */}
       {/* 3️⃣ [ دفتر حركة الخزينة ] VAULT MOVEMENT LEDGER TABLE */}

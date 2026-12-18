@@ -66,6 +66,7 @@ export const SYSTEM_EVENTS = {
   // System & Settings Events
   SETTINGS_UPDATED: 'settings:updated',
   AUDIT_LOGGED: 'audit:logged',
+  AUDIT_UPDATED: 'audit:updated',
   BACKUP_CREATED: 'system:backup_created',
   BACKUP_RESTORED: 'system:backup_restored'
 } as const;
