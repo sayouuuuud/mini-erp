@@ -178,7 +178,7 @@
 - [x] 3.01 — بيع التاجر وعزل حسابات الزبائن (اجتاز `node tests/test_phase3_01_dealer_sale_isolation.cjs` 6/6)
 - [x] 3.02 — أرصدة التاجر والتعديل والتصفية (اجتاز `node tests/test_phase3_02_dealer_balance_edit_settlement.cjs` 13/13، منها عزل المعرّفات وتكرار تعديل المكتسب بعد إعادة التحميل. نجحت الحزمة الكاملة 15/15)
 - [x] 3.03 — الإحالات (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_303_referrals.ts` 5/5)
-- [ ] 3.04 — الأمانات
+- [x] 3.04 — الأمانات (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_304_trust.ts` 3/3)
 - [x] 3.05 — تحويل الكاش باك (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_305_cashback_transfer.ts` 7/7)
 - [ ] 3.06 — الأرباح وتمويل التحويل
 - [x] 3.07 — مخصص التشغيل وصرفه (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_307_operating_expenses.ts` 1/1)
@@ -188,7 +188,7 @@
 - [ ] 3.11 — العملات والجرد
 - [ ] 3.12 — المخزون وتكلفة البيع
 - [x] 3.13 — الاحتيال والصلاحيات (اجتاز `TZ=Africa/Cairo node --import tsx --test --test-force-exit tests/test_phase3_313_fraud_permissions.ts` 9/9 + `test_ticket_fraud.cjs` 17/17 + `test_fraud_ui.cjs` PASS)
-- [ ] 3.14 — ثبات الفاتورة
+- [x] 3.14 — ثبات الفاتورة (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_314_invoice_snapshot.ts` 6/6)
 - [ ] 3.15 — بناء مرجع حسابي مستقل وتجربة قصيرة
 - [ ] 3.16 — اختبار تحمّل 10,000 عملية والقبول النهائي
 

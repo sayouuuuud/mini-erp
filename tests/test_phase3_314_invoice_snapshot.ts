@@ -1018,9 +1018,30 @@ test('3.14 [5] getTicketCustomerBalanceSnapshot must distinguish tickets with th
 });
 
 // ---------------------------------------------------------------------------
-// 6. Legacy ticket without snapshots or wallet tx falls back to live balance
+// 6. Saved ticket preserves frozen snapshots; legacy ticket without snapshots
+//    or wallet ledger never leaks mutated live balances (returns 0 instead)
 // ---------------------------------------------------------------------------
-test('3.14 [6] getTicketCustomerBalanceSnapshot without saved snapshots must not drift to live mutated customer balances', async () => {
+test('3.14 [6] Frozen ticket stays immutable and legacy ticket without snapshot/ledger returns 0 instead of leaking live balance', async () => {
+  // (a) Ticket saved through the normal path with frozen balance snapshots
+  const tFrozen = {
+    ...buildTicket1('TKT-314-FROZEN-CHECK'),
+    id: 'tkt_314_frozen_check',
+  };
+  const envA = await loadFresh({ tickets: [tFrozen] });
+  const frozenBefore = envA.getTicketCustomerBalanceSnapshot(envA.db.getTicketById('tkt_314_frozen_check'));
+  assert.deepEqual(frozenBefore, { primaryBalance: 44.18, cashbackBalance: 11.06, referralBalance: 7.5 });
+
+  mutateWorldAfterSave(envA.db, envA.supabaseStorage, envA.transport);
+  await envA.rehydrate();
+
+  const frozenAfter = envA.getTicketCustomerBalanceSnapshot(envA.db.getTicketById('tkt_314_frozen_check'));
+  assert.deepEqual(
+    frozenAfter,
+    { primaryBalance: 44.18, cashbackBalance: 11.06, referralBalance: 7.5 },
+    `Expected frozen ticket snapshot to stay immutable, got ${JSON.stringify(frozenAfter)}`
+  );
+
+  // (b) Legacy ticket without saved snapshots and without any matching ledger transaction
   const tNoSnap = {
     ...buildTicket1('TKT-314-NOSNAP'),
     id: 'tkt_314_nosnap',
@@ -1031,20 +1052,21 @@ test('3.14 [6] getTicketCustomerBalanceSnapshot without saved snapshots must not
     cashbackBalanceSnapshot: undefined,
     referralBalanceSnapshot: undefined,
   };
+  const envB = await loadFresh({ tickets: [tNoSnap] });
+  const legacyBefore = envB.getTicketCustomerBalanceSnapshot(envB.db.getTicketById('tkt_314_nosnap'));
+  assert.deepEqual(legacyBefore, { primaryBalance: 0, cashbackBalance: 0, referralBalance: 0 });
 
-  const env = await loadFresh({ tickets: [tNoSnap] });
-  const { db, supabaseStorage, transport, rehydrate, getTicketCustomerBalanceSnapshot } = env;
+  // Mutate live customer balances to 999.99 / 555.55 / 333.33, prices, and cashback rate, then rehydrate
+  mutateWorldAfterSave(envB.db, envB.supabaseStorage, envB.transport);
+  await envB.rehydrate();
 
-  const snapBefore = getTicketCustomerBalanceSnapshot(db.getTicketById('tkt_314_nosnap'));
-  assert.deepEqual(snapBefore, { primaryBalance: 44.18, cashbackBalance: 11.06, referralBalance: 7.5 });
-
-  mutateWorldAfterSave(db, supabaseStorage, transport);
-  await rehydrate();
-
-  const snapAfter = getTicketCustomerBalanceSnapshot(db.getTicketById('tkt_314_nosnap'));
+  const legacyAfter = envB.getTicketCustomerBalanceSnapshot(envB.db.getTicketById('tkt_314_nosnap'));
   assert.deepEqual(
-    snapAfter,
-    snapBefore,
-    `Expected historical snapshot to stay ${JSON.stringify(snapBefore)}, but drifted to live balance ${JSON.stringify(snapAfter)}`
+    legacyAfter,
+    { primaryBalance: 0, cashbackBalance: 0, referralBalance: 0 },
+    `Expected legacy ticket without snapshot/ledger to return 0 instead of leaking live balances, got ${JSON.stringify(legacyAfter)}`
   );
+  assert.notEqual(legacyAfter.primaryBalance, 999.99);
+  assert.notEqual(legacyAfter.cashbackBalance, 555.55);
+  assert.notEqual(legacyAfter.referralBalance, 333.33);
 });

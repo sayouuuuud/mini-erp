@@ -3855,18 +3855,19 @@ class LocalDatabase {
     const customer = this.getCustomerById(customerId);
     if (!customer) throw new Error('Customer not found');
 
-    const balanceBefore = customer.balance;
+    const balanceBefore = money(customer.accountBalance !== undefined ? customer.accountBalance : (customer.balance || 0));
     let balanceAfter = balanceBefore;
 
     if (type === 'deposit' || type === 'refund' || type === 'cashback_in' || type === 'commission_in') {
-      balanceAfter += amount;
+      balanceAfter = money(balanceAfter + amount);
     } else if (type === 'withdrawal' || type === 'purchase') {
-      balanceAfter -= amount;
+      balanceAfter = money(balanceAfter - amount);
     } else if (type === 'adjustment') {
-      balanceAfter = amount;
+      balanceAfter = money(amount);
     }
 
     customer.balance = balanceAfter;
+    customer.accountBalance = balanceAfter;
     if (type === 'purchase') {
       customer.totalSpent += amount;
       customer.totalOrders += 1;
