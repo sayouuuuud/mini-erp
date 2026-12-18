@@ -33,7 +33,7 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
 }) => {
   const { user } = useAuth();
   const { showToast } = useNotifications();
-  const isOwner = user?.role === 'admin';
+  const isOwner = user?.role === 'admin' || (user?.role as string) === 'owner';
 
   // Active Tab for Admin (Problem vs Fraud)
   const [activeTab, setActiveTab] = useState<'problem' | 'fraud'>(
@@ -99,6 +99,12 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
         ? 'شحن لحساب غلط / مبلغ غلط'
         : 'مشكلة تنفيذية';
 
+    const res = db.updateTicketStatus(ticket.id, 'problem', user || undefined, `تسجيل مشكلة: [${reasonLabel}] - ${problemDescription}`);
+    if (!res || !res.success) {
+      showToast('error', 'تعذر تسجيل المشكلة', res?.message || 'التذكرة مقفلة أو غير مسموح بتعديلها');
+      return;
+    }
+
     ticket.status = 'problem';
     ticket.problemDetails = {
       reason: problemReason,
@@ -109,7 +115,6 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
     };
     ticket.updatedAt = new Date().toISOString();
 
-    db.updateTicketStatus(ticket.id, 'problem', user || undefined, `تسجيل مشكلة: [${reasonLabel}] - ${problemDescription}`);
     showToast('warning', 'تم تسجيل المشكلة', `تم تحويل التذكرة #${ticket.ticketNumber} إلى حالة [في مشكلة] للمراجعة`);
     onUpdated();
     onClose();
@@ -558,6 +563,14 @@ export const TicketProblemModal: React.FC<TicketProblemModalProps> = ({
         {/* ========================================================= */}
         {/* TAB 2: حالة "الاحتيال" (المسؤول أو المالك فقط)              */}
         {/* ========================================================= */}
+        {activeTab === 'fraud' && !isOwner && (
+          <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-center space-y-2">
+            <ShieldAlert className="w-6 h-6 text-rose-400 mx-auto" />
+            <p className="text-sm font-bold text-rose-300">تذكرة مسجلة كحالة احتيال</p>
+            <p className="text-xs text-zinc-400">هذه التذكرة مقفلة ومخصصة للمراجعة من قِبل المسؤول أو المالك فقط ولا يمكن تعديلها من حساب الموظف.</p>
+          </div>
+        )}
+
         {activeTab === 'fraud' && isOwner && (
           <div className="space-y-4">
             {/* Rules Golden Table Card */}

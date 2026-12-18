@@ -137,7 +137,8 @@ export const PrintInvoiceModal: React.FC<PrintInvoiceModalProps> = ({
   const handleShareWhatsApp = () => {
     const phoneToUse = ticket.customerPhone.replace(/[^0-9]/g, '');
     const cleanPhone = phoneToUse.startsWith('0') ? '2' + phoneToUse : phoneToUse;
-    const effectiveReceived = ticket.receivedAmount > 0 ? ticket.receivedAmount : ticket.requiredAmount;
+    const hasExplicitReceived = ticket.receivedAmount !== undefined && ticket.receivedAmount !== null && Number.isFinite(Number(ticket.receivedAmount));
+    const effectiveReceived = hasExplicitReceived ? Math.max(0, Number(ticket.receivedAmount)) : ticket.requiredAmount;
     
     let walletMsg = '';
     if (ticket.accountBalanceUsed && ticket.accountBalanceUsed > 0) {
@@ -531,14 +532,14 @@ export const PrintInvoiceModal: React.FC<PrintInvoiceModalProps> = ({
 
               <div className="flex justify-between text-sm font-black text-black">
                 <span className="font-sans">{isReservationPending ? 'المبلغ المدفوع (مقدم الحجز المسدد):' : 'المبلغ المدفوع (المستلم):'}</span>
-                <span className="text-base text-emerald-700">{ticket.receivedAmount || ticket.requiredAmount} ج.م</span>
+                <span className="text-base text-emerald-700">{(ticket.receivedAmount !== undefined && ticket.receivedAmount !== null && Number.isFinite(Number(ticket.receivedAmount))) ? Math.max(0, Number(ticket.receivedAmount)) : ticket.requiredAmount} ج.م</span>
               </div>
 
               {/* Reservation Remaining Due on Delivery */}
-              {isReservationPending && (ticket.requiredAmount > (ticket.receivedAmount || ticket.requiredAmount)) && (
+              {isReservationPending && (ticket.requiredAmount > ((ticket.receivedAmount !== undefined && ticket.receivedAmount !== null && Number.isFinite(Number(ticket.receivedAmount))) ? Math.max(0, Number(ticket.receivedAmount)) : ticket.requiredAmount)) && (
                 <div className="flex justify-between text-amber-700 font-bold bg-amber-50 p-1 rounded">
                   <span className="font-sans">⏳ المتبقي سداده عند التسليم:</span>
-                  <span className="font-mono">{ticket.requiredAmount - (ticket.receivedAmount || ticket.requiredAmount)} ج.م</span>
+                  <span className="font-mono">{ticket.requiredAmount - ((ticket.receivedAmount !== undefined && ticket.receivedAmount !== null && Number.isFinite(Number(ticket.receivedAmount))) ? Math.max(0, Number(ticket.receivedAmount)) : ticket.requiredAmount)} ج.م</span>
                 </div>
               )}
 

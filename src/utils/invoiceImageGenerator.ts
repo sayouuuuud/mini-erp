@@ -721,9 +721,10 @@ export const generateTicketInvoiceCanvas = (
   ctx.font = 'bold 14px "Segoe UI", Tahoma, Arial, sans-serif';
   ctx.fillText(isReservationPending ? 'مقدم الحجز المسدد (Paid Deposit):' : 'المبلغ الصافي المسدد (Net Total Paid):', width - 70, currentY + 36);
 
-  const effectivePaidAmount = ticket.receivedAmount > 0 ? ticket.receivedAmount : ticket.requiredAmount;
-  const hasShortage = (ticket.shortageAmount && ticket.shortageAmount > 0) || (ticket.receivedAmount > 0 && ticket.receivedAmount < ticket.requiredAmount);
-  const shortageVal = ticket.shortageAmount || (ticket.receivedAmount > 0 && ticket.receivedAmount < ticket.requiredAmount ? Math.round((ticket.requiredAmount - ticket.receivedAmount) * 100) / 100 : 0);
+  const hasExplicitReceived = ticket.receivedAmount !== undefined && ticket.receivedAmount !== null && Number.isFinite(Number(ticket.receivedAmount));
+  const effectivePaidAmount = hasExplicitReceived ? Math.max(0, Number(ticket.receivedAmount)) : ticket.requiredAmount;
+  const hasShortage = (ticket.shortageAmount && ticket.shortageAmount > 0) || (hasExplicitReceived && effectivePaidAmount < ticket.requiredAmount);
+  const shortageVal = ticket.shortageAmount || (hasExplicitReceived && effectivePaidAmount < ticket.requiredAmount ? Math.round((ticket.requiredAmount - effectivePaidAmount) * 100) / 100 : 0);
   const hasOverpayment = ticket.overpaymentAmount && ticket.overpaymentAmount > 0;
 
   let subText = '';

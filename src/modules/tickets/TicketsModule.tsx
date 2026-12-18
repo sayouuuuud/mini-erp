@@ -101,7 +101,7 @@ interface TicketsModuleProps {
 
 export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'customers' }) => {
   const { user } = useAuth();
-  const isOwner = user?.role === 'admin';
+  const isOwner = user?.role === 'admin' || (user?.role as string) === 'owner';
   const { showToast } = useNotifications();
 
   // Primary Data
@@ -4736,7 +4736,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                           )}
 
                           {/* Problem Handler */}
-                          {tkt.status !== 'refunded' && tkt.status !== 'canceled' && (
+                          {tkt.status !== 'refunded' && tkt.status !== 'canceled' && tkt.status !== 'fraud' && (
                             <button
                               type="button"
                               onClick={() => {
@@ -4767,7 +4767,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
                                   ? 'bg-rose-600 text-white shadow-xs animate-pulse'
                                   : 'bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white'
                               }`}
-                              title={tkt.status === 'fraud' ? 'إدارة واسترداد تذكرة الاحتيال' : 'تسجيل وتفعيل حالة احتيال'}
+                              title={tkt.status === 'fraud' ? 'عرض تفاصيل تذكرة الاحتيال' : 'تسجيل وتفعيل حالة احتيال'}
                             >
                               <ShieldAlert className="w-3.5 h-3.5" />
                             </button>

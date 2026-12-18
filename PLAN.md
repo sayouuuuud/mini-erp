@@ -182,12 +182,12 @@
 - [x] 3.05 — تحويل الكاش باك (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_305_cashback_transfer.ts` 7/7)
 - [ ] 3.06 — الأرباح وتمويل التحويل
 - [x] 3.07 — مخصص التشغيل وصرفه (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_307_operating_expenses.ts` 1/1)
-- [ ] 3.08 — الديون والتحصيل
-- [ ] 3.09 — الرواتب والسلف
+- [x] 3.08 — الديون والتحصيل (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_308_debts.ts` 11/11)
+- [x] 3.09 — الرواتب والسلف (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_309_salaries.ts` 10/10)
 - [ ] 3.10 — المصروفات والتقارير
 - [ ] 3.11 — العملات والجرد
 - [ ] 3.12 — المخزون وتكلفة البيع
-- [ ] 3.13 — الاحتيال والصلاحيات
+- [x] 3.13 — الاحتيال والصلاحيات (اجتاز `TZ=Africa/Cairo node --import tsx --test --test-force-exit tests/test_phase3_313_fraud_permissions.ts` 9/9 + `test_ticket_fraud.cjs` 17/17 + `test_fraud_ui.cjs` PASS)
 - [ ] 3.14 — ثبات الفاتورة
 - [ ] 3.15 — بناء مرجع حسابي مستقل وتجربة قصيرة
 - [ ] 3.16 — اختبار تحمّل 10,000 عملية والقبول النهائي

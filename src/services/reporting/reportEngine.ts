@@ -11,6 +11,7 @@ import { Employee, SalarySlip, AttendanceRecord } from '../../types/finance.type
 import * as XLSX from 'xlsx';
 import { formatDateTime, formatDate, formatCurrency } from '../../utils/formatters';
 import { toCairoDateKey } from '../../utils/cairoTime';
+import { getTicketCustomerBalanceSnapshot } from '../../utils/ticketBalanceSnapshot';
 import { JKR_OFFICIAL_LOGO_DATA_URL } from '../../assets/logoBase64';
 
 export class ReportEngine {
@@ -370,9 +371,10 @@ export class ReportEngine {
       ? db.getCustomerById(t.customerId)
       : db.getCustomers().find(c => c.phone === t?.customerPhone);
 
-    const primaryBalance = customer ? (customer.accountBalance ?? customer.balance ?? 0) : 0;
-    const cashbackBalance = customer ? (customer.cashbackBalance ?? 0) : (t?.cashbackEarned || 0);
-    const referralBalance = customer ? (customer.referralWalletBalance ?? 0) : 0;
+    const balanceSnapshot = t ? getTicketCustomerBalanceSnapshot(t, customer) : { primaryBalance: 0, cashbackBalance: 0, referralBalance: 0 };
+    const primaryBalance = balanceSnapshot.primaryBalance;
+    const cashbackBalance = balanceSnapshot.cashbackBalance;
+    const referralBalance = balanceSnapshot.referralBalance;
 
     const getDurationText = () => {
       if (t?.executionDurationMinutes && t.executionDurationMinutes > 0) {
@@ -1322,9 +1324,7 @@ export class ReportEngine {
           .reduce((sum, i) => sum + i.amount, 0);
 
       const deductionsTotal = currentSlip?.deductions ?? 0;
-      const advancesDeduction =
-        currentSlip?.advances ??
-        (advancesRemainingTotal > 0 ? Math.min(advancesRemainingTotal, 500) : 0);
+      const advancesDeduction = currentSlip?.advances ?? 0;
 
       const baseSalary = emp.baseSalary || 0;
       const netSalary =

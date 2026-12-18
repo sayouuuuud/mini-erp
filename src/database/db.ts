@@ -4581,10 +4581,11 @@ class LocalDatabase {
       } else {
         // EGP
         const isInternalEGP = tx.category === 'capital' || tx.category === 'shift_distribution' || tx.category === 'treasury_transfer' || tx.category === 'shift_settlement' || tx.category === 'wallet_transfer' || tx.category === 'currency_exchange';
+        const isNonRevenueEGP = isInternalEGP || tx.category === 'debt_payment' || tx.category === 'customer_deposit';
         const egpDelta = this.safeTxEGPDelta(tx);
         balanceEGP += egpDelta;
         if (egpDelta > 0) {
-          if (!isInternalEGP) totalRevenueEGP += egpDelta;
+          if (!isNonRevenueEGP) totalRevenueEGP += egpDelta;
         } else if (egpDelta < 0) {
           if (!isInternalEGP) totalExpensesEGP += Math.abs(egpDelta);
         }
@@ -4636,11 +4637,16 @@ class LocalDatabase {
 
     const opNum = options?.operationNumber || `TX-${Date.now().toString().slice(-6)}`;
 
-    // Idempotency Protection: If an explicit operationNumber or referenceId was provided, check for existing transaction
-    if (options?.operationNumber || referenceId) {
-      const existingTx = txs.find(t => 
-        (options?.operationNumber && t.operationNumber === options.operationNumber) ||
-        (referenceId && t.referenceId === referenceId && t.type === type && t.category === category && Math.abs(t.amount - amount) < 0.001)
+    // Idempotency Protection: If an explicit operationNumber was provided, match strictly by it;
+    // otherwise fall back to matching referenceId + type + category + amount.
+    if (options?.operationNumber) {
+      const existingTx = txs.find(t => t.operationNumber === options.operationNumber);
+      if (existingTx) {
+        return existingTx;
+      }
+    } else if (referenceId) {
+      const existingTx = txs.find(
+        t => t.referenceId === referenceId && t.type === type && t.category === category && Math.abs(t.amount - amount) < 0.001
       );
       if (existingTx) {
         return existingTx;
@@ -5148,7 +5154,7 @@ class LocalDatabase {
     paymentDate?: string,
     paymentMethod = 'كاش (الخزنة الرئيسية)'
   ): { success: boolean; message?: string; debt?: Debt } {
-    if (amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw new Error('مبلغ السداد يجب أن يكون أكبر من الصفر');
     }
 
@@ -5160,10 +5166,19 @@ class LocalDatabase {
       throw new Error('هذا الدين مسدد بالكامل بالفعل ولا يمكن تسجيل دفعات إضافية عليه');
     }
 
-    // Cap payment to remaining balance
-    const actualPayAmount = Math.min(amount, debt.remainingAmount);
+    if (receiptNumber && (debt.installments || []).some(inst => inst.receiptNumber === receiptNumber)) {
+      return { success: false, message: 'تم تسجيل هذا الإيصال مسبقًا', debt };
+    }
+
+    if (amount > debt.remainingAmount + 0.001) {
+      throw new Error(`مبلغ السداد (${amount}) يتجاوز المتبقي من الدين (${debt.remainingAmount})`);
+    }
+
+    const actualPayAmount = Math.round(Math.min(amount, debt.remainingAmount) * 100) / 100;
     const nowIso = new Date().toISOString();
     const dateStr = paymentDate || nowIso.split('T')[0];
+    const installmentId = `inst_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const safeOpNumber = receiptNumber ? `debt_inst_${debt.id}_${receiptNumber}` : `debt_inst_${installmentId}`;
 
     debt.paidAmount = Math.round((debt.paidAmount + actualPayAmount) * 100) / 100;
     debt.remainingAmount = Math.max(0, Math.round((debt.totalAmount - debt.paidAmount) * 100) / 100);
@@ -5188,6 +5203,7 @@ class LocalDatabase {
         {
           currency: debt.currency || 'EGP',
           usdAmount: isUSD ? actualPayAmount : undefined,
+          operationNumber: safeOpNumber,
           notes: `طريقة الدفع: ${paymentMethod}${notes ? ` | ${notes}` : ''}`,
           user
         }
@@ -5204,6 +5220,7 @@ class LocalDatabase {
         {
           currency: debt.currency || 'EGP',
           usdAmount: isUSD ? actualPayAmount : undefined,
+          operationNumber: safeOpNumber,
           notes: `طريقة الدفع: ${paymentMethod}${notes ? ` | ${notes}` : ''}`,
           user
         }
@@ -5212,7 +5229,7 @@ class LocalDatabase {
     }
 
     const installment: DebtInstallment = {
-      id: 'inst_' + Date.now(),
+      id: installmentId,
       debtId,
       amount: actualPayAmount,
       currency: debt.currency || 'EGP',
@@ -5391,6 +5408,9 @@ class LocalDatabase {
   ): EmployeeAdvance {
     const emp = this.getEmployeeById(employeeId);
     if (!emp) throw new Error('Employee not found');
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('مبلغ السلفة يجب أن يكون أكبر من الصفر');
+    }
 
     const now = new Date();
     const reqD = requestDate || now.toISOString().split('T')[0];
@@ -5507,6 +5527,9 @@ class LocalDatabase {
   ): EmployeeIncentive {
     const emp = this.getEmployeeById(employeeId);
     if (!emp) throw new Error('Employee not found');
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('مبلغ السلفة يجب أن يكون أكبر من الصفر');
+    }
 
     const now = new Date();
     const incDate = date || now.toISOString().split('T')[0];
@@ -5775,7 +5798,7 @@ class LocalDatabase {
         recordedAt: now.toISOString(),
         leaveStartDate: startDate,
         leaveEndDate: endDate,
-        leaveDays: actualDays,
+        leaveDays: 1,
         leaveType
       };
 
@@ -5956,6 +5979,7 @@ class LocalDatabase {
     const all = this.getSalaries();
     const index = all.findIndex(s => s.id === id);
     if (index >= 0) {
+      if (all[index].isPaid) return;
       const paymentMethod = method || 'نقدية من الخزنة';
       all[index].isPaid = true;
       all[index].paidAt = new Date().toISOString();
@@ -6164,6 +6188,16 @@ class LocalDatabase {
     }
 
     const userName = currentUser?.fullName || currentUser?.username || 'المسؤول المالي';
+
+    // Check vault balance before disbursing salary
+    const vaultBalance = this.getMainVaultSummary().balanceEGP;
+    if (slip.totalSalary > 0 && vaultBalance < slip.totalSalary) {
+      return {
+        success: false,
+        message: `رصيد الخزنة الرئيسية (${vaultBalance} ج.م) غير كافٍ لصرف الراتب (${slip.totalSalary} ج.م).`,
+        slip
+      };
+    }
 
     // 2. Safe Transaction from Customer Finance Vault
     const tx = this.addSafeTransaction(
@@ -6380,12 +6414,14 @@ class LocalDatabase {
           totalExpensesEGP += uAmt * uRate;
         }
       } else {
+        const isInternalEGP = tx.category === 'capital' || tx.category === 'shift_distribution' || tx.category === 'treasury_transfer' || tx.category === 'shift_settlement' || tx.category === 'wallet_transfer' || tx.category === 'currency_exchange';
+        const isNonRevenueEGP = isInternalEGP || tx.category === 'debt_payment' || tx.category === 'customer_deposit';
         if (tx.type === 'cash_in' || (tx.type === 'settlement' && tx.amount >= 0)) {
           balanceEGP += tx.amount;
-          totalRevenueEGP += tx.amount;
+          if (!isNonRevenueEGP) totalRevenueEGP += tx.amount;
         } else if (tx.type === 'cash_out' || (tx.type === 'settlement' && tx.amount < 0)) {
           balanceEGP -= Math.abs(tx.amount);
-          totalExpensesEGP += Math.abs(tx.amount);
+          if (!isInternalEGP) totalExpensesEGP += Math.abs(tx.amount);
         }
       }
     }
@@ -6434,6 +6470,13 @@ class LocalDatabase {
     let newBalanceUSD = currentBalanceUSD;
 
     const opNum = options?.operationNumber || `DLR-TX-${Date.now().toString().slice(-6)}`;
+
+    if (options?.operationNumber) {
+      const existingTx = txs.find(t => t.operationNumber === options.operationNumber);
+      if (existingTx) {
+        return existingTx;
+      }
+    }
 
     if (isUSD) {
       const uAmt = options?.usdAmount ?? (options?.usdExchangeRate ? amount / options.usdExchangeRate : amount);
@@ -7128,7 +7171,7 @@ class LocalDatabase {
         notes: `إجازة ${leaveType}: ${reason || 'إجازة معتمدة'} (${i + 1}/${actualDays})`,
         leaveStartDate: startDate,
         leaveEndDate: endDate,
-        leaveDays: actualDays,
+        leaveDays: 1,
         leaveType
       };
 
@@ -7189,6 +7232,7 @@ class LocalDatabase {
     const all = this.getDealerSalaries();
     const index = all.findIndex(s => s.id === id);
     if (index >= 0) {
+      if (all[index].isPaid) return;
       const paymentMethod = method || 'نقدية من خزنة التجار';
       all[index].isPaid = true;
       all[index].paidAt = new Date().toISOString();
@@ -7206,7 +7250,8 @@ class LocalDatabase {
         'salary',
         `صرف راتب شهر ${slip.month} لموظف قسم التجار: ${slip.employeeName} [${paymentMethod}]`,
         user || 'مسؤول مالية التجار',
-        slip.id
+        slip.id,
+        { operationNumber: `dealer_salary_${slip.id}` }
       );
 
       eventBus.publish(SYSTEM_EVENTS.PAYROLL_UPDATED, all[index]);
@@ -7660,14 +7705,28 @@ class LocalDatabase {
     user?: any,
     paymentDate?: string
   ): void {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('مبلغ السداد يجب أن يكون أكبر من الصفر');
+    }
     const debts = this.getDealerDebts();
     const debt = debts.find(d => d.id === debtId);
     if (!debt) return;
 
+    if (debt.remainingAmount <= 0) {
+      throw new Error('هذا الدين مسدد بالكامل بالفعل ولا يمكن تسجيل دفعات إضافية عليه');
+    }
+    if (receiptNumber && (debt.installments || []).some(inst => inst.receiptNumber === receiptNumber)) {
+      return;
+    }
+    if (amount > debt.remainingAmount + 0.001) {
+      throw new Error(`مبلغ السداد (${amount}) يتجاوز المتبقي من الدين (${debt.remainingAmount})`);
+    }
+
+    const roundedAmount = Math.round(amount * 100) / 100;
     const installment: DebtInstallment = {
       id: 'd_inst_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
       debtId,
-      amount,
+      amount: roundedAmount,
       paymentDate: paymentDate || new Date().toISOString().split('T')[0],
       paidBy,
       receiptNumber,
@@ -7676,8 +7735,8 @@ class LocalDatabase {
 
     debt.installments = debt.installments || [];
     debt.installments.unshift(installment);
-    debt.paidAmount = (debt.paidAmount || 0) + amount;
-    debt.remainingAmount = Math.max(0, debt.remainingAmount - amount);
+    debt.paidAmount = Math.round(((debt.paidAmount || 0) + roundedAmount) * 100) / 100;
+    debt.remainingAmount = Math.max(0, Math.round((debt.totalAmount - debt.paidAmount) * 100) / 100);
     if (debt.remainingAmount === 0) {
       debt.status = 'paid';
     } else {
@@ -7688,15 +7747,17 @@ class LocalDatabase {
 
     if (affectSafe) {
       const isReceivable = debt.debtType === 'receivable';
+      const safeOpNumber = receiptNumber ? `d_debt_inst_${debt.id}_${receiptNumber}` : `d_debt_inst_${installment.id}`;
       this.addDealerSafeTransaction(
         isReceivable ? 'cash_in' : 'cash_out',
-        amount,
+        roundedAmount,
         isReceivable ? 'customer_deposit' : 'debt_payment',
         `${isReceivable ? 'تحصيل دفعة دين تجار' : 'سداد دفعة دين تجار'} من/إلى ${debt.partyName} (إيصال: ${receiptNumber || 'بدون'})`,
         paidBy,
         debt.id,
         {
           currency: debt.currency || 'EGP',
+          operationNumber: safeOpNumber,
           notes,
           user
         }
@@ -14896,6 +14957,9 @@ class LocalDatabase {
     },
     user?: { fullName?: string; role?: string; id?: string; name?: string }
   ): { success: boolean; message: string } {
+    if (!user || !['admin', 'owner'].includes(String(user.role || ''))) {
+      return { success: false, message: 'غير مصرح لك بمعالجة وإغلاق مشاكل التذاكر (يتطلب صلاحية المسؤول/المالك)' };
+    }
     let ticket = this.getTicketById(ticketId);
     let isDealer = false;
     if (!ticket) {
@@ -14903,6 +14967,9 @@ class LocalDatabase {
       if (ticket) isDealer = true;
     }
     if (!ticket) return { success: false, message: 'التذكرة غير موجودة' };
+    if (ticket.status === 'fraud') {
+      return { success: false, message: 'تذكرة الاحتيال مقفلة ولا يمكن تعديلها أو معالجتها كمشكلة عادية' };
+    }
 
     const prevStatus = ticket.status;
     const effectiveBearer = (resolution.costBearer === 'نص حر' || resolution.costBearer === 'custom')
@@ -15058,7 +15125,7 @@ class LocalDatabase {
     }
 
     this.logAction(
-      { id: user?.id || 'usr', name: user?.fullName || user?.name || 'المدير', role: 'admin', department: isDealer ? 'تذاكر التجار' : 'تذاكر الزبائن' },
+      { id: user?.id || 'usr', name: user?.fullName || user?.name || 'المدير', role: user?.role === 'owner' ? 'owner' : 'admin', department: isDealer ? 'تذاكر التجار' : 'تذاكر الزبائن' },
       'edit',
       'إغلاق ومعالجة مشكلة تذكرة',
       ticket.id,

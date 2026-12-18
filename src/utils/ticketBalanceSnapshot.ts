@@ -50,15 +50,28 @@ export function getTicketCustomerBalanceSnapshot(
 
   const allTxs = [...unifiedTxs, ...dealerTxs];
 
+  // Helper: match ledger transaction strictly by ticketId when available,
+  // falling back to orderNumber only when neither carries a conflicting ticketId.
+  const matchTxForTicket = (tx: any, walletType: string): boolean => {
+    if (tx.walletType !== walletType) return false;
+    if (ticket.id && tx.ticketId) return tx.ticketId === ticket.id;
+    if (ticket.id && !tx.ticketId) {
+      // Avoid grabbing a transaction whose orderNumber collides with another ticket
+      const collidingOther = allTxs.some(
+        other => other.walletType === walletType && other.ticketId && other.ticketId !== ticket.id && other.orderNumber === ticket.ticketNumber
+      );
+      if (collidingOther) return false;
+    }
+    return tx.orderNumber === ticket.ticketNumber;
+  };
+
   // 2. Resolve Cashback Balance
   let resolvedCashback: number;
   if (hasCashbackSnap) {
     resolvedCashback = ticket.cashbackBalanceSnapshot!;
   } else {
     // Check if there is an exact ledger transaction for this ticket
-    const cbTx = allTxs.find(
-      t => t.orderNumber === ticket.ticketNumber && t.walletType === 'cashback'
-    );
+    const cbTx = allTxs.find(t => matchTxForTicket(t, 'cashback'));
     if (cbTx && cbTx.balanceAfter !== undefined) {
       resolvedCashback = cbTx.balanceAfter;
     } else {
@@ -79,7 +92,7 @@ export function getTicketCustomerBalanceSnapshot(
       let foundTicket = false;
 
       for (const t of allCustomerTickets) {
-        const isThisTicket = t.id === ticket.id || t.ticketNumber === ticket.ticketNumber;
+        const isThisTicket = ticket.id ? t.id === ticket.id : t.ticketNumber === ticket.ticketNumber;
         const used = t.cashbackUsed || 0;
         const earned = t.cashbackEarned || 0;
 
@@ -96,13 +109,14 @@ export function getTicketCustomerBalanceSnapshot(
         }
       }
 
-      if (foundTicket && runningCb > 0) {
-        resolvedCashback = Math.round(runningCb * 100) / 100;
+      if (foundTicket) {
+        resolvedCashback = Math.round(Math.max(0, runningCb) * 100) / 100;
       } else if (ticket.cashbackEarned || ticket.cashbackUsed) {
         // Fallback for single or first transaction
         resolvedCashback = Math.max(0, (ticket.cashbackEarned || 0) - (ticket.cashbackUsed || 0));
       } else {
-        resolvedCashback = client ? (client.cashbackBalance ?? 0) : 0;
+        // Do not leak later mutable live balance onto a historical invoice without snapshot/ledger proof
+        resolvedCashback = 0;
       }
     }
   }
@@ -112,9 +126,7 @@ export function getTicketCustomerBalanceSnapshot(
   if (hasPrimarySnap) {
     resolvedPrimary = ticket.primaryBalanceSnapshot!;
   } else {
-    const accTx = allTxs.find(
-      t => t.orderNumber === ticket.ticketNumber && t.walletType === 'account_balance'
-    );
+    const accTx = allTxs.find(t => matchTxForTicket(t, 'account_balance'));
     if (accTx && accTx.balanceAfter !== undefined) {
       resolvedPrimary = accTx.balanceAfter;
     } else {
@@ -134,7 +146,7 @@ export function getTicketCustomerBalanceSnapshot(
       let foundTicket = false;
 
       for (const t of allCustomerTickets) {
-        const isThisTicket = t.id === ticket.id || t.ticketNumber === ticket.ticketNumber;
+        const isThisTicket = ticket.id ? t.id === ticket.id : t.ticketNumber === ticket.ticketNumber;
         const overpayment = t.overpaymentAmount || 0;
         const shortage = t.shortageAmount || 0;
         const creditUsed = t.accountBalanceUsed || 0;
@@ -147,14 +159,15 @@ export function getTicketCustomerBalanceSnapshot(
         }
       }
 
-      if (foundTicket && (ticket.overpaymentAmount || ticket.shortageAmount || ticket.accountBalanceUsed)) {
+      if (foundTicket && (ticket.overpaymentAmount || ticket.shortageAmount || ticket.accountBalanceUsed || runningPrimary !== 0)) {
         resolvedPrimary = Math.round(runningPrimary * 100) / 100;
       } else if (ticket.overpaymentAmount && ticket.overpaymentAmount > 0) {
         resolvedPrimary = ticket.overpaymentAmount;
       } else if (ticket.shortageAmount && ticket.shortageAmount > 0) {
         resolvedPrimary = -ticket.shortageAmount;
       } else {
-        resolvedPrimary = client ? (client.accountBalance !== undefined ? client.accountBalance : (client.balance ?? 0)) : 0;
+        // Do not leak later mutable live balance onto a historical invoice without snapshot/ledger proof
+        resolvedPrimary = 0;
       }
     }
   }
@@ -164,13 +177,12 @@ export function getTicketCustomerBalanceSnapshot(
   if (hasReferralSnap) {
     resolvedReferral = ticket.referralBalanceSnapshot!;
   } else {
-    const refTx = allTxs.find(
-      t => t.orderNumber === ticket.ticketNumber && t.walletType === 'referral'
-    );
+    const refTx = allTxs.find(t => matchTxForTicket(t, 'referral'));
     if (refTx && refTx.balanceAfter !== undefined) {
       resolvedReferral = refTx.balanceAfter;
     } else {
-      resolvedReferral = client ? (client.referralWalletBalance ?? 0) : 0;
+      // Do not leak later mutable live balance onto a historical invoice without snapshot/ledger proof
+      resolvedReferral = 0;
     }
   }
 
