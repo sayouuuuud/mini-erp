@@ -385,6 +385,7 @@ export interface CustomerReferral {
 }
 
 export interface UnifiedWalletTransaction {
+  cashbackAwardCorrection?: boolean;
   id: string;
   customerId: string;
   walletType: 'cashback' | 'referral' | 'account_balance';

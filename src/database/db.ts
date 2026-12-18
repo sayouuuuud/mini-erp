@@ -320,6 +320,27 @@ export const STORAGE_KEYS = {
   CUSTOMER_NOTES_LEGACY: 'nzm_jkr_customer_notes'
 };
 
+// Only corrections of the original award reduce earned cashback. Spending
+// and ordinary withdrawals affect the available balance independently.
+function dealerCashbackEarned(rows: UnifiedWalletTransaction[]): number {
+  const total = rows.reduce((sum, tx) => {
+    const amount = Number(tx.amount) || 0;
+    if (tx.type === 'earned' || tx.type === 'credit' || tx.type === 'bonus') return sum + amount;
+    if (tx.type === 'adjustment' && amount > 0 &&
+        !tx.operationName?.includes('استرجاع كاش باك مستخدم') && !tx.operationName?.includes('تعديل استخدام')) {
+      return sum + amount;
+    }
+    // Older edit entries have a ticket reference and the original generated label.
+    const legacyCorrection = tx.orderNumber &&
+      tx.operationName === `خصم فارق كاش باك بعد تعديل تذكرة تاجر #${tx.orderNumber} (-${Math.abs(amount)} ج)`;
+    if (tx.type === 'debit' && ((tx.ticketId && tx.cashbackAwardCorrection) || legacyCorrection)) {
+      return sum - Math.abs(amount);
+    }
+    return sum;
+  }, 0);
+  return Math.max(0, money(total));
+}
+
 class LocalDatabase {
   private inFlightRefunds = new Set<string>();
   private inFlightFrauds = new Set<string>();
@@ -672,7 +693,7 @@ class LocalDatabase {
         const calculatedCbBalance = Math.max(0, Math.round(custCbTxs.reduce((sum, tx) => sum + unifiedWalletDelta(tx), 0) * 100) / 100);
 
         const totalCbEarned = Math.round(custCbTxs
-          .filter(tx => tx.type === 'earned' || tx.type === 'credit' || tx.type === 'bonus' || (tx.type === 'adjustment' && (tx.amount || 0) > 0))
+          .filter(tx => tx.type === 'earned' || tx.type === 'credit' || tx.type === 'bonus' || (tx.type === 'adjustment' && (tx.amount || 0) > 0 && !tx.operationName?.includes('استرجاع كاش باك مستخدم') && !tx.operationName?.includes('تعديل استخدام')))
           .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0) * 100) / 100;
 
         if (c.cashbackBalance !== calculatedCbBalance || c.totalCashbackEarned !== totalCbEarned) {
@@ -776,7 +797,10 @@ class LocalDatabase {
   public recalculateCustomerProfile(customerIdOrPhone: string): Customer | undefined {
     if (!customerIdOrPhone) return undefined;
     const customers = this.getItem<Customer[]>(STORAGE_KEYS.CUSTOMERS, initialCustomers);
-    const index = customers.findIndex(c => c.id === customerIdOrPhone || c.phone === customerIdOrPhone || (c.code && c.code === customerIdOrPhone));
+    let index = customers.findIndex(c => c.id === customerIdOrPhone);
+    if (index < 0) {
+      index = customers.findIndex(c => (c.code && c.code === customerIdOrPhone) || c.phone === customerIdOrPhone);
+    }
     if (index < 0) return undefined;
 
     const allTickets = this.getItem<CustomerTicket[]>(STORAGE_KEYS.TICKETS, initialTickets);
@@ -787,14 +811,15 @@ class LocalDatabase {
       let allUnifiedTxs = this.getItem<UnifiedWalletTransaction[]>(STORAGE_KEYS.CASHBACK, initialUnifiedWalletTransactions);
       let healedTxs = false;
 
-      // Find completed tickets of this customer
+      // Find completed tickets of this customer (internal ID takes precedence over phone)
       const targetPhone = updatedCustomer.phone ? updatedCustomer.phone.trim() : '';
-      const custCompletedTickets = allTickets.filter(t => 
-        (t.customerId === updatedCustomer.id || 
-         (updatedCustomer.code && t.customerId === updatedCustomer.code) ||
-         (targetPhone && t.customerPhone && isSamePhoneNumber(t.customerPhone, targetPhone))) &&
-        t.status === 'completed'
-      );
+      const custCompletedTickets = allTickets.filter(t => {
+        if (t.status !== 'completed') return false;
+        if (t.customerId) {
+          return t.customerId === updatedCustomer.id || Boolean(updatedCustomer.code && t.customerId === updatedCustomer.code);
+        }
+        return Boolean(targetPhone && t.customerPhone && isSamePhoneNumber(t.customerPhone, targetPhone));
+      });
 
       for (const tkt of custCompletedTickets) {
         const ticketExpectedCb = money(Number(tkt.cashbackEarned || 0) * retainedTicketRatio(tkt));
@@ -1187,7 +1212,8 @@ class LocalDatabase {
   public getTicketById(ticketId: string): CustomerTicket | undefined {
     if (!ticketId) return undefined;
     const cleanId = String(ticketId).trim();
-    return this.getTickets().find(t => t.id === cleanId || t.ticketNumber === cleanId);
+    const list = this.getTickets();
+    return list.find(t => t.id === cleanId) || list.find(t => t.ticketNumber === cleanId);
   }
 
   public saveTicket(ticket: CustomerTicket): void {
@@ -1703,11 +1729,19 @@ class LocalDatabase {
   ): { success: boolean; adjustments: string[]; updatedTicket?: CustomerTicket } {
     if (oldTicket.status === 'fraud' || updatedTicket.status === 'fraud') return { success: false, adjustments: ['تذكرة الاحتيال لا تُعدّل كعملية شراء عادية'] };
     const adjustments: string[] = [];
-    const isDealer = updatedTicket.department === 'dealers' ||
-      oldTicket.department === 'dealers' ||
-      !!this.getDealerTicketById(oldTicket.id) ||
-      !!this.getDealerById(updatedTicket.customerId) ||
-      !!this.findDealerByPhone(updatedTicket.customerPhone);
+    // Display numbers and phone numbers can be shared across departments.
+    const id = oldTicket.id;
+    const customerTicket = this.getItem<CustomerTicket[]>(STORAGE_KEYS.TICKETS, initialTickets).find(t => t.id === id);
+    const dealerTicket = this.getDealerTickets().find(t => t.id === id);
+    const department = oldTicket.department ?? (customerTicket && !dealerTicket ? 'customers'
+      : dealerTicket && !customerTicket ? 'dealers' : undefined);
+    const isDealer = department === 'dealers';
+    const persistedBefore = isDealer ? dealerTicket : customerTicket;
+    if (!id || updatedTicket.id !== id || !department || !persistedBefore ||
+        (updatedTicket.department && updatedTicket.department !== department)) {
+      return { success: false, adjustments: ['تعذر تحديد قسم التذكرة من معرّفها الداخلي. راجع التذكرة قبل التعديل.'] };
+    }
+    updatedTicket.department = department;
 
     const editTransitionKey = JSON.stringify({
       id: updatedTicket.id,
@@ -1731,7 +1765,6 @@ class LocalDatabase {
       pid: updatedTicket.playerGameId || '',
       items: (updatedTicket.items || []).map(i => [i.productId, i.quantity, i.unitPrice, i.totalPrice, i.walletTypeId, i.consumedWalletId]),
     });
-    const persistedBefore = isDealer ? this.getDealerTicketById(updatedTicket.id) : this.getTicketById(updatedTicket.id);
     if (persistedBefore && (persistedBefore as any).lastReconcileKey === editTransitionKey) {
       return { success: true, adjustments: [], updatedTicket: persistedBefore };
     }
@@ -2100,19 +2133,23 @@ class LocalDatabase {
       const allDealerTxs = this.getItem<UnifiedWalletTransaction[]>(STORAGE_KEYS.DEALER_TRANSACTIONS, []);
       const dealer = this.getDealerById(updatedTicket.customerId) || (updatedTicket.customerPhone ? this.findDealerByPhone(updatedTicket.customerPhone) : undefined);
       if (dealer) {
-        const ticketCbTxs = allDealerTxs.filter(t => t.customerId === dealer.id && t.orderNumber === ticketNum && t.walletType === 'cashback');
+        const ticketCbTxs = allDealerTxs.filter(t =>
+          t.customerId === dealer.id &&
+          t.walletType === 'cashback' &&
+          (t.ticketId ? t.ticketId === updatedTicket.id : t.orderNumber === ticketNum)
+        );
         const existingCreditedCb = Math.round(ticketCbTxs.reduce((sum, t) => {
           if (t.type === 'earned' || t.type === 'credit') return sum + (Number(t.amount) || 0);
+          if (t.type === 'adjustment' && (t.operationName?.includes('استرجاع كاش باك مستخدم') || t.operationName?.includes('تعديل استخدام'))) return sum;
           if (t.type === 'debit' || t.type === 'adjustment' || (t.type === 'redeemed' && t.operationName?.includes('استرداد'))) return sum - (Number(t.amount) || 0);
           return sum;
         }, 0) * 100) / 100;
 
         const diffCb = Math.round((targetCashback - existingCreditedCb) * 100) / 100;
         if (diffCb !== 0) {
+          const mwBefore = this.getDealerWallets().find(w => w.id === 'mw_cashback' || w.systemType === 'cashback')?.balance ?? 0;
           dealer.cashbackBalance = Math.max(0, Math.round(((dealer.cashbackBalance || 0) + diffCb) * 100) / 100);
-          if (diffCb > 0) {
-            dealer.totalCashbackEarned = Math.round(((dealer.totalCashbackEarned || 0) + diffCb) * 100) / 100;
-          }
+          dealer.totalCashbackEarned = Math.max(0, money((dealer.totalCashbackEarned || 0) + diffCb));
           this.saveDealer(dealer);
 
           if (diffCb > 0) {
@@ -2123,21 +2160,40 @@ class LocalDatabase {
               operationName: `تسوية كاش باك بعد تعديل تذكرة تاجر #${ticketNum} (+${diffCb} ج)`,
               amount: diffCb,
               balanceAfter: dealer.cashbackBalance,
-              orderNumber: ticketNum
+              orderNumber: ticketNum,
+              ticketId: updatedTicket.id
             });
-            this.creditCashbackToSystemWallet(diffCb, dealer.name, ticketNum, true);
+            this.creditCashbackToSystemWallet(
+              diffCb,
+              dealer.name,
+              ticketNum,
+              true,
+              { before: mwBefore, after: Math.round((mwBefore + diffCb) * 100) / 100 },
+              updatedTicket.id,
+              true
+            );
             adjustments.push(`إضافة فارق كاش باك للتاجر: +${diffCb} ج`);
           } else {
             this.addDealerUnifiedWalletTransaction({
               customerId: dealer.id,
               walletType: 'cashback',
               type: 'debit',
+              cashbackAwardCorrection: true,
               operationName: `خصم فارق كاش باك بعد تعديل تذكرة تاجر #${ticketNum} (-${Math.abs(diffCb)} ج)`,
               amount: Math.abs(diffCb),
               balanceAfter: dealer.cashbackBalance,
-              orderNumber: ticketNum
+              orderNumber: ticketNum,
+              ticketId: updatedTicket.id
             });
-            this.debitCashbackFromSystemWallet(Math.abs(diffCb), dealer.name, ticketNum, true);
+            this.debitCashbackFromSystemWallet(
+              Math.abs(diffCb),
+              dealer.name,
+              ticketNum,
+              true,
+              { before: mwBefore, after: Math.max(0, Math.round((mwBefore - Math.abs(diffCb)) * 100) / 100) },
+              updatedTicket.id,
+              true
+            );
             adjustments.push(`استرداد فارق كاش باك من التاجر: -${Math.abs(diffCb)} ج`);
           }
           updatedTicket.cashbackBalanceSnapshot = dealer.cashbackBalance;
@@ -2147,9 +2203,14 @@ class LocalDatabase {
       const allCustTxs = this.getItem<UnifiedWalletTransaction[]>(STORAGE_KEYS.CASHBACK, initialUnifiedWalletTransactions);
       const cust = this.getCustomerById(updatedTicket.customerId) || (updatedTicket.customerPhone ? this.findCustomerByPhone(updatedTicket.customerPhone) : undefined);
       if (cust) {
-        const ticketCbTxs = allCustTxs.filter(t => t.customerId === cust.id && t.orderNumber === ticketNum && t.walletType === 'cashback');
+        const ticketCbTxs = allCustTxs.filter(t =>
+          t.customerId === cust.id &&
+          t.walletType === 'cashback' &&
+          (t.ticketId ? t.ticketId === updatedTicket.id : t.orderNumber === ticketNum)
+        );
         const existingCreditedCb = Math.round(ticketCbTxs.reduce((sum, t) => {
           if (t.type === 'earned' || t.type === 'credit') return sum + (Number(t.amount) || 0);
+          if (t.type === 'adjustment' && (t.operationName?.includes('استرجاع كاش باك مستخدم') || t.operationName?.includes('تعديل استخدام'))) return sum;
           if (t.type === 'debit' || t.type === 'adjustment') return sum - (Number(t.amount) || 0);
           return sum;
         }, 0) * 100) / 100;
@@ -2495,29 +2556,7 @@ class LocalDatabase {
 
   public getDealerTickets(dealerId?: string): CustomerTicket[] {
     const allTickets = this.getItem<CustomerTicket[]>(STORAGE_KEYS.DEALER_TICKETS, []);
-    let mutated = false;
-    for (const t of allTickets) {
-      if (t.referralCommissionEarned && t.referralCommissionEarned > 0) {
-        const hasRef = this.hasValidReferrer(t.customerId || t.customerPhone, 'dealers');
-        if (!hasRef) {
-          const amt = t.referralCommissionEarned;
-          t.referralAllowance = amt;
-          t.referralAllowanceReason = 'بدل إحالة (تاجر غير مرتبط بإحالة)';
-          t.referralCommissionEarned = 0;
-          t.netProfit = Math.round(((t.netProfit !== undefined ? t.netProfit : (t.totalProfitMargin || 0)) + amt) * 100) / 100;
-          t.totalProfitMargin = t.netProfit;
-          if (t.pricingSnapshot) {
-            t.pricingSnapshot.netProfitEGP = t.netProfit;
-            t.pricingSnapshot.referralAmountEGP = 0;
-          }
-          mutated = true;
-        }
-      }
-    }
-    if (mutated) {
-      this.setItem(STORAGE_KEYS.DEALER_TICKETS, allTickets);
-    }
-
+    // Reading dealer tickets must never mutate persisted records.
     if (dealerId) {
       return allTickets.filter(t => t.customerId === dealerId || t.customerPhone === dealerId);
     }
@@ -2527,7 +2566,8 @@ class LocalDatabase {
   public getDealerTicketById(ticketId: string): CustomerTicket | undefined {
     if (!ticketId) return undefined;
     const cleanId = String(ticketId).trim();
-    return this.getDealerTickets().find(t => t.id === cleanId || t.ticketNumber === cleanId);
+    const list = this.getDealerTickets();
+    return list.find(t => t.id === cleanId) || list.find(t => t.ticketNumber === cleanId);
   }
 
   public saveDealerTicket(ticket: CustomerTicket): void {
@@ -3938,9 +3978,7 @@ class LocalDatabase {
       if (dealerCbTxs.length > 0) {
         const calculatedCbBalance = Math.max(0, Math.round(dealerCbTxs.reduce((sum, tx) => sum + unifiedWalletDelta(tx), 0) * 100) / 100);
 
-        const totalCbEarned = Math.round(dealerCbTxs
-          .filter(tx => tx.type === 'earned' || tx.type === 'credit' || tx.type === 'bonus' || (tx.type === 'adjustment' && (tx.amount || 0) > 0))
-          .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0) * 100) / 100;
+        const totalCbEarned = dealerCashbackEarned(dealerCbTxs);
 
         if (d.cashbackBalance !== calculatedCbBalance || d.totalCashbackEarned !== totalCbEarned) {
           d.cashbackBalance = calculatedCbBalance;
@@ -4095,10 +4133,13 @@ class LocalDatabase {
   public recalculateDealerProfile(dealerIdOrPhone: string): Dealer | undefined {
     if (!dealerIdOrPhone) return undefined;
     const dealers = this.getItem<Dealer[]>(STORAGE_KEYS.DEALERS, initialDealers);
-    const index = dealers.findIndex(d => d.id === dealerIdOrPhone || d.phone === dealerIdOrPhone || (d.code && d.code === dealerIdOrPhone));
+    let index = dealers.findIndex(d => d.id === dealerIdOrPhone);
+    if (index < 0) {
+      index = dealers.findIndex(d => (d.code && d.code === dealerIdOrPhone) || d.phone === dealerIdOrPhone);
+    }
     if (index < 0) return undefined;
 
-    const allTickets = [...this.getTickets(), ...this.getDealerTickets()];
+    const allTickets = this.getItem<CustomerTicket[]>(STORAGE_KEYS.DEALER_TICKETS, []);
     const updatedDealer = DealerStatisticsService.applyMetrics(dealers[index], allTickets);
 
     // Synchronize and auto-heal dealer cashback & referral ledger balances
@@ -4107,25 +4148,27 @@ class LocalDatabase {
       let healedTxs = false;
 
       const targetPhone = updatedDealer.phone ? updatedDealer.phone.trim() : '';
-      const dealerCompletedTickets = allTickets.filter(t => 
-        (t.customerId === updatedDealer.id || 
-         (updatedDealer.code && t.customerId === updatedDealer.code) ||
-         (targetPhone && t.customerPhone && isSamePhoneNumber(t.customerPhone, targetPhone))) &&
-        t.status === 'completed'
-      );
+      const dealerCompletedTickets = allTickets.filter(t => {
+        if (t.status !== 'completed') return false;
+        if (t.customerId) {
+          return t.customerId === updatedDealer.id || Boolean(updatedDealer.code && t.customerId === updatedDealer.code);
+        }
+        return Boolean(targetPhone && t.customerPhone && isSamePhoneNumber(t.customerPhone, targetPhone));
+      });
 
       for (const tkt of dealerCompletedTickets) {
         const ticketExpectedCb = money(Number(tkt.cashbackEarned || 0) * retainedTicketRatio(tkt));
         if (ticketExpectedCb <= 0) continue;
 
-        const ticketTxs = allDealerTxs.filter(t => 
+        const ticketTxs = allDealerTxs.filter(t =>
           (t.customerId === updatedDealer.id || (targetPhone && t.customerId === targetPhone)) &&
-          t.orderNumber === tkt.ticketNumber &&
+          (t.ticketId ? t.ticketId === tkt.id : t.orderNumber === tkt.ticketNumber) &&
           t.walletType === 'cashback'
         );
 
         const creditedCb = Math.round(ticketTxs.reduce((sum, t) => {
           if (t.type === 'earned' || t.type === 'credit') return sum + (Number(t.amount) || 0);
+          if (t.type === 'adjustment' && (t.operationName?.includes('استرجاع كاش باك مستخدم') || t.operationName?.includes('تعديل استخدام'))) return sum;
           if (t.type === 'debit' || t.type === 'adjustment') return sum - (Number(t.amount) || 0);
           return sum;
         }, 0) * 100) / 100;
@@ -4165,9 +4208,7 @@ class LocalDatabase {
       );
       if (dealerCbTxs.length > 0) {
         const calcCb = Math.max(0, Math.round(dealerCbTxs.reduce((sum, t) => sum + unifiedWalletDelta(t), 0) * 100) / 100);
-        const totalEarned = Math.round(dealerCbTxs
-          .filter(t => t.type === 'earned' || t.type === 'credit')
-          .reduce((sum, t) => sum + (Number(t.amount) || 0), 0) * 100) / 100;
+        const totalEarned = dealerCashbackEarned(dealerCbTxs);
         updatedDealer.cashbackBalance = calcCb;
         updatedDealer.totalCashbackEarned = totalEarned;
       } else {
@@ -4207,7 +4248,7 @@ class LocalDatabase {
 
   public recalculateAllDealerProfiles(): void {
     const dealers = this.getItem<Dealer[]>(STORAGE_KEYS.DEALERS, initialDealers);
-    const allTickets = this.getItem<CustomerTicket[]>(STORAGE_KEYS.TICKETS, initialTickets);
+    const allTickets = this.getItem<CustomerTicket[]>(STORAGE_KEYS.DEALER_TICKETS, []);
     const updated = dealers.map(d => DealerStatisticsService.applyMetrics(d, allTickets));
     this.setItem(STORAGE_KEYS.DEALERS, updated);
   }
@@ -4366,9 +4407,7 @@ class LocalDatabase {
         const dealerCbTxs = allTxs.filter(t => !t.fraudExcluded && t.customerId === dealer.id && t.walletType === 'cashback');
         const calculatedCbBalance = Math.max(0, Math.round(dealerCbTxs.reduce((sum, t) => sum + unifiedWalletDelta(t), 0) * 100) / 100);
 
-        const totalEarned = Math.round(dealerCbTxs
-          .filter(t => t.type === 'earned' || t.type === 'credit')
-          .reduce((sum, t) => sum + (Number(t.amount) || 0), 0) * 100) / 100;
+        const totalEarned = dealerCashbackEarned(dealerCbTxs);
 
         dealer.cashbackBalance = calculatedCbBalance;
         dealer.totalCashbackEarned = totalEarned;
@@ -11248,6 +11287,7 @@ class LocalDatabase {
     w.updatedAt = new Date().toISOString();
     if (!w.isSystemWallet) this.setItem(STORAGE_KEYS.STORE_WALLETS, wallets);
 
+    const finalReferenceNumber = referenceNumber || `WTH-${Date.now().toString().slice(-4)}`;
     this.addStoreWalletTransaction({
       walletId: w.id,
       walletName: w.name,
@@ -11259,12 +11299,44 @@ class LocalDatabase {
       balanceBefore,
       balanceAfter: w.balance,
       description: description || 'سحب نقدي من المحفظة',
-      referenceNumber: referenceNumber || `WTH-${Date.now().toString().slice(-4)}`,
+      referenceNumber: finalReferenceNumber,
       performedBy: user,
       notes,
       sourceType,
       senderPhoneNumber: targetNum?.phoneNumber || numberIdOrPhone || w.accountNumber
     });
+
+    if (w.id === 'treasury_operating_expenses') {
+      const normalizedOpExRef = String(finalReferenceNumber).replace(/:treasury_operating_expenses$/, '');
+      const opExLedger = this.getItem<StoreWalletTransaction[]>(STORAGE_KEYS.STORE_WALLET_TRANSACTIONS, []);
+      const alreadyMirrored = opExLedger.some(
+        tx =>
+          !tx.auditOnly &&
+          tx.walletId === 'w_operating_expenses' &&
+          tx.type === 'withdrawal' &&
+          String(tx.referenceNumber || '') === normalizedOpExRef
+      );
+      if (!alreadyMirrored) {
+        const wOpEx = this.getStoreWallets().find(sw => sw.id === 'w_operating_expenses');
+        const opExBefore = money(wOpEx?.balance || 0);
+        const opExAfter = money(opExBefore - amount);
+        this.addStoreWalletTransaction({
+          walletId: 'w_operating_expenses',
+          walletName: wOpEx?.name || 'محفظة مصروفات التشغيل',
+          type: 'withdrawal',
+          amount,
+          currency: w.currency || 'EGP',
+          balanceBefore: opExBefore,
+          balanceAfter: opExAfter,
+          description: description || 'صرف فعلي من مخصص التشغيل',
+          referenceNumber: normalizedOpExRef,
+          performedBy: user,
+          notes,
+          sourceType: sourceType === 'transfer' ? 'manual_withdrawal' : (sourceType || 'manual_withdrawal'),
+          cashSourceAllocations: { [w.id]: amount }
+        });
+      }
+    }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('storage'));
@@ -11283,6 +11355,7 @@ class LocalDatabase {
     user?: { id: string; name: string; role: string },
     extraDetails?: {
       ticketId?: string;
+      isDealer?: boolean;
       customerPhone?: string;
       gameName?: string;
       senderPhoneNumber?: string;
@@ -11449,7 +11522,7 @@ class LocalDatabase {
       currency: w.currency,
       balanceBefore,
       balanceAfter: w.balance,
-      description: `استلام دفعة تذكرة شحن #${ticketNumber} — عميل: ${customerName}${extraDetails?.gameName ? ` (${extraDetails.gameName})` : ''}${targetNumPhone ? ` • على خط: ${targetNumPhone}` : ''}${extraDetails?.senderPhoneNumber ? ` • من: ${extraDetails.senderPhoneNumber}` : ''}`,
+      description: `استلام دفعة تذكرة شحن #${ticketNumber} — ${extraDetails?.isDealer ? 'تاجر' : 'عميل'}: ${customerName}${extraDetails?.gameName ? ` (${extraDetails.gameName})` : ''}${targetNumPhone ? ` • على خط: ${targetNumPhone}` : ''}${extraDetails?.senderPhoneNumber ? ` • من: ${extraDetails.senderPhoneNumber}` : ''}`,
       referenceNumber: ticketNumber,
       sourceType: 'ticket',
       sourceTicketId: extraDetails?.ticketId,
@@ -11533,22 +11606,24 @@ class LocalDatabase {
     ticketNumber?: string,
     isDealer?: boolean,
     overrideBalance?: { before: number; after: number },
-    ticketId?: string
+    ticketId?: string,
+    isAdjustment?: boolean
   ): void {
     if (amount <= 0) return;
     if (isDealer) {
       const wallets = this.getDealerWallets();
       const cbWallet = wallets.find(w => w.id === 'mw_cashback' || w.systemType === 'cashback');
       if (cbWallet) {
-        if (this.isDuplicateTicketSystemPosting(
+        if (!isAdjustment && this.isDuplicateTicketSystemPosting(
           cbWallet.id,
           tx => tx.type === 'cashback' && Boolean(tx.description?.includes('إيداع')),
           ticketNumber,
           ticketId
         )) return;
 
-        const before = cbWallet.balance;
-        cbWallet.balance = Math.round((cbWallet.balance + amount) * 100) / 100;
+        const before = overrideBalance ? money(overrideBalance.before) : cbWallet.balance;
+        const after = overrideBalance ? money(overrideBalance.after) : Math.round((cbWallet.balance + amount) * 100) / 100;
+        cbWallet.balance = after;
         cbWallet.totalReceived = Math.round(((cbWallet.totalReceived || 0) + amount) * 100) / 100;
         cbWallet.updatedAt = new Date().toISOString();
 
@@ -11561,7 +11636,7 @@ class LocalDatabase {
           amount,
           currency: 'EGP',
           balanceBefore: before,
-          balanceAfter: cbWallet.balance,
+          balanceAfter: after,
           description: `إيداع كاش باك تاجر تلقائي [${customerName}]${ticketNumber ? ` عن تذكرة #${ticketNumber}` : ''}`,
           referenceNumber: ticketNumber,
           sourceType: 'cashback',
@@ -11580,7 +11655,7 @@ class LocalDatabase {
     const wallets = this.getStoreWallets();
     const cbWallet = wallets.find(w => w.id === 'w_cashback' || w.systemType === 'cashback');
     if (cbWallet) {
-      if (this.isDuplicateTicketSystemPosting(
+      if (!isAdjustment && this.isDuplicateTicketSystemPosting(
         cbWallet.id,
         tx => tx.type === 'cashback' && Boolean(tx.description?.includes('إيداع')),
         ticketNumber,
@@ -11623,22 +11698,24 @@ class LocalDatabase {
     ticketNumber?: string,
     isDealer?: boolean,
     overrideBalance?: { before: number; after: number },
-    ticketId?: string
+    ticketId?: string,
+    isAdjustment?: boolean
   ): void {
     if (amount <= 0) return;
     if (isDealer) {
       const wallets = this.getDealerWallets();
       const cbWallet = wallets.find(w => w.id === 'mw_cashback' || w.systemType === 'cashback');
       if (cbWallet) {
-        if (this.isDuplicateTicketSystemPosting(
+        if (!isAdjustment && this.isDuplicateTicketSystemPosting(
           cbWallet.id,
           tx => tx.type === 'withdrawal' && (tx.sourceType === 'cashback' || !tx.sourceType) && Boolean(tx.description?.includes('خصم') || tx.description?.includes('استبدال')),
           ticketNumber,
           ticketId
         )) return;
 
-        const before = cbWallet.balance;
-        cbWallet.balance = Math.max(0, Math.round((cbWallet.balance - amount) * 100) / 100);
+        const before = overrideBalance ? money(overrideBalance.before) : cbWallet.balance;
+        const after = overrideBalance ? money(overrideBalance.after) : Math.max(0, Math.round((cbWallet.balance - amount) * 100) / 100);
+        cbWallet.balance = after;
         cbWallet.totalWithdrawn = Math.round(((cbWallet.totalWithdrawn || 0) + amount) * 100) / 100;
         cbWallet.updatedAt = new Date().toISOString();
 
@@ -11651,7 +11728,7 @@ class LocalDatabase {
           amount,
           currency: 'EGP',
           balanceBefore: before,
-          balanceAfter: cbWallet.balance,
+          balanceAfter: after,
           description: `خصم واستبدال كاش باك تاجر [${customerName}]${ticketNumber ? ` في تذكرة #${ticketNumber}` : ''}`,
           referenceNumber: ticketNumber,
           sourceType: 'cashback',
@@ -11670,7 +11747,7 @@ class LocalDatabase {
     const wallets = this.getStoreWallets();
     const cbWallet = wallets.find(w => w.id === 'w_cashback' || w.systemType === 'cashback');
     if (cbWallet) {
-      if (this.isDuplicateTicketSystemPosting(
+      if (!isAdjustment && this.isDuplicateTicketSystemPosting(
         cbWallet.id,
         tx => tx.type === 'withdrawal' && (tx.sourceType === 'cashback' || !tx.sourceType) && Boolean(tx.description?.includes('خصم') || tx.description?.includes('استبدال')),
         ticketNumber,
@@ -11720,8 +11797,9 @@ class LocalDatabase {
       const wallets = this.getDealerWallets();
       const refWallet = wallets.find(w => w.id === 'mw_referrals' || w.systemType === 'referrals');
       if (refWallet) {
-        const before = refWallet.balance;
-        refWallet.balance = Math.round((refWallet.balance + amount) * 100) / 100;
+        const before = overrideBalance ? money(overrideBalance.before) : refWallet.balance;
+        const after = overrideBalance ? money(overrideBalance.after) : Math.round((refWallet.balance + amount) * 100) / 100;
+        refWallet.balance = after;
         refWallet.totalReceived = Math.round(((refWallet.totalReceived || 0) + amount) * 100) / 100;
         refWallet.updatedAt = new Date().toISOString();
 
@@ -11734,7 +11812,7 @@ class LocalDatabase {
           amount,
           currency: 'EGP',
           balanceBefore: before,
-          balanceAfter: refWallet.balance,
+          balanceAfter: after,
           description: `إيداع عمولة إحالة تاجر للشريك [${referrerName}]${ticketNumber ? ` عن تذكرة #${ticketNumber}` : ''}`,
           referenceNumber: ticketNumber,
           sourceType: 'referral',
@@ -11795,8 +11873,9 @@ class LocalDatabase {
       const wallets = this.getDealerWallets();
       const refWallet = wallets.find(w => w.id === 'mw_referrals' || w.systemType === 'referrals');
       if (refWallet) {
-        const before = refWallet.balance;
-        refWallet.balance = Math.max(0, Math.round((refWallet.balance - amount) * 100) / 100);
+        const before = overrideBalance ? money(overrideBalance.before) : refWallet.balance;
+        const after = overrideBalance ? money(overrideBalance.after) : Math.max(0, Math.round((refWallet.balance - amount) * 100) / 100);
+        refWallet.balance = after;
         refWallet.totalWithdrawn = Math.round(((refWallet.totalWithdrawn || 0) + amount) * 100) / 100;
         refWallet.updatedAt = new Date().toISOString();
 
@@ -11809,7 +11888,7 @@ class LocalDatabase {
           amount,
           currency: 'EGP',
           balanceBefore: before,
-          balanceAfter: refWallet.balance,
+          balanceAfter: after,
           description: description || `صرف/عكس عمولة إحالة تاجر للشريك ${referrerName}`,
           referenceNumber,
           sourceType: 'referral',
@@ -11870,8 +11949,9 @@ class LocalDatabase {
       const wallets = this.getDealerWallets();
       const trustWallet = wallets.find(w => w.id === 'mw_debts' || w.systemType === 'trust');
       if (trustWallet) {
-        const before = trustWallet.balance;
-        trustWallet.balance = Math.round((trustWallet.balance + amount) * 100) / 100;
+        const before = overrideBalance ? money(overrideBalance.before) : trustWallet.balance;
+        const after = overrideBalance ? money(overrideBalance.after) : Math.round((trustWallet.balance + amount) * 100) / 100;
+        trustWallet.balance = after;
         trustWallet.totalReceived = Math.round(((trustWallet.totalReceived || 0) + amount) * 100) / 100;
         trustWallet.updatedAt = new Date().toISOString();
 
@@ -11884,7 +11964,7 @@ class LocalDatabase {
           amount,
           currency: 'EGP',
           balanceBefore: before,
-          balanceAfter: trustWallet.balance,
+          balanceAfter: after,
           description: `${reason} للتاجر [${customerName}]${ticketNumber ? ` عن تذكرة #${ticketNumber}` : ''}`,
           referenceNumber: ticketNumber,
           sourceType: 'trust',
@@ -11947,8 +12027,9 @@ class LocalDatabase {
       const wallets = this.getDealerWallets();
       const trustWallet = wallets.find(w => w.id === 'mw_debts' || w.systemType === 'trust');
       if (trustWallet) {
-        const before = trustWallet.balance;
-        trustWallet.balance = Math.max(0, Math.round((trustWallet.balance - amount) * 100) / 100);
+        const before = overrideBalance ? money(overrideBalance.before) : trustWallet.balance;
+        const after = overrideBalance ? money(overrideBalance.after) : Math.max(0, Math.round((trustWallet.balance - amount) * 100) / 100);
+        trustWallet.balance = after;
         trustWallet.totalWithdrawn = Math.round(((trustWallet.totalWithdrawn || 0) + amount) * 100) / 100;
         trustWallet.updatedAt = new Date().toISOString();
 
@@ -11961,7 +12042,7 @@ class LocalDatabase {
           amount,
           currency: 'EGP',
           balanceBefore: before,
-          balanceAfter: trustWallet.balance,
+          balanceAfter: after,
           description: `${reason} للتاجر [${customerName}]${ticketNumber ? ` عن تذكرة #${ticketNumber}` : ''}`,
           referenceNumber: ticketNumber,
           sourceType: 'trust',
@@ -14505,7 +14586,7 @@ class LocalDatabase {
 
     // 9. Check Referral Commission for Referrer (First Month vs Lifetime logic & Update Relationships)
     let customerReferralAwarded = false;
-    const customer = this.getCustomerById(ticket.customerId);
+    const customer = !isDealerTicket ? this.getCustomerById(ticket.customerId) : undefined;
     if (customer && customer.referredByCode) {
       const referrer = this.getCustomers(true).find(
         c => c.referralCode?.trim().toUpperCase() === customer.referredByCode?.trim().toUpperCase()

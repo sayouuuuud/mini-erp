@@ -504,55 +504,60 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
       return false;
     };
 
-    const custMatches = allCustomers
+    if (department === 'dealers') {
+      return allDealers
+        .filter(d => !d.isFrozen && d.status !== 'suspended')
+        .filter(d => matchesPhone(d.phone) || d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q) || (d.businessName && d.businessName.toLowerCase().includes(q)))
+        .slice(0, 8) as any[];
+    }
+    return allCustomers
       .filter(c => !c.isFrozen && c.status !== 'suspended')
       .filter(c => matchesPhone(c.phone) || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q))
-      .slice(0, 5);
-    const dealerMatches = allDealers
-      .filter(d => !d.isFrozen && d.status !== 'suspended')
-      .filter(d => matchesPhone(d.phone) || d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q) || (d.businessName && d.businessName.toLowerCase().includes(q)))
-      .slice(0, 5);
-    return [...custMatches, ...dealerMatches] as any[];
-  }, [allCustomers, allDealers, customerPhone]);
+      .slice(0, 8) as any[];
+  }, [allCustomers, allDealers, customerPhone, department]);
 
-  // Exact Matched Customer / Dealer via Phone
+  // Exact Matched Customer / Dealer strictly scoped by active department
   const matchedCustomer = useMemo(() => {
     if (!customerPhone.trim()) return null;
     const q = customerPhone.trim();
-    const dealer = allDealers.find(d => isSamePhoneNumber(d.phone, q) || d.id === q || d.code === q);
-    if (dealer) return dealer as any;
-    return allCustomers.find(c => isSamePhoneNumber(c.phone, q) || c.id === q || c.code === q) || null;
-  }, [allCustomers, allDealers, customerPhone]);
+    const pool: any[] = department === 'dealers' ? allDealers : allCustomers;
+    return (
+      pool.find(item => item.id === q) ||
+      pool.find(item => item.code && item.code === q) ||
+      pool.find(item => isSamePhoneNumber(item.phone, q)) ||
+      null
+    );
+  }, [allCustomers, allDealers, customerPhone, department]);
 
-  // Is current client a Wholesale Dealer?
-  const isDealer = useMemo(() => {
-    if (!matchedCustomer) return false;
-    return allDealers.some(d => d.id === matchedCustomer.id || d.phone === matchedCustomer.phone);
-  }, [allDealers, matchedCustomer]);
+  // Strictly bound to the active department (never inferred from cross-department phone match)
+  const isDealer = department === 'dealers';
 
   // Auto-detect referral rate from customer or referrer data
   const detectedReferralRate = useMemo(() => {
     if (!matchedCustomer) return 0;
 
-    // 1. Check if customer has a referrer code
+    // 1. Check if customer has a referrer code strictly within the active department
     if (matchedCustomer.referredByCode) {
       const cleanRef = matchedCustomer.referredByCode.trim().toUpperCase();
-      const custRef = allCustomers.find(c => c.referralCode?.trim().toUpperCase() === cleanRef);
-      if (custRef && !custRef.isFrozen && custRef.status !== 'suspended') {
-        const { rate } = PartnerPerformanceService.getEffectiveCommissionRate(
-          custRef,
-          matchedCustomer.referralLinkedAt || matchedCustomer.createdAt || new Date().toISOString(),
-          matchedCustomer
-        );
-        return rate;
-      }
-      const dealerRef = allDealers.find(d => d.referralCode?.trim().toUpperCase() === cleanRef);
-      if (dealerRef && !dealerRef.isFrozen && dealerRef.status !== 'suspended') {
-        const { rate } = DealerPerformanceService.getEffectiveCommissionRate(
-          dealerRef,
-          matchedCustomer.referralLinkedAt || matchedCustomer.createdAt || new Date().toISOString()
-        );
-        return rate;
+      if (department === 'dealers') {
+        const dealerRef = allDealers.find(d => d.referralCode?.trim().toUpperCase() === cleanRef);
+        if (dealerRef && !dealerRef.isFrozen && dealerRef.status !== 'suspended') {
+          const { rate } = DealerPerformanceService.getEffectiveCommissionRate(
+            dealerRef,
+            matchedCustomer.referralLinkedAt || matchedCustomer.createdAt || new Date().toISOString()
+          );
+          return rate;
+        }
+      } else {
+        const custRef = allCustomers.find(c => c.referralCode?.trim().toUpperCase() === cleanRef);
+        if (custRef && !custRef.isFrozen && custRef.status !== 'suspended') {
+          const { rate } = PartnerPerformanceService.getEffectiveCommissionRate(
+            custRef,
+            matchedCustomer.referralLinkedAt || matchedCustomer.createdAt || new Date().toISOString(),
+            matchedCustomer
+          );
+          return rate;
+        }
       }
     }
 
@@ -2159,40 +2164,75 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
     const primaryItem = validatedItems[0];
     let pendingAutoCustomer: Customer | null = null;
+    let pendingAutoDealer: Dealer | null = null;
     let resolvedCustomer = matchedCustomer;
     if (!resolvedCustomer) {
       const normPhone = normalizePhoneNumber(customerPhone.trim()) || customerPhone.trim();
-      pendingAutoCustomer = {
-        id: 'cust_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
-        code: 'JKR-' + Math.floor(1000 + Math.random() * 9000),
-        name: 'عميل شحن ' + (normPhone.length >= 4 ? normPhone.slice(-4) : normPhone),
-        phone: normPhone,
-        profileType: 'regular',
-        source: 'unspecified',
-        status: 'active',
-        isFrozen: false,
-        monthlyReferredCount: 0,
-        partnerWarningCount: 0,
-        referralCode: 'REF-JKR-' + Math.floor(1000 + Math.random() * 9000),
-        referralWalletBalance: 0,
-        totalReferralCommissionEarned: 0,
-        balance: 0,
-        accountBalance: 0,
-        cashbackBalance: 0,
-        totalCashbackEarned: 0,
-        totalSpent: 0,
-        totalOrders: 0,
-        maxSingleOrderAmount: 0,
-        loyaltyTier: 'normal',
-        purchasingPower: 'normal',
-        isArchived: false,
-        notesCount: 0,
-        ticketsCount: 0,
-        hasUsedFirstOrderDiscount: false,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-      resolvedCustomer = pendingAutoCustomer;
+      if (department === 'dealers') {
+        pendingAutoDealer = {
+          id: 'dlr_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+          code: 'DLR-' + Math.floor(1000 + Math.random() * 9000),
+          name: 'تاجر شحن ' + (normPhone.length >= 4 ? normPhone.slice(-4) : normPhone),
+          phone: normPhone,
+          profileType: 'distributor',
+          source: 'whatsapp',
+          status: 'active',
+          isFrozen: false,
+          monthlyReferredCount: 0,
+          partnerWarningCount: 0,
+          referralCode: 'REF-DLR-' + Math.floor(1000 + Math.random() * 9000),
+          referralWalletBalance: 0,
+          totalReferralCommissionEarned: 0,
+          balance: 0,
+          accountBalance: 0,
+          cashbackBalance: 0,
+          totalCashbackEarned: 0,
+          totalSpent: 0,
+          totalOrders: 0,
+          maxSingleOrderAmount: 0,
+          loyaltyTier: 'normal',
+          purchasingPower: 'normal',
+          isArchived: false,
+          notesCount: 0,
+          ticketsCount: 0,
+          hasUsedFirstOrderDiscount: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        resolvedCustomer = pendingAutoDealer as any;
+      } else {
+        pendingAutoCustomer = {
+          id: 'cust_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+          code: 'JKR-' + Math.floor(1000 + Math.random() * 9000),
+          name: 'عميل شحن ' + (normPhone.length >= 4 ? normPhone.slice(-4) : normPhone),
+          phone: normPhone,
+          profileType: 'regular',
+          source: 'unspecified',
+          status: 'active',
+          isFrozen: false,
+          monthlyReferredCount: 0,
+          partnerWarningCount: 0,
+          referralCode: 'REF-JKR-' + Math.floor(1000 + Math.random() * 9000),
+          referralWalletBalance: 0,
+          totalReferralCommissionEarned: 0,
+          balance: 0,
+          accountBalance: 0,
+          cashbackBalance: 0,
+          totalCashbackEarned: 0,
+          totalSpent: 0,
+          totalOrders: 0,
+          maxSingleOrderAmount: 0,
+          loyaltyTier: 'normal',
+          purchasingPower: 'normal',
+          isArchived: false,
+          notesCount: 0,
+          ticketsCount: 0,
+          hasUsedFirstOrderDiscount: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        resolvedCustomer = pendingAutoCustomer;
+      }
     }
 
     const customerId = resolvedCustomer.id;
@@ -2295,68 +2335,170 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
     if (editingTicket) {
       db.runAtomicAction(() => {
-        if (pendingAutoCustomer) {
+        if (pendingAutoDealer) {
+          db.saveDealer(pendingAutoDealer);
+        } else if (pendingAutoCustomer) {
           db.saveCustomer(pendingAutoCustomer);
         }
-      // Reconcile Customer Cashback
+      const editIsDealer = department === 'dealers';
+      const getEditSysBalance = (id: string) =>
+        Math.round(((editIsDealer ? db.getDealerWallets() : db.getStoreWallets()).find(w => w.id === id)?.balance ?? 0) * 100) / 100;
+      let editParty = matchedCustomer;
+      const refreshEditParty = (fallback: any) =>
+        (editParty?.id ? (editIsDealer ? db.getDealerById(editParty.id) : db.getCustomerById(editParty.id)) : undefined) || fallback;
+
+      // Reconcile Customer/Dealer Cashback Usage
       const oldCbUsed = editingTicket.cashbackUsed || 0;
-      const deltaCbUsed = effectiveCashbackUsed - oldCbUsed;
-      if (deltaCbUsed !== 0 && matchedCustomer) {
-        const updatedCustomer = {
-          ...matchedCustomer,
-          cashbackBalance: Math.max(0, Math.round(((matchedCustomer.cashbackBalance || 0) - deltaCbUsed) * 100) / 100)
+      const deltaCbUsed = Math.round((effectiveCashbackUsed - oldCbUsed) * 100) / 100;
+      if (deltaCbUsed !== 0 && editParty) {
+        const cbSysBefore = getEditSysBalance(editIsDealer ? 'mw_cashback' : 'w_cashback');
+        const nextCb = Math.max(0, Math.round(((editParty.cashbackBalance || 0) - deltaCbUsed) * 100) / 100);
+        const updatedCustomer = { ...editParty, cashbackBalance: nextCb };
+        const cbTxPayload = {
+          customerId: editParty.id,
+          walletType: 'cashback' as const,
+          type: (deltaCbUsed > 0 ? 'redeemed' : 'adjustment') as 'redeemed' | 'adjustment',
+          operationName: deltaCbUsed > 0
+            ? `تعديل استخدام كاش باك لتذكرة #${editingTicket.ticketNumber} (+${deltaCbUsed} ج)`
+            : `استرجاع كاش باك مستخدم بعد تعديل تذكرة #${editingTicket.ticketNumber} (+${Math.abs(deltaCbUsed)} ج)`,
+          amount: Math.abs(deltaCbUsed),
+          balanceAfter: nextCb,
+          orderNumber: editingTicket.ticketNumber,
+          ticketId: editingTicket.id
         };
-        if (department === 'dealers') {
+        if (editIsDealer) {
           db.saveDealer(updatedCustomer as any);
+          db.addDealerUnifiedWalletTransaction(cbTxPayload);
         } else {
           db.saveCustomer(updatedCustomer as any);
+          db.addUnifiedWalletTransaction(cbTxPayload);
         }
         if (deltaCbUsed > 0) {
-          db.debitCashbackFromSystemWallet(deltaCbUsed, customerFullName, editingTicket.ticketNumber, department === 'dealers');
+          db.debitCashbackFromSystemWallet(
+            deltaCbUsed,
+            customerFullName,
+            editingTicket.ticketNumber,
+            editIsDealer,
+            { before: cbSysBefore, after: Math.max(0, Math.round((cbSysBefore - deltaCbUsed) * 100) / 100) },
+            editingTicket.id,
+            true
+          );
         } else {
-          db.creditCashbackToSystemWallet(Math.abs(deltaCbUsed), customerFullName, editingTicket.ticketNumber, department === 'dealers');
+          db.creditCashbackToSystemWallet(
+            Math.abs(deltaCbUsed),
+            customerFullName,
+            editingTicket.ticketNumber,
+            editIsDealer,
+            { before: cbSysBefore, after: Math.round((cbSysBefore + Math.abs(deltaCbUsed)) * 100) / 100 },
+            editingTicket.id,
+            true
+          );
         }
+        editParty = refreshEditParty(updatedCustomer);
       }
 
-      // Reconcile Customer Referral
+      // Reconcile Customer/Dealer Referral Usage
       const oldRefUsed = editingTicket.referralBalanceUsed || 0;
-      const deltaRefUsed = effectiveReferralUsed - oldRefUsed;
-      if (deltaRefUsed !== 0 && matchedCustomer) {
-        const updatedRefCustomer = {
-          ...matchedCustomer,
-          referralWalletBalance: Math.max(0, Math.round(((matchedCustomer.referralWalletBalance || 0) - deltaRefUsed) * 100) / 100)
+      const deltaRefUsed = Math.round((effectiveReferralUsed - oldRefUsed) * 100) / 100;
+      if (deltaRefUsed !== 0 && editParty) {
+        const refSysBefore = getEditSysBalance(editIsDealer ? 'mw_referrals' : 'w_referrals');
+        const nextRef = Math.max(0, Math.round(((editParty.referralWalletBalance || 0) - deltaRefUsed) * 100) / 100);
+        const updatedRefCustomer = { ...editParty, referralWalletBalance: nextRef };
+        const refTxPayload = {
+          customerId: editParty.id,
+          walletType: 'referral' as const,
+          type: (deltaRefUsed > 0 ? 'redeemed' : 'adjustment') as 'redeemed' | 'adjustment',
+          operationName: deltaRefUsed > 0
+            ? `تعديل استخدام عمولات إحالة لتذكرة #${editingTicket.ticketNumber} (+${deltaRefUsed} ج)`
+            : `استرجاع عمولات إحالة مستخدمة بعد تعديل تذكرة #${editingTicket.ticketNumber} (+${Math.abs(deltaRefUsed)} ج)`,
+          amount: Math.abs(deltaRefUsed),
+          balanceAfter: nextRef,
+          orderNumber: editingTicket.ticketNumber,
+          ticketId: editingTicket.id
         };
-        if (department === 'dealers') {
+        if (editIsDealer) {
           db.saveDealer(updatedRefCustomer as any);
+          db.addDealerUnifiedWalletTransaction(refTxPayload);
         } else {
           db.saveCustomer(updatedRefCustomer as any);
+          db.addUnifiedWalletTransaction(refTxPayload);
         }
         if (deltaRefUsed > 0) {
-          db.debitReferralFromSystemWallet(deltaRefUsed, customerFullName, `تعديل استخدام عمولات إحالة لتذكرة #${editingTicket.ticketNumber}`, department === 'dealers', editingTicket.ticketNumber);
+          db.debitReferralFromSystemWallet(
+            deltaRefUsed,
+            customerFullName,
+            `تعديل استخدام عمولات إحالة لتذكرة #${editingTicket.ticketNumber}`,
+            editIsDealer,
+            editingTicket.ticketNumber,
+            { before: refSysBefore, after: Math.max(0, Math.round((refSysBefore - deltaRefUsed) * 100) / 100) },
+            editingTicket.id
+          );
         } else {
-          db.creditReferralToSystemWallet(Math.abs(deltaRefUsed), customerFullName, `استرجاع عمولات إحالة بعد تعديل تذكرة #${editingTicket.ticketNumber}`, department === 'dealers');
+          db.creditReferralToSystemWallet(
+            Math.abs(deltaRefUsed),
+            customerFullName,
+            editingTicket.ticketNumber,
+            editIsDealer,
+            { before: refSysBefore, after: Math.round((refSysBefore + Math.abs(deltaRefUsed)) * 100) / 100 },
+            editingTicket.id
+          );
         }
+        editParty = refreshEditParty(updatedRefCustomer);
       }
 
-      // Reconcile Customer Credit (Account Balance)
+      // Reconcile Customer/Dealer Credit (Account Balance) — respect deferred deduction on undelivered reservations
+      const editingWasReservation = Boolean(editingTicket.isReservation || editingTicket.operationMode === 'reservation');
+      const shouldAdjustDeductedCredit = !editingWasReservation || Boolean(editingTicket.creditDeducted);
       const oldCreditUsed = editingTicket.accountBalanceUsed || 0;
-      const deltaCreditUsed = effectiveCreditUsed - oldCreditUsed;
-      if (deltaCreditUsed !== 0 && resolvedCustomer) {
-        const nextBalance = Math.round(((resolvedCustomer.accountBalance || 0) - deltaCreditUsed) * 100) / 100;
+      const deltaCreditUsed = Math.round((effectiveCreditUsed - oldCreditUsed) * 100) / 100;
+      const editCreditParty = editParty || resolvedCustomer;
+      if (shouldAdjustDeductedCredit && deltaCreditUsed !== 0 && editCreditParty) {
+        const trustSysBefore = getEditSysBalance(editIsDealer ? 'mw_debts' : 'w_trust');
+        const nextBalance = Math.round(((editCreditParty.accountBalance || 0) - deltaCreditUsed) * 100) / 100;
         const updatedCreditCustomer = {
-          ...resolvedCustomer,
+          ...editCreditParty,
           accountBalance: nextBalance,
           balance: nextBalance
         };
-        if (department === 'dealers') {
+        const accTxPayload = {
+          customerId: editCreditParty.id,
+          walletType: 'account_balance' as const,
+          type: (deltaCreditUsed > 0 ? 'redeemed' : 'adjustment') as 'redeemed' | 'adjustment',
+          operationName: deltaCreditUsed > 0
+            ? `تعديل استخدام رصيد دائن لتذكرة #${editingTicket.ticketNumber} (+${deltaCreditUsed} ج)`
+            : `استرجاع رصيد دائن مستخدم بعد تعديل تذكرة #${editingTicket.ticketNumber} (+${Math.abs(deltaCreditUsed)} ج)`,
+          amount: Math.abs(deltaCreditUsed),
+          balanceAfter: nextBalance,
+          orderNumber: editingTicket.ticketNumber,
+          ticketId: editingTicket.id
+        };
+        if (editIsDealer) {
           db.saveDealer(updatedCreditCustomer as any);
+          db.addDealerUnifiedWalletTransaction(accTxPayload);
         } else {
           db.saveCustomer(updatedCreditCustomer as any);
+          db.addUnifiedWalletTransaction(accTxPayload);
         }
         if (deltaCreditUsed > 0) {
-          db.debitTrustFromSystemWallet(deltaCreditUsed, customerFullName, 'تعديل استخدام رصيد دائن', editingTicket.ticketNumber, department === 'dealers');
+          db.debitTrustFromSystemWallet(
+            deltaCreditUsed,
+            customerFullName,
+            'تعديل استخدام رصيد دائن',
+            editingTicket.ticketNumber,
+            editIsDealer,
+            { before: trustSysBefore, after: Math.max(0, Math.round((trustSysBefore - deltaCreditUsed) * 100) / 100) },
+            editingTicket.id
+          );
         } else {
-          db.creditTrustToSystemWallet(Math.abs(deltaCreditUsed), customerFullName, 'استرجاع رصيد دائن بعد تعديل تذكرة', editingTicket.ticketNumber, department === 'dealers');
+          db.creditTrustToSystemWallet(
+            Math.abs(deltaCreditUsed),
+            customerFullName,
+            'استرجاع رصيد دائن بعد تعديل تذكرة',
+            editingTicket.ticketNumber,
+            editIsDealer,
+            { before: trustSysBefore, after: Math.round((trustSysBefore + Math.abs(deltaCreditUsed)) * 100) / 100 },
+            editingTicket.id
+          );
         }
       }
 
@@ -2445,6 +2587,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
 
       // Reconcile all financial records, wallets, customer/dealer balances, cashback, inventory points, profits and expenses
       const reconcileResult = db.reconcileTicketEdit(editingTicket, updatedTicket, user);
+      if (reconcileResult.success === false || (reconcileResult.updatedTicket?.department && reconcileResult.updatedTicket.department !== department)) {
+        throw new Error(reconcileResult.adjustments.join(' | ') || 'قسم التذكرة لا يطابق قسم الكاشير');
+      }
       const finalTicket = reconcileResult.updatedTicket || updatedTicket;
 
       if (department === 'dealers') {
@@ -2544,7 +2689,9 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
     let walletLimitExceededMsg: string | undefined;
     try {
       db.runAtomicAction(() => {
-        if (pendingAutoCustomer) {
+        if (pendingAutoDealer) {
+          db.saveDealer(pendingAutoDealer);
+        } else if (pendingAutoCustomer) {
           db.saveCustomer(pendingAutoCustomer);
         }
 
@@ -2865,6 +3012,7 @@ export const TicketsModule: React.FC<TicketsModuleProps> = ({ department = 'cust
         { id: user?.id || 'sys', name: user?.fullName || 'المسؤول', role: user?.role || 'user' },
         {
           ticketId: newTicket.id,
+          isDealer,
           customerPhone: newTicket.customerPhone,
           gameName: newTicket.gameName,
           senderPhoneNumber: newTicket.senderPhoneNumber,

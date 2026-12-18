@@ -763,6 +763,10 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
 
     // Reconcile all financial records, wallets, customer/dealer balances, cashback, inventory points, profits and expenses
     const reconcileResult = db.reconcileTicketEdit(ticket, updatedTicket, user);
+    if (reconcileResult.success === false) {
+      showToast('error', 'تعذر تعديل التذكرة', reconcileResult.adjustments.join(' | '));
+      return;
+    }
     const finalTicket = reconcileResult.updatedTicket || updatedTicket;
     if (reconcileResult.adjustments.length > 0) {
       diffDescriptions.push(...reconcileResult.adjustments);
@@ -770,7 +774,7 @@ export const TicketEditModal: React.FC<TicketEditModalProps> = ({
     }
 
     // Save in database (detect dealer vs customer)
-    const isDealer = department === 'dealers' || ticket.department === 'dealers' || !!db.getDealerTicketById(ticket.id);
+    const isDealer = (finalTicket.department ?? department) === 'dealers';
     if (isDealer) {
       db.saveDealerTicket(finalTicket);
       db.recalculateDealerProfile(finalTicket.customerId || finalTicket.customerPhone);

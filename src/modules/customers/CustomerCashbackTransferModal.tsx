@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
@@ -67,6 +67,15 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
     newBalance: number;
     timestamp: string;
   } | null>(null);
+  const submittingRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
+  }, [isOpen]);
 
   const numAmount = typeof transferAmount === 'number' ? transferAmount : (parseFloat(String(transferAmount)) || 0);
   const isValidAmount = numAmount > 0 && numAmount <= availableCashback;
@@ -82,134 +91,173 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
 
   const handleConfirmTransfer = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || issuedTicket) {
+      return;
+    }
     if (!isValidAmount) {
       showToast('error', 'مبلغ غير صالح', 'يرجى إدخال مبلغ تحويل صحيح لا يتجاوز رصيد الكاش باك المتاح');
       return;
     }
 
+    submittingRef.current = true;
+    setIsSubmitting(true);
+
     const ticketNumber = `CBT-${Date.now().toString().slice(-6)}`;
     const timestamp = new Date().toISOString();
+    let finalCashback = newCashbackPreview;
+    let finalBalance = newMainBalancePreview;
 
-    if (isDealer && dealer) {
-      // 1. Update dealer balances
-      const updatedDealer = {
-        ...dealer,
-        cashbackBalance: newCashbackPreview,
-        balance: newMainBalancePreview,
-        updatedAt: timestamp
-      };
-      db.saveDealer(updatedDealer);
+    try {
+      if (isDealer && dealer) {
+        const freshDealer = db.getDealerById(dealer.id) || dealer;
+        const freshAvailableCashback = Math.max(0, freshDealer.cashbackBalance || 0);
+        const freshCurrentBalance = freshDealer.balance || 0;
+        if (numAmount <= 0 || numAmount > freshAvailableCashback) {
+          submittingRef.current = false;
+          setIsSubmitting(false);
+          showToast('error', 'مبلغ غير صالح', 'يرجى إدخال مبلغ تحويل صحيح لا يتجاوز رصيد الكاش باك المتاح');
+          return;
+        }
+        finalCashback = Math.max(0, Math.round((freshAvailableCashback - numAmount) * 100) / 100);
+        finalBalance = Math.round((freshCurrentBalance + numAmount) * 100) / 100;
 
-      // 2. Debit system dealer cashback wallet mw_cashback
-      db.debitCashbackFromSystemWallet(numAmount, dealer.name, ticketNumber, true);
+        // 1. Update dealer balances
+        const updatedDealer = {
+          ...freshDealer,
+          cashbackBalance: finalCashback,
+          accountBalance: finalBalance,
+          balance: finalBalance,
+          updatedAt: timestamp
+        };
+        db.saveDealer(updatedDealer);
 
-      // 3. Record Dealer Unified Wallet Transactions
-      try {
-        db.addDealerUnifiedWalletTransaction({
-          customerId: dealer.id,
-          walletType: 'cashback',
-          type: 'redeemed',
-          amount: numAmount,
-          operationName: `تحويل كاش باك جملة للرصيد الأساسي (تذكرة #${ticketNumber})`,
-          notes: transferReason || `بواسطة ${user?.fullName || 'المسؤول'}`,
-          balanceAfter: newCashbackPreview,
-          orderNumber: ticketNumber
+        // 2. Debit system dealer cashback wallet mw_cashback
+        db.debitCashbackFromSystemWallet(numAmount, freshDealer.name, ticketNumber, true);
+
+        // 3. Record Dealer Unified Wallet Transactions
+        try {
+          db.addDealerUnifiedWalletTransaction({
+            customerId: freshDealer.id,
+            walletType: 'cashback',
+            type: 'redeemed',
+            amount: numAmount,
+            operationName: `تحويل كاش باك جملة للرصيد الأساسي (تذكرة #${ticketNumber})`,
+            notes: transferReason || `بواسطة ${user?.fullName || 'المسؤول'}`,
+            balanceAfter: finalCashback,
+            orderNumber: ticketNumber
+          });
+
+          db.addDealerUnifiedWalletTransaction({
+            customerId: freshDealer.id,
+            walletType: 'account_balance',
+            type: 'earned',
+            amount: numAmount,
+            operationName: `إيداع ناتج عن تحويل كاش باك (تذكرة #${ticketNumber})`,
+            notes: transferReason || `بواسطة ${user?.fullName || 'المسؤول'}`,
+            balanceAfter: finalBalance,
+            orderNumber: ticketNumber
+          });
+        } catch (_) {}
+
+        // 4. Log Action
+        db.logAction(
+          { id: user?.id || 'sys', name: user?.fullName || 'المسؤول', role: user?.role || 'admin', department: 'تجار الجملة والمالية' },
+          'edit',
+          'كاش باك تاجر جملة',
+          ticketNumber,
+          `إصدار تذكرة تحويل كاش باك #${ticketNumber} للتاجر ${freshDealer.name}`,
+          `تحويل ${numAmount} ج.م من mw_cashback إلى الرصيد الأساسي للتاجر [${freshDealer.name}]`
+        );
+
+        // 5. Add Note
+        db.addDealerNote({
+          dealerId: freshDealer.id,
+          authorName: user?.fullName || 'إدارة النظام',
+          authorRole: 'المالية',
+          content: `🎫 تذكرة تحويل كاش باك #${ticketNumber}: تم استبدال وتحويل ${numAmount} ج من الكاش باك إلى الرصيد الأساسي بنجاح`,
+          type: 'financial'
         });
+      } else if (customer) {
+        const freshCustomer = db.getCustomerById(customer.id) || customer;
+        const freshAvailableCashback = Math.max(0, freshCustomer.cashbackBalance || 0);
+        const freshCurrentBalance = freshCustomer.accountBalance || freshCustomer.balance || 0;
+        if (numAmount <= 0 || numAmount > freshAvailableCashback) {
+          submittingRef.current = false;
+          setIsSubmitting(false);
+          showToast('error', 'مبلغ غير صالح', 'يرجى إدخال مبلغ تحويل صحيح لا يتجاوز رصيد الكاش باك المتاح');
+          return;
+        }
+        finalCashback = Math.max(0, Math.round((freshAvailableCashback - numAmount) * 100) / 100);
+        finalBalance = Math.round((freshCurrentBalance + numAmount) * 100) / 100;
 
-        db.addDealerUnifiedWalletTransaction({
-          customerId: dealer.id,
-          walletType: 'account_balance',
-          type: 'earned',
-          amount: numAmount,
-          operationName: `إيداع ناتج عن تحويل كاش باك (تذكرة #${ticketNumber})`,
-          notes: transferReason || `بواسطة ${user?.fullName || 'المسؤول'}`,
-          balanceAfter: newMainBalancePreview,
-          orderNumber: ticketNumber
+        // 1. Update customer balances
+        const updatedCustomer = {
+          ...freshCustomer,
+          cashbackBalance: finalCashback,
+          accountBalance: finalBalance,
+          balance: finalBalance,
+          updatedAt: timestamp
+        };
+        db.saveCustomer(updatedCustomer);
+
+        // 2. Debit system retail cashback wallet w_cashback
+        db.debitCashbackFromSystemWallet(numAmount, freshCustomer.name, ticketNumber, false);
+
+        // 3. Record Unified Wallet Transactions
+        try {
+          db.addUnifiedWalletTransaction({
+            customerId: freshCustomer.id,
+            walletType: 'cashback',
+            type: 'redeemed',
+            amount: numAmount,
+            operationName: `تحويل كاش باك للرصيد الأساسي (تذكرة #${ticketNumber})`,
+            notes: transferReason || `بواسطة ${user?.fullName || 'المسؤول'}`,
+            balanceAfter: finalCashback,
+            orderNumber: ticketNumber
+          });
+
+          db.addUnifiedWalletTransaction({
+            customerId: freshCustomer.id,
+            walletType: 'account_balance',
+            type: 'earned',
+            amount: numAmount,
+            operationName: `إيداع ناتج عن تحويل كاش باك (تذكرة #${ticketNumber})`,
+            notes: transferReason || `بواسطة ${user?.fullName || 'المسؤول'}`,
+            balanceAfter: finalBalance,
+            orderNumber: ticketNumber
+          });
+        } catch (_) {}
+
+        // 4. Log Action
+        db.logAction(
+          { id: user?.id || 'sys', name: user?.fullName || 'المسؤول', role: user?.role || 'admin', department: 'العملاء والمالية' },
+          'edit',
+          'كاش باك عملاء',
+          ticketNumber,
+          `إصدار تذكرة تحويل كاش باك #${ticketNumber} للعميل ${freshCustomer.name}`,
+          `تحويل ${numAmount} ج.م من w_cashback إلى الرصيد الأساسي للعميل [${freshCustomer.name}]`
+        );
+
+        // 5. Add Note
+        db.addCustomerNote({
+          customerId: freshCustomer.id,
+          authorName: user?.fullName || 'إدارة النظام',
+          authorRole: 'المالية',
+          content: `🎫 تذكرة تحويل كاش باك #${ticketNumber}: تم استبدال وتحويل ${numAmount} ج من الكاش باك إلى الرصيد الأساسي بنجاح`,
+          type: 'financial'
         });
-      } catch (_) {}
-
-      // 4. Log Action
-      db.logAction(
-        { id: user?.id || 'sys', name: user?.fullName || 'المسؤول', role: user?.role || 'admin', department: 'تجار الجملة والمالية' },
-        'edit',
-        'كاش باك تاجر جملة',
-        ticketNumber,
-        `إصدار تذكرة تحويل كاش باك #${ticketNumber} للتاجر ${dealer.name}`,
-        `تحويل ${numAmount} ج.م من mw_cashback إلى الرصيد الأساسي للتاجر [${dealer.name}]`
-      );
-
-      // 5. Add Note
-      db.addDealerNote({
-        dealerId: dealer.id,
-        authorName: user?.fullName || 'إدارة النظام',
-        authorRole: 'المالية',
-        content: `🎫 تذكرة تحويل كاش باك #${ticketNumber}: تم استبدال وتحويل ${numAmount} ج من الكاش باك إلى الرصيد الأساسي بنجاح`,
-        type: 'financial'
-      });
-    } else if (customer) {
-      // 1. Update customer balances
-      const updatedCustomer = {
-        ...customer,
-        cashbackBalance: newCashbackPreview,
-        accountBalance: newMainBalancePreview,
-        balance: newMainBalancePreview,
-        updatedAt: timestamp
-      };
-      db.saveCustomer(updatedCustomer);
-
-      // 2. Debit system retail cashback wallet w_cashback
-      db.debitCashbackFromSystemWallet(numAmount, customer.name, ticketNumber, false);
-
-      // 3. Record Unified Wallet Transactions
-      try {
-        db.addUnifiedWalletTransaction({
-          customerId: customer.id,
-          walletType: 'cashback',
-          type: 'redeemed',
-          amount: numAmount,
-          operationName: `تحويل كاش باك للرصيد الأساسي (تذكرة #${ticketNumber})`,
-          notes: transferReason || `بواسطة ${user?.fullName || 'المسؤول'}`,
-          balanceAfter: newCashbackPreview,
-          orderNumber: ticketNumber
-        });
-
-        db.addUnifiedWalletTransaction({
-          customerId: customer.id,
-          walletType: 'account_balance',
-          type: 'earned',
-          amount: numAmount,
-          operationName: `إيداع ناتج عن تحويل كاش باك (تذكرة #${ticketNumber})`,
-          notes: transferReason || `بواسطة ${user?.fullName || 'المسؤول'}`,
-          balanceAfter: newMainBalancePreview,
-          orderNumber: ticketNumber
-        });
-      } catch (_) {}
-
-      // 4. Log Action
-      db.logAction(
-        { id: user?.id || 'sys', name: user?.fullName || 'المسؤول', role: user?.role || 'admin', department: 'العملاء والمالية' },
-        'edit',
-        'كاش باك عملاء',
-        ticketNumber,
-        `إصدار تذكرة تحويل كاش باك #${ticketNumber} للعميل ${customer.name}`,
-        `تحويل ${numAmount} ج.م من w_cashback إلى الرصيد الأساسي للعميل [${customer.name}]`
-      );
-
-      // 5. Add Note
-      db.addCustomerNote({
-        customerId: customer.id,
-        authorName: user?.fullName || 'إدارة النظام',
-        authorRole: 'المالية',
-        content: `🎫 تذكرة تحويل كاش باك #${ticketNumber}: تم استبدال وتحويل ${numAmount} ج من الكاش باك إلى الرصيد الأساسي بنجاح`,
-        type: 'financial'
-      });
+      }
+    } catch (err) {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+      throw err;
     }
 
     setIssuedTicket({
       ticketNumber,
       amount: numAmount,
-      newCashback: newCashbackPreview,
-      newBalance: newMainBalancePreview,
+      newCashback: finalCashback,
+      newBalance: finalBalance,
       timestamp
     });
 
@@ -454,7 +502,7 @@ export const CustomerCashbackTransferModal: React.FC<CustomerCashbackTransferMod
                 variant="primary"
                 size="sm"
                 icon={<ArrowRightLeft className="w-4 h-4" />}
-                disabled={!isValidAmount || availableCashback <= 0}
+                disabled={!isValidAmount || availableCashback <= 0 || isSubmitting}
               >
                 تأكيد التحويل وإصدار التذكرة الرسمية
               </Button>

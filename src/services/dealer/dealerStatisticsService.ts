@@ -64,10 +64,12 @@ export class DealerStatisticsService {
     dealer: Dealer,
     allTickets: CustomerTicket[]
   ): CalculatedDealerProfileMetrics {
-    // Filter COMPLETED tickets belonging to this dealer (by ID or Phone)
+    // Filter COMPLETED tickets belonging to this dealer (internal ID takes precedence over phone)
     const completedTickets = allTickets.filter(
       t =>
-        (t.customerId === dealer.id || (dealer.phone && t.customerPhone === dealer.phone)) &&
+        (t.customerId
+          ? (t.customerId === dealer.id || Boolean(dealer.code && t.customerId === dealer.code))
+          : Boolean(dealer.phone && t.customerPhone === dealer.phone)) &&
         t.status === 'completed'
     );
 

@@ -68,10 +68,12 @@ export class ProfileStatisticsService {
     customer: Customer,
     allTickets: CustomerTicket[]
   ): CalculatedCustomerProfileMetrics {
-    // Filter COMPLETED tickets belonging to this customer (by ID or Phone)
+    // Filter COMPLETED tickets belonging to this customer (internal ID takes precedence over phone)
     const completedTickets = allTickets.filter(
       t =>
-        (t.customerId === customer.id || (customer.phone && t.customerPhone === customer.phone)) &&
+        (t.customerId
+          ? (t.customerId === customer.id || Boolean(customer.code && t.customerId === customer.code))
+          : Boolean(customer.phone && t.customerPhone === customer.phone)) &&
         t.status === 'completed'
     );
 
