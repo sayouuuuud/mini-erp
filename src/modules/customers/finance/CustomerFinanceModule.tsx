@@ -275,7 +275,9 @@ export const CustomerFinanceModule: React.FC = () => {
               'اكتمل الفحص المالي اليدوي',
               rep.status === 'matched'
                 ? 'لم يتم رصد أي فروق مالية'
-                : `تم رصد ${rep.discrepancyCount} فروق بقيمة مطلقة ${totals.inlineText}`
+                : rep.status === 'unverifiable'
+                  ? `تعذر التحقق لبعض الأرصدة لغياب مرجع موثق. الفروق المثبتة: ${rep.discrepancyCount} بقيمة مطلقة ${totals.inlineText}`
+                  : `تم رصد ${rep.discrepancyCount} فروق بقيمة مطلقة ${totals.inlineText}`
             );
           }}
         />

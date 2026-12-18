@@ -5,6 +5,10 @@ import { supplierImageUrl } from "./catalog-media.mjs";
 import { isValidPurchaseCost } from "./catalog-model.mjs";
 import { createServer } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
+import { gzip } from "node:zlib";
+import { promisify } from "node:util";
+
+const gzipAsync = promisify(gzip);
 import { readFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
 import { readSource, requestSourceJson } from "./connectors.mjs";
@@ -31,6 +35,7 @@ export function createApp({
   const quoteThrottle = new Map();
   const activeQuotes = new Set();
   const actorCache = new Map();
+  const compressedAssets = new Map();
   const readJwtExpMs = (authHeader) => {
     try {
       const token = authHeader.slice(7).split(".")[1];
@@ -799,11 +804,32 @@ export function createApp({
         ".ico": "image/x-icon",
         ".woff2": "font/woff2",
       };
+      const compressible = [".js", ".css", ".html", ".svg"].includes(extension);
+      const accepted = String(req.headers["accept-encoding"] || "").split(",");
+      const acceptsGzip = accepted.some(part => {
+        const [name, ...params] = part.trim().toLowerCase().split(";");
+        const quality = params.map(p => p.trim()).find(p => p.startsWith("q="));
+        return name === "gzip" && (!quality || Number(quality.slice(2)) > 0);
+      });
+      const useGzip = compressible && acceptsGzip && content.length >= 1024;
+      if (useGzip) {
+        const key = createHash("sha256").update(content).digest("hex");
+        let pending = compressedAssets.get(key);
+        if (!pending) {
+          pending = gzipAsync(content);
+          if (compressedAssets.size >= 32) compressedAssets.delete(compressedAssets.keys().next().value);
+          compressedAssets.set(key, pending);
+          pending.catch(() => compressedAssets.delete(key));
+        }
+        content = await pending;
+      }
       res.writeHead(200, {
         "Content-Type": types[extension] || "application/octet-stream",
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control":
-          extension === ".html" ? "no-cache" : "public, max-age=3600",
+        "Cache-Control": extension === ".html" ? "no-cache" : "public, max-age=3600",
+        ...(compressible ? { "Vary": "Accept-Encoding" } : {}),
+        ...(useGzip ? { "Content-Encoding": "gzip" } : {}),
+        "Content-Length": content.length,
       });
       res.end(req.method === "HEAD" ? undefined : content);
     } catch {

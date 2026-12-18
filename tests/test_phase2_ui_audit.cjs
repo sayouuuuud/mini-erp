@@ -575,6 +575,16 @@ async function runInteractiveR1RegressionChecks() {
   });
   assert.equal(auditCallCount, 3, 'CustomerFinanceModule manual audit click must run once without double invocation');
 
+  globalThis.__r1AuditHandler = (opts) => {
+    auditCallCount += 1;
+    return { ...makeMixedReport(opts), status: 'unverifiable', discrepancyCount: 0 };
+  };
+  globalThis.__r1Toasts = [];
+  await act(async () => { custManualBtn.click(); });
+  assert.match(globalThis.__r1Toasts.at(-1)[2], /تعذر التحقق/);
+  assert.match(globalThis.__r1Toasts.at(-1)[2], /0/);
+  auditCallCount -= 1;
+
   await act(async () => {
     custRoot.unmount();
   });

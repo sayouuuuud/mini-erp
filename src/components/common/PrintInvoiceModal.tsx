@@ -329,11 +329,11 @@ export const PrintInvoiceModal: React.FC<PrintInvoiceModalProps> = ({
         </div>
 
         {/* Printable Document Area */}
-        <div className="w-full p-2.5 sm:p-4 bg-gray-200/50 dark:bg-black/50 rounded-2xl overflow-x-auto">
+        <div className="w-full min-w-0 p-2.5 sm:p-4 bg-gray-200/50 dark:bg-black/50 rounded-2xl overflow-hidden">
           <div
             id="printable-receipt"
-            className={`mx-auto bg-white text-black p-4 sm:p-6 shadow-xl rounded-xl border border-gray-200 font-sans text-xs ${
-              paperFormat === 'thermal_80mm' ? 'w-[360px]' : 'w-[680px]'
+            className={`mx-auto w-full max-w-full min-w-0 box-border bg-white text-black p-3 sm:p-6 shadow-xl rounded-xl border border-gray-200 font-sans text-xs ${
+              paperFormat === 'thermal_80mm' ? 'sm:w-[360px]' : 'sm:w-[680px]'
             }`}
             dir="rtl"
           >
@@ -461,7 +461,7 @@ export const PrintInvoiceModal: React.FC<PrintInvoiceModalProps> = ({
             </div>
 
             {/* Products Table */}
-            <div className={`py-3 border-b-2 border-dashed border-gray-400 w-full ${paperFormat === 'thermal_80mm' ? 'overflow-x-auto' : ''}`}>
+            <div className="py-3 border-b-2 border-dashed border-gray-400 w-full min-w-0 overflow-x-auto">
               <table className="w-full text-right text-xs">
                 <thead>
                   <tr className="border-b border-gray-300 font-bold text-gray-600">
