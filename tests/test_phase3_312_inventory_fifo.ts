@@ -12,6 +12,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import esbuild from 'esbuild';
+import { TREASURIES, treasuryWallet } from '../src/services/shiftDistribution';
 
 const ROOT = path.resolve(process.cwd());
 const cjsRequire = createRequire(import.meta.url);
@@ -180,17 +181,22 @@ async function loadFresh(opts: {
   wallets: any[];
   lots: any[];
   tickets?: any[];
+  customers?: any[];
+  referrals?: any[];
+  storeWallets?: any[];
+  storeWalletTxs?: any[];
+  unifiedTxs?: any[];
 } ) {
   const outfile = await ensureBundle();
   const tables = new Map<string, any[]>([
     ['users', []],
-    ['customers', []],
+    ['customers', (opts.customers || []).map((c) => ({ id: c.id, data: c }))],
     ['dealers', []],
     ['tickets', (opts.tickets || []).map((t) => ({ id: t.id, data: t }))],
     ['dealer_tickets', []],
-    ['store_wallets', []],
+    ['store_wallets', (opts.storeWallets || []).map((w) => ({ id: w.id, data: w }))],
     ['dealer_wallets', []],
-    ['store_wallet_transactions', []],
+    ['store_wallet_transactions', (opts.storeWalletTxs || []).map((tx) => ({ id: tx.id, data: tx }))],
     ['dealer_wallet_transactions', []],
     ['safe_transactions', []],
     ['dealer_safe_transactions', []],
@@ -198,7 +204,7 @@ async function loadFresh(opts: {
     ['dealer_settlements', []],
     ['dealer_daily_closures', []],
     ['audit_logs', []],
-    ['referrals', []],
+    ['referrals', (opts.referrals || []).map((r) => ({ id: r.id, data: r }))],
     ['dealer_referrals', []],
     ['shift_deficits', []],
     ['jkr_wallets', []],
@@ -210,7 +216,8 @@ async function loadFresh(opts: {
     ['jkr_wallet_lots_v2', opts.lots],
     ['jkr_wallet_consumptions_v2', []],
     ['jkr_wallet_transactions_v2', []],
-    ['nzm_jkr_cashback', []],
+    ['nzm_jkr_cashback', opts.unifiedTxs || []],
+    ['nzm_jkr_referrals', opts.referrals || []],
     ['nzm_jkr_dealer_tx', []],
     ['nzm_jkr_customer_transactions', []],
     ['nzm_jkr_balance_withdrawals', []],
@@ -379,4 +386,157 @@ test('3.12-3: فشل خصم بند واحد داخل بيع متعدد البن�
   assert.equal(money(JKRWalletEngine.getWalletById('jw_low')?.pointsBalance ?? -1), 2, 'Item 2 wallet unchanged');
   assert.equal(money(JKRWalletEngine.getWalletById('jw_ctrl')?.pointsBalance ?? -1), 30, 'control wallet unchanged');
   assert.equal(db.getTicketById('tkt_312_fail')?.status, 'new', 'ticket status must remain new on failure');
+});
+
+test('3.12-4: فشل خصم المخزون في completeTopUpTicket يتراجع عن خصم الرصيد الدائن والكاش باك وعمولة الإحالة بالكامل', async () => {
+  const buyer = {
+    id: 'cust_buyer_312',
+    code: 'C-312-B',
+    name: 'مشتري 312',
+    phone: '+201031200011',
+    profileType: 'regular',
+    source: 'whatsapp',
+    status: 'active',
+    isFrozen: false,
+    cashbackRate: 5,
+    cashbackBalance: 20,
+    totalCashbackEarned: 20,
+    referralWalletBalance: 0,
+    totalReferralCommissionEarned: 0,
+    accountBalance: 60,
+    balance: 60,
+    totalSpent: 0,
+    totalOrders: 0,
+    referralCode: 'REF-312-B',
+    referredByCode: 'REF-312-R',
+    referralLinkedAt: '2026-12-10T00:00:00.000Z',
+    isArchived: false,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+  const referrer = {
+    id: 'cust_ref_312',
+    code: 'C-312-R',
+    name: 'مُحيل 312',
+    phone: '+201031200012',
+    profileType: 'regular',
+    source: 'whatsapp',
+    status: 'active',
+    isFrozen: false,
+    cashbackRate: 0,
+    cashbackBalance: 0,
+    totalCashbackEarned: 0,
+    referralWalletBalance: 15,
+    totalReferralCommissionEarned: 15,
+    accountBalance: 0,
+    balance: 0,
+    totalSpent: 0,
+    totalOrders: 0,
+    referralCode: 'REF-312-R',
+    isArchived: false,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+  const referrals = [
+    {
+      id: 'ref_link_312',
+      referrerCustomerId: referrer.id,
+      referredCustomerId: buyer.id,
+      referredCustomerPhone: buyer.phone,
+      totalCommissionFromReferral: 0,
+      totalSpentByReferred: 0,
+      ticketsCountByReferred: 0,
+      hasMadeFirstOrder: false,
+      createdAt: '2026-12-10T00:00:00.000Z',
+    },
+  ];
+  const unifiedTxs = [
+    { id: 'u_open_b_cb', customerId: buyer.id, walletType: 'cashback', type: 'earned', amount: 20, balanceAfter: 20, operationName: 'افتتاحي', createdAt: '2026-12-01T00:00:00.000Z' },
+    { id: 'u_open_r_ref', customerId: referrer.id, walletType: 'referral', type: 'commission', amount: 15, balanceAfter: 15, operationName: 'افتتاحي', createdAt: '2026-12-01T00:00:00.000Z' },
+  ];
+  const treasuries = TREASURIES.map((def) => ({
+    ...treasuryWallet(def.kind),
+    balance: 200,
+    totalReceived: 200,
+    totalSent: 0,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    name: def.name,
+  }));
+  const wallets = [
+    makeWallet('jw_ok', 'محفظة متوفرة', 10, 'ACTIVE', 0),
+    makeWallet('jw_low', 'محفظة عاجزة', 2, 'ACTIVE', 0), // needs 5 -> fails!
+  ];
+  const lots = [
+    makeLot('lot_ok', 'jw_ok', 10, 5.00, '2026-12-01T08:00:00.000Z'),
+    makeLot('lot_low', 'jw_low', 2, 7.00, '2026-12-01T08:00:00.000Z'),
+  ];
+  const ticket = {
+    id: 'tkt_312_fail_full',
+    ticketNumber: 'TKT-312-FAIL-FULL',
+    customerId: buyer.id,
+    customerName: buyer.name,
+    customerPhone: buyer.phone,
+    status: 'new',
+    requiredAmount: 100,
+    totalProductsAmount: 100,
+    receivedAmount: 60,
+    accountBalanceUsed: 30,
+    creditDeducted: false,
+    cashbackUsed: 10,
+    cashbackEarned: 5,
+    referralPercent: 10,
+    referralCommissionEarned: 10,
+    fixedCostAmount: 0,
+    createdAt: '2026-12-18T12:00:00.000Z',
+    items: [
+      { productId: 'p1', productName: 'بند سليم', quantity: 1, price: 40, walletTypeId: 'jw_ok', pointsCostPerUnit: 3 },
+      { productId: 'p2', productName: 'بند عاجز', quantity: 1, price: 60, walletTypeId: 'jw_low', pointsCostPerUnit: 5 },
+    ],
+  };
+
+  const { db, JKRWalletEngine, rehydrate } = await loadFresh({
+    wallets,
+    lots,
+    tickets: [ticket],
+    customers: [buyer, referrer],
+    referrals,
+    storeWallets: treasuries,
+    unifiedTxs,
+  });
+
+  const beforeSwTxCount = db.getStoreWalletTransactions().length;
+  const beforeUnifiedCount = db.getUnifiedWalletTransactions().length;
+  const beforeCustTxCount = db.getCustomerTransactions().length;
+  const beforeAuditCount = db.getAuditLogs().length;
+
+  const r = db.completeTopUpTicket('tkt_312_fail_full', 'أدمن', true);
+  assert.equal(r.success, false, 'Must fail when second item lacks inventory');
+
+  const checkAllUnchanged = (label: string) => {
+    const b = db.getCustomerById(buyer.id);
+    const ref = db.getCustomerById(referrer.id);
+    const t = db.getTicketById('tkt_312_fail_full');
+    const refRec = db.getReferrals().find((x: any) => x.id === 'ref_link_312');
+
+    assert.equal(money(b?.accountBalance ?? -1), 60, `${label}: buyer accountBalance rolled back to 60`);
+    assert.equal(money(b?.cashbackBalance ?? -1), 20, `${label}: buyer cashbackBalance rolled back to 20`);
+    assert.equal(money(ref?.referralWalletBalance ?? -1), 15, `${label}: referrer referralWalletBalance rolled back to 15`);
+    assert.equal(money(ref?.totalReferralCommissionEarned ?? -1), 15, `${label}: referrer totalReferralCommissionEarned rolled back to 15`);
+    assert.equal(refRec?.ticketsCountByReferred ?? -1, 0, `${label}: referral record ticketsCountByReferred rolled back to 0`);
+    assert.equal(money(refRec?.totalCommissionFromReferral ?? -1), 0, `${label}: referral record commission rolled back to 0`);
+    assert.equal(db.getUnifiedWalletTransactions().length, beforeUnifiedCount, `${label}: unified wallet txs count unchanged`);
+    assert.equal(db.getStoreWalletTransactions().length, beforeSwTxCount, `${label}: store wallet txs count unchanged`);
+    assert.equal(db.getCustomerTransactions().length, beforeCustTxCount, `${label}: customer txs count unchanged`);
+    assert.equal(db.getAuditLogs().length, beforeAuditCount, `${label}: audit logs count unchanged`);
+    assert.equal(money(JKRWalletEngine.getWalletById('jw_ok')?.pointsBalance ?? -1), 10, `${label}: jw_ok rolled back to 10`);
+    assert.equal(money(JKRWalletEngine.getWalletById('jw_low')?.pointsBalance ?? -1), 2, `${label}: jw_low unchanged at 2`);
+    assert.equal(t?.status, 'new', `${label}: ticket status remains new`);
+    assert.equal(Boolean(t?.stockDeducted), false, `${label}: ticket stockDeducted false`);
+    assert.equal(Boolean(t?.creditDeducted), false, `${label}: ticket creditDeducted false`);
+  };
+
+  checkAllUnchanged('before-rehydrate');
+  await rehydrate();
+  checkAllUnchanged('after-rehydrate');
 });

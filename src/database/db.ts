@@ -14257,6 +14257,46 @@ class LocalDatabase {
       }
     }
 
+    // Atomic snapshot before steps 1–9 so a stock-deduction failure at step 10
+    // rolls back all customer/dealer/referrer balances, ledgers, and referrals.
+    const preCompleteTicket = structuredClone(ticket);
+    const preCompleteKeys = [
+      STORAGE_KEYS.TICKETS,
+      STORAGE_KEYS.DEALER_TICKETS,
+      STORAGE_KEYS.CUSTOMERS,
+      STORAGE_KEYS.DEALERS,
+      STORAGE_KEYS.CASHBACK,
+      STORAGE_KEYS.DEALER_CASHBACK,
+      STORAGE_KEYS.CUSTOMER_TRANSACTIONS,
+      STORAGE_KEYS.DEALER_TRANSACTIONS,
+      STORAGE_KEYS.STORE_WALLETS,
+      STORAGE_KEYS.STORE_WALLET_TRANSACTIONS,
+      STORAGE_KEYS.DEALER_WALLETS,
+      STORAGE_KEYS.DEALER_WALLET_TRANSACTIONS,
+      STORAGE_KEYS.REFERRALS,
+      STORAGE_KEYS.DEALER_REFERRALS,
+      STORAGE_KEYS.AUDIT_LOGS,
+      STORAGE_KEYS.SAFE_TRANSACTIONS,
+      STORAGE_KEYS.DEALER_SAFE_TRANSACTIONS,
+    ];
+    const preCompleteSnapshots = preCompleteKeys.map(k => ({
+      key: k,
+      val: structuredClone(this.getItem<unknown>(k, undefined as any)),
+    }));
+    const rollbackPreComplete = () => {
+      for (const s of preCompleteSnapshots) {
+        if (s.val === undefined) {
+          supabaseStorage.removeItem(s.key);
+        } else {
+          this.setItem(s.key, s.val);
+        }
+      }
+      Object.assign(ticket, preCompleteTicket);
+      for (const k of Object.keys(ticket)) {
+        if (!(k in preCompleteTicket)) delete (ticket as any)[k];
+      }
+    };
+
     // 1. Mark Ticket as Completed & Calculate Duration in minutes
     ticket.status = 'completed';
     ticket.completedAt = new Date().toISOString();
@@ -14759,6 +14799,7 @@ class LocalDatabase {
         role: 'user'
       });
       if (!deductedOk) {
+        rollbackPreComplete();
         return {
           success: false,
           message: 'تعذر إتمام التذكرة لعدم كفاية المخزون/النقاط لأحد البنود؛ تم إلغاء الخصم الجزئي والحفاظ على التذكرة كما هي'

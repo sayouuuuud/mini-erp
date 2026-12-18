@@ -186,7 +186,7 @@
 - [x] 3.09 — الرواتب والسلف (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_309_salaries.ts` 10/10)
 - [x] 3.10 — المصروفات والتقارير (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_310_expenses_reports.ts` 4/4)
 - [x] 3.11 — العملات والجرد (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_311_currencies_audit.ts` 5/5)
-- [x] 3.12 — المخزون وتكلفة البيع (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_312_inventory_fifo.ts` 3/3)
+- [x] 3.12 — المخزون وتكلفة البيع (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_312_inventory_fifo.ts` 4/4)
 - [x] 3.13 — الاحتيال والصلاحيات (اجتاز `TZ=Africa/Cairo node --import tsx --test --test-force-exit tests/test_phase3_313_fraud_permissions.ts` 9/9 + `test_ticket_fraud.cjs` 17/17 + `test_fraud_ui.cjs` PASS)
 - [x] 3.14 — ثبات الفاتورة (اجتاز `TZ=Africa/Cairo node --import tsx --test tests/test_phase3_314_invoice_snapshot.ts` 6/6)
 - [ ] 3.15 — بناء مرجع حسابي مستقل وتجربة قصيرة
